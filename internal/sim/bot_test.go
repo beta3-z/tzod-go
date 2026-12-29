@@ -51,3 +51,33 @@ func killsInGame(w *World, level Difficulty, ticks int) (kills int) {
 	}
 	return kills
 }
+
+// TestSpread shoots every weapon and compares the shots with what is promised.
+func TestSpread(t *testing.T) {
+	for _, kind := range []Kind{KindRockets, KindAutoCannon, KindCannon, KindPlasma, KindGauss, KindRipper, KindMinigun} {
+		w := emptyWorldSize(t, 200)
+		b := putTank(w, "", Vec2{3200, 3200}, Vec2{1, 0})
+		if err := w.Equip(b, w.addPickup(w.newPickup(w.newID(), kind, b.Pos))); err != nil {
+			t.Fatal(err)
+		}
+		var worst, promised float32
+		for range 60 * TickRate {
+			b.tank.control = Control{Attack: true, RotateWeapon: true}
+			before := b.tank.weapon.Dir
+			w.Step()
+			for _, e := range w.TakeEvents() {
+				if e.Type == EventLaunch {
+					// A hot minigun shakes the tank in the same step.
+					cos := max(e.Dir.Norm().Dot(before), e.Dir.Norm().Dot(b.tank.weapon.Dir))
+					worst = max(worst, float32(math.Acos(float64(min(cos, 1)))))
+				}
+			}
+			_, stray := b.State().Spread(1)
+			promised = max(promised, stray)
+		}
+		t.Logf("kind %d: promised %.4f, got %.4f", kind, promised, worst)
+		if worst > promised+0.005 || worst < promised*0.8 {
+			t.Errorf("kind %d: promised %.4f, got %.4f", kind, promised, worst)
+		}
+	}
+}

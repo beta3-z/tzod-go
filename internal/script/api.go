@@ -79,7 +79,7 @@ func (e *Engine) register() {
 		"pget": e.get, "pset": e.set,
 		"ai_march": e.missing, "ai_attack": e.missing, "ai_stop": e.missing, "ai_pickup": e.missing,
 		"print": e.print, "message": e.showMessage, "pushcmd": e.pushCmd,
-		"loadmap": e.loadMapCall, "freeze": e.freeze, "pause": e.freeze, "tcopy": tcopy, "reset": e.reset,
+		"loadmap": e.loadMapCall, "freeze": e.freeze, "pause": e.freeze, "tcopy": e.tcopy, "reset": e.reset,
 		"loadtheme": nothing, "music": nothing, "game": nothing, "quit": nothing,
 	} {
 		L.SetGlobal(name, L.NewFunction(f))
@@ -187,6 +187,9 @@ func (e *Engine) setProperty(L *lua.LState, o any, name string, value lua.LValue
 		v = float64(value)
 	case lua.LString:
 		v = string(value)
+		if e.given += len(value); len(value) > maxProperty || e.given > maxGiven {
+			tooLong(L)
+		}
 	default:
 		L.RaiseError("property '%s' - unexpected %s value", name, value.Type())
 	}
@@ -283,9 +286,11 @@ func (e *Engine) service(L *lua.LState) int {
 	var p *sim.Player
 	switch name := L.CheckString(1); name {
 	case "player", "player_local":
+		e.checkPlayers(L)
 		p = w.AddPlayer("Player", field("class"), "", team)
 		p.Local = true
 	case "ai", "player_ai":
+		e.checkPlayers(L)
 		// There were five levels, now there are three.
 		difficulty := sim.Medium
 		if level, ok := params.RawGetString("level").(lua.LNumber); ok && level >= 3 {
@@ -296,7 +301,7 @@ func (e *Engine) service(L *lua.LState) int {
 		// There are no dialogs in a network game: the first option is chosen.
 		e.message(decode(field("text")))
 		if code := field("on_select"); code != "" {
-			f, err := L.Load(strings.NewReader("return function(n) "+decode(code)+"\nend"), "on_select")
+			f, err := e.load("return function(n) "+decode(code)+"\nend", "on_select")
 			if err != nil {
 				L.RaiseError("%s", err)
 			}
@@ -312,6 +317,12 @@ func (e *Engine) service(L *lua.LState) int {
 	e.setProperties(L, 2, p, "level")
 	L.Push(e.wrap(p))
 	return 1
+}
+
+func (e *Engine) checkPlayers(L *lua.LState) {
+	if len(e.world.Players()) >= maxPlayers {
+		L.RaiseError("too many players")
+	}
 }
 
 func (e *Engine) object(L *lua.LState) int {
@@ -420,7 +431,7 @@ func (e *Engine) reset(*lua.LState) int {
 }
 
 // tcopy makes a deep copy of a table.
-func tcopy(L *lua.LState) int {
+func (e *Engine) tcopy(L *lua.LState) int {
 	seen := map[*lua.LTable]*lua.LTable{}
 	var copyOf func(t *lua.LTable) *lua.LTable
 	copyOf = func(t *lua.LTable) *lua.LTable {
@@ -429,7 +440,9 @@ func tcopy(L *lua.LState) int {
 		}
 		c := L.NewTable()
 		seen[t] = c
+		e.charge(L, 400)
 		t.ForEach(func(k, v lua.LValue) {
+			e.charge(L, 130)
 			if inner, ok := v.(*lua.LTable); ok {
 				v = copyOf(inner)
 			}

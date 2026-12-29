@@ -10,7 +10,7 @@ import (
 
 const (
 	spareConnections = 32 // above the number of players, for those who are joining
-	maxPerAddress    = 8
+	maxPerAddress    = 8  // joining at once; players are not counted, many may share an address
 
 	// An honest client sends one input per tick, and many at once after a
 	// stall of the network.
@@ -29,30 +29,36 @@ type gate struct {
 
 func newGate(limit int) *gate { return &gate{limit: limit, byAddress: map[netip.Prefix]int{}} }
 
-// enter returns a function to call when the connection ends, or false if
-// there are too many of them.
-func (g *gate) enter(remote string) (leave func(), ok bool) {
+// enter lets a connection in, or returns false if there are too many of them.
+// Call joined when it belongs to a player and leave when it ends.
+func (g *gate) enter(remote string) (joined, leave func(), ok bool) {
 	from := addressKey(remote)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.total >= g.limit || from.IsValid() && g.byAddress[from] >= maxPerAddress {
-		return nil, false
+		return nil, nil, false
 	}
 	g.total++
 	if from.IsValid() {
 		g.byAddress[from]++
 	}
-	return sync.OnceFunc(func() {
-		g.mu.Lock()
-		defer g.mu.Unlock()
-		g.total--
+	joined = sync.OnceFunc(func() {
 		if !from.IsValid() {
 			return
 		}
+		g.mu.Lock()
+		defer g.mu.Unlock()
 		if g.byAddress[from]--; g.byAddress[from] == 0 {
 			delete(g.byAddress, from)
 		}
-	}), true
+	})
+	leave = sync.OnceFunc(func() {
+		joined()
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.total--
+	})
+	return joined, leave, true
 }
 
 // addressKey returns what one stranger is likely to own: an IPv4 address or an

@@ -73,12 +73,41 @@ func (b *Body) State() BodyState {
 	return s
 }
 
+// Spread returns how far from the line of the gun its shots can be at the given
+// distance: because of the place of the barrels and because of the random angle.
+func (s BodyState) Spread(distance float32) (side, stray float32) {
+	switch s.Weapon {
+	case KindMinigun:
+		return 0, distance * spreadMinigun * s.Charge
+	case KindRockets:
+		return rocketRack / 2, distance * spreadRocket
+	case KindAutoCannon:
+		if s.Flags&FlagBooster != 0 {
+			return autoCannonSide, 0
+		}
+		return autoCannonSide, distance * spreadAutoCannon
+	case KindCannon:
+		return 0, distance * strayTankBullet / speedTankBullet
+	case KindPlasma:
+		return 0, distance * strayPlasma / speedPlasma
+	case KindGauss:
+		return gaussSide, 0
+	case KindRipper:
+		return 0, distance * strayDisk / speedDisk
+	case KindZippo:
+		// Sparks turn a little all the time. Few of them go further than two
+		// standard deviations of such a walk.
+		return 0, 2 * distance * spreadSpark / 3 * sqrt(distance/sparkTrail)
+	}
+	return 0, 0
+}
+
 func (g *weapon) charge() float32 {
 	switch g.spec {
 	case weaponSpecs[KindRam]:
 		return g.fuel
 	case weaponSpecs[KindMinigun]:
-		return g.heat / minigunCooling
+		return g.heat / MinigunCooling
 	}
 	length, _ := g.seriesInfo()
 	return 1 - float32(g.shots%length)/float32(length)

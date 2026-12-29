@@ -52,7 +52,8 @@ type Scenario interface {
 	World() *sim.World // changes when another map is loaded
 	Map() (name string, data []byte)
 	Night() bool
-	Frozen() bool // the world stands still
+	Frozen() bool  // the world stands still
+	Stopped() bool // the script does not run any more
 }
 
 // Config describes a match.
@@ -426,6 +427,12 @@ func (m *Match) step() {
 		}
 	}
 	if m.scenario != nil {
+		if m.scenario.Stopped() {
+			// Nobody controls the game any more, so start from the beginning.
+			m.cfg.Log.Warn("the scenario is restarted")
+			m.endRound()
+			return
+		}
 		if w := m.scenario.World(); w != m.world {
 			m.enter(w)
 			return
@@ -445,9 +452,13 @@ func (m *Match) step() {
 		m.sendPlayers()
 	}
 	if ended {
-		m.breakLeft = m.breakTicks()
-		m.broadcast(&protocol.RoundEnd{NextIn: uint16(m.cfg.Break.Seconds())})
+		m.endRound()
 	}
+}
+
+func (m *Match) endRound() {
+	m.breakLeft = m.breakTicks()
+	m.broadcast(&protocol.RoundEnd{NextIn: uint16(m.cfg.Break.Seconds())})
 }
 
 // seatSpectators finds players for clients if the scenario has added some.

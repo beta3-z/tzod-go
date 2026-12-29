@@ -447,6 +447,10 @@ func (g *game) bodyNow(s sim.BodyState) sim.BodyState {
 	return s
 }
 
+// ownNow returns the state of the own tank with everything the server knows
+// about it. The predictor does not know the heat of the gun, for example.
+func (g *game) ownNow() sim.BodyState { return g.bodyNow(g.bodies[g.own.ID]) }
+
 // flying returns projectiles where they are now.
 func (g *game) flying(visit func(p protocol.Projectile)) {
 	n, k := g.next()

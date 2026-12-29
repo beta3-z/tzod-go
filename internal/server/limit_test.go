@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"testing"
 	"time"
 	"tzod/internal/sim"
@@ -79,7 +80,7 @@ func TestGateCountsAddresses(t *testing.T) {
 	var leaves []func()
 	enter := func(remote string, want bool) {
 		t.Helper()
-		leave, ok := g.enter(remote)
+		_, leave, ok := g.enter(remote)
 		if ok != want {
 			t.Errorf("%s: got %v", remote, ok)
 		}
@@ -108,6 +109,21 @@ func TestGateCountsAddresses(t *testing.T) {
 	}
 	if g.total != 0 || len(g.byAddress) != 0 {
 		t.Errorf("%d connections and %d addresses are left", g.total, len(g.byAddress))
+	}
+}
+
+// TestManyPlayersShareAnAddress lets in more players than may join at once.
+func TestManyPlayersShareAnAddress(t *testing.T) {
+	g := newGate(16)
+	for i := range 16 {
+		joined, _, ok := g.enter("192.0.2.1:1000")
+		if !ok {
+			t.Fatalf("player %d is refused", i+1)
+		}
+		joined()
+	}
+	if _, _, ok := g.enter("192.0.2.2:1000"); ok {
+		t.Error("the common limit does not work")
 	}
 }
 
@@ -143,5 +159,44 @@ func TestChatFloodIsDropped(t *testing.T) {
 	}
 	if passed != chatBurst {
 		t.Errorf("%d messages passed, want %d", passed, chatBurst)
+	}
+}
+
+// TestStoppedScenarioIsRestarted breaks the limits of scripts once.
+func TestStoppedScenarioIsRestarted(t *testing.T) {
+	runs := 0
+	m, err := NewMatch(Config{MaxPlayers: 4, Break: 100 * time.Millisecond, StartScenario: func() (Scenario, error) {
+		runs++
+		code := `loadmap("maps/dm1.tzod"); service("player_local", {nick="p"})`
+		if runs == 1 {
+			code += `; pushcmd(function() hog = {}; while true do hog[#hog + 1] = ("x"):rep(2e5) .. #hog end end, 0.1)`
+		}
+		return script.StartScenario(code, os.DirFS("../../data"), 1, slog.New(slog.DiscardHandler))
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newClient(protocol.Hello{Nick: "p"})
+	if err := m.addClient(c); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for range 60 {
+		m.step()
+		for len(c.out) > 0 {
+			msg, err := protocol.Decode(<-c.out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch msg.(type) {
+			case *protocol.Welcome:
+				got = append(got, "welcome")
+			case *protocol.RoundEnd:
+				got = append(got, "end")
+			}
+		}
+	}
+	if want := []string{"welcome", "end", "welcome"}; runs != 2 || !slices.Equal(got, want) || c.player == nil {
+		t.Errorf("%d runs, messages %v, want %v", runs, got, want)
 	}
 }

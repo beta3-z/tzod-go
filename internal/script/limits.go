@@ -1,11 +1,8 @@
 package script
 
 import (
-	"context"
 	"errors"
 	"regexp"
-	"runtime"
-	"runtime/metrics"
 	"strings"
 	"time"
 
@@ -17,16 +14,21 @@ import (
 // Scripts may come with maps from strangers. The interpreter can stop a script
 // between two instructions, so nothing that one instruction does may take much
 // memory. That is why strings are limited here, and all the memory is checked
-// every few instructions.
+// every few instructions, see memory.go.
 const (
-	callTimeout  = 200 * time.Millisecond // for one call of a script
-	stepBudget   = 8 * time.Millisecond   // for starting delayed functions in one tick
-	maxTimeouts  = 10                     // then the scripts are stopped
-	maxString    = 256 << 10              // bytes
-	maxSubject   = 16 << 10               // bytes of a text to search with patterns
-	memoryQuota  = 256 << 20              // bytes above what was in use at the start
-	checkEvery   = 64                     // instructions between checks of the memory
-	concatMethod = "\x00concat"           // replaces the operator ".."
+	callTimeout   = 200 * time.Millisecond // for one call of a script
+	stepBudget    = 8 * time.Millisecond   // for starting delayed functions in one tick
+	maxTimeouts   = 10                     // in the window, then the scripts are stopped
+	timeoutWindow = time.Minute
+	maxString     = 256 << 10    // bytes
+	maxSubject    = 16 << 10     // bytes of a text to search with patterns
+	maxProperty   = 16 << 10     // bytes of a text given to an object
+	maxGiven      = 16 << 20     // bytes of all the texts given to objects of one map
+	maxPlayers    = 64           // that scripts can add
+	maxStack      = 1 << 17      // values
+	memoryQuota   = 64 << 20     // bytes one engine may keep, or take in one call
+	checkEvery    = 64           // instructions between checks of the memory
+	concatMethod  = "\x00concat" // replaces the operator ".."
 )
 
 var (
@@ -37,63 +39,6 @@ var (
 func init() {
 	// Assigning to a far index fills the table up to it in one instruction.
 	lua.MaxArrayIndex = 1 << 16
-}
-
-// watch is the context of a call. The interpreter asks for Done before every
-// instruction, which is a good place to check the memory.
-type watch struct {
-	context.Context
-	stop  context.CancelCauseFunc
-	e     *Engine
-	steps int
-}
-
-func (w *watch) Done() <-chan struct{} {
-	if w.steps++; w.steps%checkEvery == 0 && w.e.overQuota() {
-		w.stop(errMemory)
-	}
-	return w.Context.Done()
-}
-
-// Err tells the reason, it is shown in the log.
-func (w *watch) Err() error { return context.Cause(w.Context) }
-
-// heapSize returns how much memory the whole process uses. The interpreter
-// does not count its own.
-func heapSize() uint64 {
-	sample := [1]metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
-	metrics.Read(sample[:])
-	return sample[0].Value.Uint64()
-}
-
-func (e *Engine) overQuota() bool {
-	if heapSize() <= e.memoryLimit {
-		return false
-	}
-	runtime.GC() // maybe it is only garbage
-	return heapSize() > e.memoryLimit
-}
-
-// watchCall prepares the limits of a call. The returned function removes them
-// and stops the scripts for good if they are hopeless.
-func (e *Engine) watchCall() (done func()) {
-	parent, stop := context.WithCancelCause(context.Background())
-	ctx, cancel := context.WithTimeout(parent, callTimeout)
-	e.L.SetContext(&watch{Context: ctx, stop: stop, e: e})
-	return func() {
-		cause := context.Cause(ctx)
-		cancel()
-		stop(nil)
-		e.L.RemoveContext()
-		switch {
-		case errors.Is(cause, errMemory):
-			e.stop(errMemory)
-		case errors.Is(cause, context.DeadlineExceeded):
-			if e.timeouts++; e.timeouts >= maxTimeouts {
-				e.stop(errTimeouts)
-			}
-		}
-	}
 }
 
 // stop ends all scripts and frees their memory. The world goes on.
@@ -138,7 +83,8 @@ func (e *Engine) limitLibraries() {
 	})
 	replace(str, "format", checkFormat)
 	replace(str, "gsub", checkGsub)
-	for _, name := range []string{"find", "match", "gmatch"} {
+	str.RawSetString("gmatch", e.L.NewFunction(gmatch(str.RawGetString("find").(*lua.LFunction))))
+	for _, name := range []string{"find", "match"} {
 		replace(str, name, checkSubject)
 	}
 	replace(tab, "concat", checkTableConcat)
@@ -242,6 +188,50 @@ func checkTableConcat(L *lua.LState) {
 		if size += len(sep) + len(lua.LVAsString(t.RawGetInt(i))); size > maxString {
 			tooLong(L)
 		}
+	}
+}
+
+// gmatch looks for the matches one by one. The original finds all of them at
+// once and keeps them where their size is not seen.
+func gmatch(find *lua.LFunction) lua.LGFunction {
+	return func(L *lua.LState) int {
+		checkSubject(L)
+		text, pattern := L.CheckString(1), L.CheckString(2)
+		at := 1
+		next := func(L *lua.LState) int {
+			if at > len(text)+1 {
+				return 0
+			}
+			if pattern == "" {
+				at++
+				L.Push(lua.LString(""))
+				return 1
+			}
+			L.SetTop(0)
+			L.Push(find)
+			L.Push(lua.LString(text))
+			L.Push(lua.LString(pattern))
+			L.Push(lua.LNumber(at))
+			L.Call(3, lua.MultRet)
+			from, ok := L.Get(1).(lua.LNumber)
+			if !ok {
+				at = len(text) + 2
+				return 0
+			}
+			to := int(L.CheckNumber(2))
+			at = max(to, int(from)) + 1
+			if strings.HasPrefix(pattern, "^") {
+				at = len(text) + 2
+			}
+			if captures := L.GetTop() - 2; captures > 0 {
+				return captures
+			}
+			L.Push(lua.LString(text[int(from)-1 : to]))
+			return 1
+		}
+		// The texts are also given as upvalues to be counted.
+		L.Push(L.NewClosure(next, lua.LString(text), lua.LString(pattern)))
+		return 1
 	}
 }
 

@@ -125,9 +125,6 @@ func (g *game) draw(screen *ebiten.Image) {
 		g.drawNight(c, bodies)
 	}
 	g.drawTexts(c)
-	if g.alive {
-		g.drawCrosshair(c)
-	}
 }
 
 func (g *game) inside(p sim.Vec2) bool {
@@ -428,23 +425,6 @@ func (g *game) drawTexts(c *canvas) {
 	for _, t := range g.texts {
 		age := float32(g.time - t.born)
 		c.text(t.font, t.text, t.pos.Add(sim.Vec2{Y: -30 - 20*age}), alignCenter, fade(1-age*age))
-	}
-}
-
-func (g *game) drawCrosshair(c *canvas) {
-	s := g.own
-	if s.Weapon == 0 {
-		return
-	}
-	pos := s.Pos.Add(g.slip)
-	gun := s.Dir.Rotate(sim.Direction(s.Aim))
-	if s.Weapon != sim.KindMinigun {
-		c.sprite("indicator_crosshair1", 0, opaque, pos.Add(gun.Mul(200)), sim.Direction(float32(math.Mod(g.clock*5, 2*math.Pi))))
-		return
-	}
-	for _, k := range [2]float32{-1, 1} {
-		dir := gun.Rotate(sim.Direction(k * 0.1 * s.Charge))
-		c.sprite("indicator_crosshair2", 0, opaque, pos.Add(dir.Mul(150)), dir)
 	}
 }
 

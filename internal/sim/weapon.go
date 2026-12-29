@@ -15,11 +15,27 @@ const (
 	speedBFG        = 500
 	speedFire       = 600
 
-	ramPercussion  = 8
-	ramForce       = 2500
-	ramJetDamage   = 100
-	ramJetLength   = 50
-	minigunCooling = 3 // seconds to restore accuracy
+	ramPercussion = 8
+	ramForce      = 2500
+	ramJetDamage  = 100
+	ramJetLength  = 50
+	// MinigunCooling is how many seconds a hot minigun needs to be accurate again.
+	MinigunCooling = 3
+
+	// How far shots go astray: radians to each side, or the speed added in a
+	// random direction.
+	spreadMinigun    = 0.07 // of a hot one
+	spreadRocket     = 0.05
+	spreadAutoCannon = 0.01
+	spreadSpark      = 0.03 // every sparkTrail pixels
+	strayTankBullet  = 50
+	strayPlasma      = 20
+	strayDisk        = 10
+
+	// Places of the barrels.
+	rocketRack     = 15 // width
+	autoCannonSide = 9
+	gaussSide      = 5
 	zippoCooling   = 1
 	rocketSeries   = 6
 	defaultClassHP = 100
@@ -115,7 +131,7 @@ func init() {
 				c.maxSpeed *= 0.89
 			},
 			shoot: func(w *World, p *Pickup, b *Body, dir Vec2, boosted bool) {
-				w.launch(KindTankBullet, p.Pos.Add(dir.Mul(17)), dir.Mul(speedTankBullet).Add(w.randomVec(50)), b, b.tank.player, boosted)
+				w.launch(KindTankBullet, p.Pos.Add(dir.Mul(17)), dir.Mul(speedTankBullet).Add(w.randomVec(strayTankBullet)), b, b.tank.player, boosted)
 				if !boosted {
 					b.dyn.impulse = b.dyn.impulse.Add(dir.Mul(-80))
 				}
@@ -127,7 +143,7 @@ func init() {
 			reload: always(0.3),
 			adjust: func(*tankClass) {},
 			shoot: func(w *World, p *Pickup, b *Body, dir Vec2, boosted bool) {
-				w.launch(KindPlasmaClod, p.Pos.Add(dir.Mul(15)), dir.Mul(speedPlasma).Add(w.randomVec(20)), b, b.tank.player, boosted)
+				w.launch(KindPlasmaClod, p.Pos.Add(dir.Mul(15)), dir.Mul(speedPlasma).Add(w.randomVec(strayPlasma)), b, b.tank.player, boosted)
 			},
 			aim: aim{maxAngle: cos(0.2), speed: speedPlasma, near: 100, far: 300, wallPenalty: 8, wallPenaltyB: 2},
 		},
@@ -139,7 +155,7 @@ func init() {
 				c.maxSpeed *= 0.9
 			},
 			shoot: func(w *World, p *Pickup, b *Body, dir Vec2, boosted bool) {
-				from := Vec2{p.Pos.X + dir.X + 5*dir.Y, p.Pos.Y + dir.Y - 5*dir.X}
+				from := Vec2{p.Pos.X + dir.X + gaussSide*dir.Y, p.Pos.Y + dir.Y - gaussSide*dir.X}
 				w.launch(KindGaussRay, from, dir.Mul(speedGauss), b, b.tank.player, boosted)
 			},
 			aim: aim{maxAngle: cos(0.01), near: 400, far: 800, wallPenalty: 9, wallPenaltyB: 5},
@@ -184,7 +200,7 @@ func init() {
 				c.maxSpeed *= 1.33
 			},
 			shoot: func(w *World, p *Pickup, b *Body, dir Vec2, boosted bool) {
-				disk := w.launch(KindDisk, p.Pos.Sub(dir.Mul(9)), dir.Mul(speedDisk).Add(w.randomVec(10)), b, b.tank.player, boosted)
+				disk := w.launch(KindDisk, p.Pos.Sub(dir.Mul(9)), dir.Mul(speedDisk).Add(w.randomVec(strayDisk)), b, b.tank.player, boosted)
 				disk.bounces = 6
 				if boosted {
 					disk.bounces = 12
@@ -225,10 +241,10 @@ func shootRocket(w *World, p *Pickup, b *Body, dir Vec2, boosted bool) {
 	if boosted {
 		n = w.random() % rocketSeries
 	}
-	dy := (0.5 - float32(n)/(rocketSeries-1)) * 15
+	dy := (0.5 - float32(n)/(rocketSeries-1)) * rocketRack
 	p.weapon.muzzle = Vec2{13, dy}
 	from := p.Pos.Add(Vec2{dir.X*15 + dy*dir.Y, dir.Y*15 - dy*dir.X})
-	rocket := w.launch(KindRocket, from, dir.Rotate(Direction(w.randomFloat(0.1)-0.05)).Mul(speedRocket), b, b.tank.player, boosted)
+	rocket := w.launch(KindRocket, from, dir.Rotate(Direction(w.randomFloat(2*spreadRocket)-spreadRocket)).Mul(speedRocket), b, b.tank.player, boosted)
 	if boosted {
 		w.lockRocket(rocket)
 	}
@@ -240,16 +256,16 @@ func shootAutoCannon(w *World, p *Pickup, b *Body, dir Vec2, boosted bool) {
 	}
 	if boosted {
 		p.weapon.muzzle = Vec2{17, 0}
-		w.launch(KindACBullet, barrel(-9), dir.Mul(speedACBullet), b, b.tank.player, true)
-		w.launch(KindACBullet, barrel(9), dir.Mul(speedACBullet), b, b.tank.player, true)
+		w.launch(KindACBullet, barrel(-autoCannonSide), dir.Mul(speedACBullet), b, b.tank.player, true)
+		w.launch(KindACBullet, barrel(autoCannonSide), dir.Mul(speedACBullet), b, b.tank.player, true)
 		return
 	}
-	dy := float32(9)
+	dy := float32(autoCannonSide)
 	if p.weapon.shots%2 == 0 {
-		dy = -9
+		dy = -autoCannonSide
 	}
 	p.weapon.muzzle = Vec2{17, -dy}
-	w.launch(KindACBullet, barrel(dy), dir.Rotate(Direction(w.randomFloat(0.02)-0.01)).Mul(speedACBullet), b, b.tank.player, false)
+	w.launch(KindACBullet, barrel(dy), dir.Rotate(Direction(w.randomFloat(2*spreadAutoCannon)-spreadAutoCannon)).Mul(speedACBullet), b, b.tank.player, false)
 }
 
 func minigunReload(boosted bool) float32 {
@@ -261,11 +277,11 @@ func minigunReload(boosted bool) float32 {
 
 func shootMinigun(w *World, p *Pickup, b *Body, dir Vec2, boosted bool) {
 	g := p.weapon
-	g.heat = min(max(g.heat+float32(g.lastShot-w.time), 0)+minigunReload(boosted)*3, minigunCooling)
-	spread := g.heat * 0.07 / minigunCooling
+	g.heat = min(max(g.heat+float32(g.lastShot-w.time), 0)+minigunReload(boosted)*3, MinigunCooling)
+	spread := g.heat * spreadMinigun / MinigunCooling
 	a := dir.Rotate(Direction(w.randomFloat(spread*2) - spread))
 	a = a.Mul(1 - w.randomFloat(0.2))
-	if !boosted && w.randomFloat(minigunCooling*5) < g.heat-minigunCooling*0.2 {
+	if !boosted && w.randomFloat(MinigunCooling*5) < g.heat-MinigunCooling*0.2 {
 		b.dyn.momentum += 3000 * (w.randomFloat(1) - 0.5) // a hot gun shakes the tank
 	}
 	w.launch(KindBullet, p.Pos.Add(a.Mul(18)), a.Mul(speedBullet), b, b.tank.player, boosted)

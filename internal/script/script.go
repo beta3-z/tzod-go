@@ -39,9 +39,12 @@ type Engine struct {
 	messages []string
 	seed     uint32
 
-	memoryLimit uint64 // of the whole process
-	timeouts    int
-	stopped     bool // the scripts have broken the limits
+	watch    *watch      // of the current call
+	charged  int         // bytes since the last check
+	grown    uint64      // bytes allocated since the last measurement
+	given    int         // bytes of texts given to objects
+	timeouts []time.Time // recent
+	stopped  bool        // the scripts have broken the limits
 }
 
 type delayed struct {
@@ -50,8 +53,8 @@ type delayed struct {
 }
 
 func newEngine(log *slog.Logger, files fs.FS) *Engine {
-	e := &Engine{log: log, files: files, memoryLimit: heapSize() + memoryQuota}
-	e.L = lua.NewState(lua.Options{SkipOpenLibs: true, RegistryMaxSize: 1 << 20})
+	e := &Engine{log: log, files: files}
+	e.L = lua.NewState(lua.Options{SkipOpenLibs: true, RegistryMaxSize: maxStack})
 	for name, open := range map[string]lua.LGFunction{
 		lua.BaseLibName: lua.OpenBase, lua.TabLibName: lua.OpenTable, lua.StringLibName: lua.OpenString, lua.MathLibName: lua.OpenMath,
 	} {
@@ -109,6 +112,10 @@ func (e *Engine) Night() bool { return e.night }
 // Frozen reports whether the world must stand still.
 func (e *Engine) Frozen() bool { return e.frozen }
 
+// Stopped reports whether the scripts have broken the limits and do not run any
+// more.
+func (e *Engine) Stopped() bool { return e.stopped }
+
 // TakeMessages returns texts to show to all players.
 func (e *Engine) TakeMessages() []string {
 	m := e.messages
@@ -123,7 +130,7 @@ func (e *Engine) message(text string) {
 }
 
 func (e *Engine) setWorld(w *sim.World) {
-	e.world = w
+	e.world, e.given = w, 0
 	w.SetListener(&listener{e: e, w: w})
 }
 

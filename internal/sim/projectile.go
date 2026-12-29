@@ -140,7 +140,7 @@ func (w *World) moveProjectile(p *Projectile, pos Vec2) {
 	if p.Kind == KindFireSpark {
 		length := pos.Sub(p.Pos).Len()
 		for ; p.trail < length; p.trail += sparkTrail {
-			p.Dir = p.Dir.Add(p.Dir.Perp().Mul(w.randomFloat(0.06) - 0.03)).Norm() // random walk
+			p.Dir = p.Dir.Add(p.Dir.Perp().Mul(w.randomFloat(2*spreadSpark) - spreadSpark)).Norm() // random walk
 		}
 		p.trail -= length
 	}

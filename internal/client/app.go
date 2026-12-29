@@ -95,6 +95,8 @@ type app struct {
 	size      [2]int
 	chat      *string
 	lightsOff bool
+	aim       aim
+	final     *ebiten.Image // the whole screen with the crosshair
 	demo      sim.Control
 	ticks     int
 	shot      bool
@@ -287,10 +289,27 @@ func (a *app) Update() error {
 		a.link.send(&in)
 		g.step()
 	}
+	a.showCursor(!a.aiming())
 	if a.quit || a.shot {
 		return ebiten.Termination
 	}
 	return nil
+}
+
+// aiming reports whether the mouse aims the gun now, so there is a crosshair
+// instead of the usual cursor.
+func (a *app) aiming() bool {
+	return a.game != nil && a.menu == nil && a.chat == nil && ebiten.IsFocused()
+}
+
+func (a *app) showCursor(show bool) {
+	mode := ebiten.CursorModeHidden
+	if show {
+		mode = ebiten.CursorModeVisible
+	}
+	if ebiten.CursorMode() != mode {
+		ebiten.SetCursorMode(mode)
+	}
 }
 
 // alone reports whether the game can be paused.
@@ -445,6 +464,7 @@ func (a *app) controls() sim.Control {
 	x, y := ebiten.CursorPosition()
 	at := g.view(a.size[0], a.size[1]).Add(sim.Vec2{X: float32(x), Y: float32(y)})
 	if way := at.Sub(g.own.Pos.Add(g.slip)); way.Sqr() > 1 {
+		a.aim.step(g.ownNow(), way.Len())
 		c.RotateWeapon = true
 		c.WeaponAngle = way.Angle() - dir.Angle() - g.predictor.Spinup()
 	}
@@ -502,6 +522,26 @@ func (a *app) Draw(screen *ebiten.Image) {
 			slog.Error("picture is not saved", "err", err)
 		}
 	}
+}
+
+// DrawFinalScreen puts the picture on the screen and the crosshair over it.
+func (a *app) DrawFinalScreen(screen ebiten.FinalScreen, picture *ebiten.Image, place ebiten.GeoM) {
+	if !a.aiming() {
+		ebiten.DefaultDrawFinalScreen(screen, picture, place)
+		return
+	}
+	// The screen must be drawn at once: it is cleared if anything is drawn
+	// elsewhere in between, and the crosshair needs that.
+	size := screen.Bounds().Size()
+	if a.final == nil || a.final.Bounds().Size() != size {
+		a.final = ebiten.NewImage(size.X, size.Y)
+	}
+	a.final.Clear()
+	ebiten.DefaultDrawFinalScreen(a.final, picture, place)
+	cx, cy := ebiten.CursorPosition()
+	x, y := place.Apply(float64(cx), float64(cy))
+	a.aim.draw(a.final, float32(x), float32(y), float32(place.Element(0, 0)), a.game.alive && a.game.own.Weapon != 0)
+	screen.DrawImage(a.final, &ebiten.DrawImageOptions{Blend: ebiten.BlendCopy})
 }
 
 func savePicture(img *ebiten.Image, file string) error {

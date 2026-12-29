@@ -33,7 +33,7 @@ func Handler(m *Match) http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /ws", func(w http.ResponseWriter, r *http.Request) {
-		leave, ok := connections.enter(r.RemoteAddr)
+		joined, leave, ok := connections.enter(r.RemoteAddr)
 		if !ok {
 			http.Error(w, "too many connections", http.StatusServiceUnavailable)
 			return
@@ -45,7 +45,7 @@ func Handler(m *Match) http.Handler {
 		}
 		defer ws.CloseNow()
 		ws.SetReadLimit(maxClientMessage)
-		if err := serve(r.Context(), m, ws, m.cfg.Log.With("remote", r.RemoteAddr)); err != nil {
+		if err := serve(r.Context(), m, ws, joined, m.cfg.Log.With("remote", r.RemoteAddr)); err != nil {
 			ws.Close(websocket.StatusPolicyViolation, err.Error())
 		}
 	})
@@ -53,7 +53,7 @@ func Handler(m *Match) http.Handler {
 }
 
 // serve handles one connection. The error is shown to the client.
-func serve(ctx context.Context, m *Match, ws *websocket.Conn, log *slog.Logger) error {
+func serve(ctx context.Context, m *Match, ws *websocket.Conn, joined func(), log *slog.Logger) error {
 	msg, err := read(ctx, ws, helloTimeout)
 	if err != nil {
 		return errors.New("hello expected")
@@ -71,6 +71,7 @@ func serve(ctx context.Context, m *Match, ws *websocket.Conn, log *slog.Logger) 
 	if err := m.join(ctx, c); err != nil {
 		return err
 	}
+	joined()
 	log.Info("player joined", "nick", hello.Nick)
 	defer log.Info("player left", "nick", hello.Nick)
 
