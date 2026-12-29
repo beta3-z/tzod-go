@@ -30,6 +30,9 @@ func (g *game) shakeOffset() sim.Vec2 {
 // view returns the world point in the top left corner of the screen.
 func (g *game) view(width, height int) sim.Vec2 {
 	w, h := float32(width), float32(height)
+	if g.still {
+		return sim.Vec2{X: float32(math.Floor(float64(g.camera.X - w/2))), Y: float32(math.Floor(float64(g.camera.Y - h/2)))}
+	}
 	fit := func(eye, size, lo, hi float32) float32 {
 		if hi-lo <= size {
 			return (lo+hi)/2 - size/2 // the whole map is visible
@@ -106,7 +109,7 @@ func (g *game) draw(screen *ebiten.Image) {
 		if s.Kind == sim.KindTank {
 			g.drawFlash(c, s)
 		}
-		if s.Kind != sim.KindCrate {
+		if s.Kind != sim.KindCrate && !g.still {
 			g.drawLabels(c, s)
 		}
 	}
@@ -195,7 +198,6 @@ func (g *game) drawWood(c *canvas, at [2]int, pos sim.Vec2, sprite string, tone 
 }
 
 func (g *game) drawWall(c *canvas, w *wall) {
-	name := "brick"
 	switch w.kind {
 	case sim.KindWater:
 		return
@@ -206,24 +208,33 @@ func (g *game) drawWall(c *canvas, w *wall) {
 		}
 		c.sprite(look, 0, opaque, w.pos, sim.Vec2{X: 1})
 		return
-	case sim.KindConcrete:
-		name = "concrete"
 	}
-	name += [5]string{"_wall", "_lt", "_rt", "_rb", "_lb"}[w.corner]
-	s := g.assets.sprites.get(name)
+	s := g.assets.sprites.get(wallSprite(w.kind, w.corner))
 	c.sized(s, int(float32(len(s.frames)-1)*w.damage+0.999), opaque, w.pos, sim.Vec2{X: 1}, block, block)
 }
 
-func (g *game) drawTurret(c *canvas, s sim.BodyState) {
-	platform, gun := "turret_platform", "turret_cannon"
-	switch s.Kind {
-	case sim.KindTurretRocket:
-		gun = "turret_rocket"
-	case sim.KindTurretMinigun:
-		platform, gun = "turret_mg_wake", "turret_mg"
-	case sim.KindTurretGauss:
-		platform, gun = "turret_gauss_wake", "turret_gauss"
+func wallSprite(kind sim.Kind, corner int) string {
+	name := "brick"
+	if kind == sim.KindConcrete {
+		name = "concrete"
 	}
+	return name + [5]string{"_wall", "_lt", "_rt", "_rb", "_lb"}[corner]
+}
+
+func turretSprites(kind sim.Kind) (platform, gun string) {
+	switch kind {
+	case sim.KindTurretRocket:
+		return "turret_platform", "turret_rocket"
+	case sim.KindTurretMinigun:
+		return "turret_mg_wake", "turret_mg"
+	case sim.KindTurretGauss:
+		return "turret_gauss_wake", "turret_gauss"
+	}
+	return "turret_platform", "turret_cannon"
+}
+
+func (g *game) drawTurret(c *canvas, s sim.BodyState) {
+	platform, gun := turretSprites(s.Kind)
 	last := len(g.assets.sprites.get(platform).frames) - 1
 	c.sprite(platform, int(float32(last)*s.Charge), opaque, s.Pos, s.Dir)
 	if s.Charge >= 1 {
@@ -237,6 +248,11 @@ var gunSprites = map[sim.Kind]string{
 	sim.KindRockets: "weap_ak47", sim.KindAutoCannon: "weap_ac", sim.KindCannon: "weap_cannon",
 	sim.KindPlasma: "weap_plazma", sim.KindGauss: "weap_gauss", sim.KindRam: "weap_ram", sim.KindBFG: "weap_bfg",
 	sim.KindRipper: "weap_ripper", sim.KindMinigun: "weap_mg2", sim.KindZippo: "weap_zippo",
+}
+
+var itemSprites = map[sim.Kind]string{
+	sim.KindHealth: "pu_health", sim.KindMine: "item_mine", sim.KindShield: "pu_inv",
+	sim.KindShock: "pu_shock", sim.KindBooster: "pu_booster",
 }
 
 func (g *game) drawItems(c *canvas) {
@@ -256,10 +272,7 @@ func (g *game) drawItems(c *canvas) {
 			}
 			continue
 		}
-		name := map[sim.Kind]string{
-			sim.KindHealth: "pu_health", sim.KindMine: "item_mine", sim.KindShield: "pu_inv",
-			sim.KindShock: "pu_shock", sim.KindBooster: "pu_booster",
-		}[i.Kind]
+		name := itemSprites[i.Kind]
 		c.sprite(name, g.frameOf(name, animationRate), opaque, i.Pos, sim.Vec2{X: 1})
 	}
 }

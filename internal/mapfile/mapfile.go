@@ -1,4 +1,4 @@
-// Package mapfile reads .tzod maps of the original game.
+// Package mapfile reads and writes .tzod maps of the original game.
 package mapfile
 
 import (

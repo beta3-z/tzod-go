@@ -3,6 +3,7 @@ package client
 import (
 	"image/color"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -18,6 +19,9 @@ type row struct {
 	change func(step int) // left and right
 	act    func()         // enter
 	edit   *string        // typing changes this text
+	number *int           // digits change this number
+	lo, hi int
+	after  func() // is called when digits have changed the number, may be nil
 }
 
 // menu is a list of rows driven by the keyboard and the mouse.
@@ -27,6 +31,8 @@ type menu struct {
 	back   func()
 	chosen int
 	cursor [2]int
+	digits string // of the number that is being typed
+	typing int    // its row and one more, or 0
 }
 
 const (
@@ -70,18 +76,56 @@ func (m *menu) update(width, height int, sounds *soundBank) {
 	if r.edit != nil {
 		edit(r.edit, 60)
 	}
+	if r.number != nil {
+		m.typeNumber(ebiten.AppendInputChars(nil), repeated(ebiten.KeyBackspace))
+	}
 	left := over >= 0 && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft)
 	right := over >= 0 && inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight)
 	switch {
+	case m.typing == m.chosen+1 && inpututil.IsKeyJustPressed(ebiten.KeyEnter):
+		m.typing = 0
 	case r.change != nil && repeated(ebiten.KeyArrowLeft) || r.change != nil && right:
+		m.typing = 0
 		r.change(-1)
 	case r.change != nil && (repeated(ebiten.KeyArrowRight) || left):
+		m.typing = 0
 		r.change(1)
 	case r.act != nil && (left || inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter)):
 		click()
 		r.act()
 	case m.back != nil && inpututil.IsKeyJustPressed(ebiten.KeyEscape):
 		m.back()
+	}
+}
+
+// typeNumber changes the number of the chosen row. The first digit begins a new
+// number, and it ends when the player goes to another row.
+func (m *menu) typeNumber(typed []rune, backspace bool) {
+	r := &m.rows[m.chosen]
+	begun := m.typing == m.chosen+1
+	if !begun {
+		m.digits = ""
+	}
+	before := *r.number
+	for _, c := range typed {
+		if c >= '0' && c <= '9' && len(m.digits) < 6 {
+			m.digits += string(c)
+			m.typing = m.chosen + 1
+		}
+	}
+	if backspace {
+		if !begun {
+			m.digits = strconv.Itoa(*r.number)
+		}
+		m.digits = m.digits[:max(0, len(m.digits)-1)]
+		m.typing = m.chosen + 1
+	}
+	if m.typing != m.chosen+1 {
+		return
+	}
+	n, _ := strconv.Atoi(m.digits) // nothing is zero
+	if *r.number = max(r.lo, min(r.hi, n)); *r.number != before && r.after != nil {
+		r.after()
 	}
 }
 
@@ -129,6 +173,9 @@ func (m *menu) draw(dst *ebiten.Image, a *assets) {
 			drawText(dst, font, string(text), x+menuWidth, ty, alignRight, tone)
 		case r.value != nil:
 			value := r.value()
+			if r.number != nil && m.typing == i+1 {
+				value = m.digits + "_"
+			}
 			if r.change != nil {
 				value = "< " + value + " >"
 			}
@@ -138,6 +185,9 @@ func (m *menu) draw(dst *ebiten.Image, a *assets) {
 			drawText(dst, font, a.tr(r.label), x+menuWidth/2, ty, alignCenter, tone)
 		}
 		y += menuRow
+	}
+	if m.rows[m.chosen].number != nil {
+		drawText(dst, a.sprites.get("font_small"), a.tr("Arrows change the number, digits set it"), x+menuWidth/2, y+4, alignCenter, fade(0.6))
 	}
 }
 

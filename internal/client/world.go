@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"math"
+	"slices"
 	"strings"
 
 	"tzod/internal/mapfile"
@@ -71,6 +72,7 @@ type message struct {
 // game is one round as the client sees it.
 type game struct {
 	assets  *assets
+	still   bool   // a picture for the editor: no camera limits and labels
 	me      uint32 // player ID
 	welcome *protocol.Welcome
 	players map[uint32]protocol.Player
@@ -119,19 +121,20 @@ type lamp struct{ pos, dir sim.Vec2 }
 func newGame(a *assets, w *protocol.Welcome, clock float64) (*game, error) {
 	file := w.Map // scenarios keep maps in their own directories
 	if !strings.Contains(file, "/") {
-		file = "maps/" + file + ".tzod"
+		file = mapPath(file)
 	}
 	if !fs.ValidPath(file) {
 		return nil, errors.New(a.trf("bad map name %q", w.Map))
 	}
-	data, err := fs.ReadFile(a.data, file)
-	if err != nil {
+	versions := a.mapVersions(file)
+	if len(versions) == 0 {
 		return nil, errors.New(a.trf("no map %q", w.Map))
 	}
-	if sha256.Sum256(data) != w.MapHash {
+	same := slices.IndexFunc(versions, func(data []byte) bool { return sha256.Sum256(data) == w.MapHash })
+	if same < 0 {
 		return nil, errors.New(a.trf("map %q differs from the one on the server", w.Map))
 	}
-	m, err := mapfile.Parse(data)
+	m, err := mapfile.Parse(versions[same])
 	if err != nil {
 		return nil, err
 	}

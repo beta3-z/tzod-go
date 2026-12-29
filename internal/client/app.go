@@ -34,15 +34,18 @@ func itoa(n int) string { return strconv.Itoa(n) }
 type assets struct {
 	lang    string // see languages
 	data    fs.FS
+	user    fs.FS // files of the player, may be nil
 	sprites sprites
 	sounds  *soundBank
 	lights  lights
 	maps    []string
+	ownMaps []string        // of the player
+	draft   *server.MapFile // is being tried from the editor
 	skins   []string
 }
 
 func loadAssets(data fs.FS) (*assets, error) {
-	a := &assets{data: data}
+	a := &assets{data: data, user: userFiles()}
 	var err error
 	if a.sprites, err = loadSprites(data); err != nil {
 		return nil, err
@@ -50,12 +53,8 @@ func loadAssets(data fs.FS) (*assets, error) {
 	if a.sounds, err = loadSounds(data); err != nil {
 		return nil, err
 	}
-	files, err := fs.Glob(data, "maps/*.tzod")
-	if err != nil {
+	if err := a.findMaps(); err != nil {
 		return nil, err
-	}
-	for _, f := range files {
-		a.maps = append(a.maps, strings.TrimSuffix(path.Base(f), ".tzod"))
 	}
 	for name, s := range a.sprites {
 		if skin, ok := strings.CutPrefix(name, "skin/"); ok && len(s.frames) == 1 {
@@ -90,7 +89,8 @@ type app struct {
 	assets    *assets
 	link      *link
 	game      *game
-	menu      *menu // nil while playing
+	menu      *menu // nil while playing or editing
+	editor    *editor
 	notice    string
 	size      [2]int
 	chat      *string
@@ -176,20 +176,19 @@ func (a *app) join(address string) {
 // goes first, then the rest of them in turn.
 func (a *app) start(addr string) {
 	a.leave("")
+	maps, err := a.assets.mapRotation(a.set.Map)
+	if err != nil {
+		a.fail(err)
+		return
+	}
+	a.play(addr, maps)
+}
+
+func (a *app) play(addr string, maps []server.MapFile) {
 	cfg := server.Config{
-		MaxPlayers: 16, Bots: a.set.Bots, Difficulty: sim.Difficulty(a.set.Difficulty),
+		Maps: maps, MaxPlayers: 16, Bots: a.set.Bots, Difficulty: sim.Difficulty(a.set.Difficulty),
 		FragLimit: a.set.Frags, TimeLimit: time.Duration(a.set.Minutes) * time.Minute, Night: a.set.Night,
 		Seed: rand.Uint32(), StartScripts: startScripts, Log: slog.Default(),
-	}
-	first := max(0, slices.Index(a.assets.maps, a.set.Map))
-	for i := range a.assets.maps {
-		name := a.assets.maps[(first+i)%len(a.assets.maps)]
-		data, err := fs.ReadFile(a.assets.data, "maps/"+name+".tzod")
-		if err != nil {
-			a.fail(err)
-			return
-		}
-		cfg.Maps = append(cfg.Maps, server.MapFile{Name: name, Data: data})
 	}
 	l, err := host(cfg, addr, a.hello(), a.opt.Lag)
 	if err != nil {
@@ -242,7 +241,13 @@ func (a *app) leave(notice string) {
 	a.assets.sounds.stopAll()
 	a.game, a.chat, a.notice = nil, nil, notice
 	a.server, a.retries = "", 0
-	a.menu = a.mainMenu()
+	if a.menu = a.mainMenu(); a.editor != nil {
+		a.menu = nil // go back to the map
+		if notice != "" {
+			a.editor.warn(notice)
+			a.notice = ""
+		}
+	}
 }
 
 func (a *app) Layout(width, height int) (int, int) {
@@ -264,6 +269,8 @@ func (a *app) Update() error {
 		a.applySettings()
 	}
 	switch {
+	case a.editing():
+		a.editor.update(readInput(), a.size[0], a.size[1])
 	case a.menu != nil:
 		a.menu.update(a.size[0], a.size[1], a.assets.sounds)
 	case a.chat != nil:
@@ -310,6 +317,25 @@ func (a *app) showCursor(show bool) {
 	if ebiten.CursorMode() != mode {
 		ebiten.SetCursorMode(mode)
 	}
+}
+
+// editing reports whether the editor is on the screen. While a map is being
+// tried, the editor waits.
+func (a *app) editing() bool { return a.editor != nil && a.link == nil && a.menu == nil }
+
+func (a *app) openEditor() {
+	a.editor = newEditor(a.assets, a.try, func() {
+		a.editor = nil
+		a.menu = a.mainMenu()
+	})
+	a.menu = nil
+}
+
+// try plays a map from the editor.
+func (a *app) try(name string, data []byte) {
+	a.leave("")
+	a.assets.draft = &server.MapFile{Name: name, Data: data}
+	a.play("", []server.MapFile{*a.assets.draft})
 }
 
 // alone reports whether the game can be paused.
@@ -494,13 +520,16 @@ func (a *app) demoControls() sim.Control {
 
 func (a *app) Draw(screen *ebiten.Image) {
 	size := screen.Bounds().Size()
-	if a.game != nil {
+	switch {
+	case a.editing():
+		a.editor.drawTo(screen)
+	case a.game != nil:
 		a.game.draw(screen)
 		a.game.drawHUD(screen, a.menu == nil && anyKey(ebiten.KeyTab))
 		if a.debug {
 			a.drawDebug(screen)
 		}
-	} else {
+	default:
 		splash := a.assets.sprites.get("gui_splash")
 		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
 		k := max(float64(size.X)/float64(splash.width), float64(size.Y)/float64(splash.height))
@@ -576,6 +605,7 @@ func (a *app) mainMenu() *menu {
 	if canHost { // not in a browser
 		m.rows = append(m.rows,
 			row{label: "Host a server", act: func() { a.open(a.gameMenu(true)) }},
+			row{label: "Map editor", act: a.openEditor},
 			row{label: "Quit", act: func() { a.quit = true }})
 	}
 	return m
@@ -603,12 +633,12 @@ func (a *app) gameMenu(public bool) *menu {
 	}
 	m := &menu{title: "Play with bots", back: func() { a.open(a.mainMenu()) }, rows: []row{
 		{label: "Map", value: func() string { return shorten(s.Map, 20) }, change: choice(&s.Map, a.assets.maps)},
-		{label: "Bots", value: number(&s.Bots), change: clampStep(&s.Bots, 0, 15, 1)},
+		{label: "Bots", value: number(&s.Bots), change: clampStep(&s.Bots, 0, 15, 1), number: &s.Bots, lo: 0, hi: 15},
 		{label: "Difficulty", value: func() string {
 			return [3]string{tr("easy"), tr("medium"), tr("hard")}[min(2, max(0, s.Difficulty))]
 		}, change: clampStep(&s.Difficulty, 0, 2, 1)},
-		{label: "Frag limit", value: number(&s.Frags), change: clampStep(&s.Frags, 0, 100, 5)},
-		{label: "Time limit, min", value: number(&s.Minutes), change: clampStep(&s.Minutes, 0, 60, 5)},
+		{label: "Frag limit", value: number(&s.Frags), change: clampStep(&s.Frags, 0, 100, 5), number: &s.Frags, lo: 0, hi: 100},
+		{label: "Time limit, min", value: number(&s.Minutes), change: clampStep(&s.Minutes, 0, 60, 5), number: &s.Minutes, lo: 0, hi: 60},
 		{label: "Night", value: func() string { return tr(yesNo(s.Night)) }, change: func(int) { s.Night = !s.Night }},
 	}}
 	addr, action := "", "Start"
@@ -680,8 +710,8 @@ func (a *app) settingsMenu(back func() *menu) *menu {
 			}
 			return tr("by tank")
 		}, change: func(int) { s.Arcade = !s.Arcade }},
-		{label: "Sound", value: percent(&s.Volume), change: volume(&s.Volume)},
-		{label: "Music", value: percent(&s.Music), change: volume(&s.Music)},
+		{label: "Sound", value: percent(&s.Volume), change: volume(&s.Volume), number: &s.Volume, hi: 100, after: a.applySettings},
+		{label: "Music", value: percent(&s.Music), change: volume(&s.Music), number: &s.Music, hi: 100, after: a.applySettings},
 		{label: "Full screen", value: func() string { return tr(yesNo(s.FullScreen)) }, change: func(int) { s.FullScreen = !s.FullScreen; a.applySettings() }},
 		{label: "Back", act: leave},
 	}}

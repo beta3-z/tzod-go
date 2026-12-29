@@ -10,8 +10,8 @@ stage, and update this file at the end.
 
 ## State
 
-Stages 1-6 are done. From stage 7, the campaign and the browser version are ready. Left: the map editor, the small
-things from "What else can be done", and checks by a human: how the controls feel and how it sounds.
+All stages are done. Next: a more convenient menu (the user finds the current one very inconvenient; `ui.go` of the
+editor has buttons, lists and text fields for it). Left: the small things from "What else can be done", and checks by a human: how the controls feel and how it sounds.
 
 ## Decisions
 
@@ -27,7 +27,7 @@ things from "What else can be done", and checks by a human: how the controls fee
 
 ## Structure
 
-- `internal/mapfile`: reads `.tzod` maps
+- `internal/mapfile`: reads and writes `.tzod` maps
 - `internal/sim`: world, physics, weapons, bots. Does not import graphics or network
 - `internal/protocol`: messages between client and server
 - `internal/server`: matches and broadcasting, works without a screen
@@ -54,13 +54,14 @@ Rules:
 7. Optional:
    - [x] Battle City campaign (a 2007 scenario from the git history, only the messages are translated) and Demo
    - [x] Browser version
-   - [ ] Map editor
+   - [x] Map editor (not in the browser)
 
 ### What else can be done
 - A server list (lobby): for now the address is typed by hand.
 - `ai_march`, `ai_attack`, `ai_pickup`, `ai_stop` in Lua: the last version of the original did not have them either.
 - `msgbox` dialogs in Lua: for now the text is shown and the first option is chosen.
 - The deathmatch campaign from `data/dmcampaign.cfg`.
+- Sending a map to players who do not have it. The editor in the browser, it needs a place for files.
 - Gamepad, key remapping, two players on one screen.
 
 ## How to check
@@ -140,3 +141,11 @@ Rules:
   `BodyState.Spread`. The marks in front of the gun that the original had are removed at the request of the user.
 - Never draw to another image between two draws to the final screen: Ebitengine then clears the screen on macOS.
 - Lua stays 5.1. It is what the original and its mods use, and gopher-lua v1.1.2 is the latest version.
+
+### 2026-12-29, map editor
+- `editor_doc.go` is the map with undo, layers and the grid, it does not draw. `editor.go` is the mouse, keys and the
+  picture, which is drawn by the code of the game (`game.still`). `editor_ui.go` has panels and windows, `ui.go` has
+  buttons: they are described anew every tick.
+- All 79 maps stay the same byte by byte after reading and writing. Unknown objects and properties are kept.
+- Maps of the player are in the directory of settings and never replace those of the game. A client looks for the
+  version that the server has, so equal names are not a problem.

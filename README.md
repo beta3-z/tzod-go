@@ -21,6 +21,15 @@ go run ./cmd/tzod
 A tank appears without a weapon: drive over one to take it.
 To drive where the key points on the screen, choose "Steering: by screen" in the settings.
 
+## Map editor
+
+It is in the main menu. Choose an object on the right and paint with the left button, the right one erases, one more
+click turns. F5 plays the map at once, F1 shows all keys.
+
+Your maps are kept apart from those of the game, in `tzod-go/maps` of the directory for settings
+(`~/Library/Application Support` on macOS, `%AppData%` on Windows, `~/.config` on Linux). They appear in the list of
+maps. To play your map with others, they need the same file there. The original game can open these maps too.
+
 ## Server
 
 To play over a local network:
