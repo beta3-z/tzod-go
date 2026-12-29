@@ -1,0 +1,2 @@
+wrappable = true
+magfilter = true

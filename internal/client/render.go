@@ -1,0 +1,570 @@
+package client
+
+import (
+	"fmt"
+	"image/color"
+	"math"
+	"slices"
+
+	"github.com/hajimehoshi/ebiten/v2"
+
+	"tzod/internal/protocol"
+	"tzod/internal/sim"
+)
+
+const animationRate = 30 // frames per second
+
+// frameOf returns the current frame of an endless animation.
+func (g *game) frameOf(sprite string, rate float64) int {
+	return int(math.Abs(g.time)*rate) % len(g.assets.sprites.get(sprite).frames)
+}
+
+func (g *game) shakeOffset() sim.Vec2 {
+	if g.shake == 0 {
+		return sim.Vec2{}
+	}
+	k := g.shake * block * 0.1
+	return sim.Vec2{X: float32(math.Cos(float64(g.shake)*70.7)) * k, Y: float32(math.Sin(float64(g.shake)*86.6)) * k}
+}
+
+// view returns the world point in the top left corner of the screen.
+func (g *game) view(width, height int) sim.Vec2 {
+	w, h := float32(width), float32(height)
+	fit := func(eye, size, lo, hi float32) float32 {
+		if hi-lo <= size {
+			return (lo+hi)/2 - size/2 // the whole map is visible
+		}
+		return max(lo, min(hi-size, eye-size/2))
+	}
+	p := sim.Vec2{X: fit(g.camera.X, w, g.left, g.right), Y: fit(g.camera.Y, h, g.top, g.bottom)}.Add(g.shakeOffset())
+	return sim.Vec2{X: float32(math.Floor(float64(p.X))), Y: float32(math.Floor(float64(p.Y)))}
+}
+
+func (g *game) draw(screen *ebiten.Image) {
+	size := screen.Bounds().Size()
+	c := &canvas{dst: screen, sprites: g.assets.sprites, origin: g.view(size.X, size.Y)}
+	screen.Fill(color.Black) // outside of the map
+	c.tile("background", g.left, g.top, g.right, g.bottom)
+
+	from := blockAt(c.origin)
+	to := blockAt(c.origin.Add(sim.Vec2{X: float32(size.X), Y: float32(size.Y)}))
+	blocks := func(visit func(at [2]int, pos sim.Vec2)) {
+		for y := from[1] - 1; y <= to[1]+1; y++ {
+			for x := from[0] - 1; x <= to[0]+1; x++ {
+				visit([2]int{x, y}, sim.Vec2{X: float32(x*block + block/2), Y: float32(y*block + block/2)})
+			}
+		}
+	}
+
+	right := sim.Vec2{X: 1}
+	waterFrame := [4]int{4, 9, 10, 11}[int(math.Abs(g.time)*4)%4]
+	blocks(func(at [2]int, pos sim.Vec2) {
+		if g.water[at] {
+			c.sprite("water", waterFrame, opaque, pos, right)
+		} else if g.inside(pos) {
+			g.shore(c, at, pos)
+		}
+	})
+	g.effects.draw(c, layerGround)
+	g.effects.draw(c, layerRay)
+	blocks(func(at [2]int, _ sim.Vec2) {
+		for _, id := range g.grid[at] {
+			g.drawWall(c, g.walls[id])
+		}
+	})
+
+	bodies := make([]sim.BodyState, 0, len(g.bodies))
+	for _, s := range g.bodies {
+		bodies = append(bodies, g.bodyNow(s))
+	}
+	slices.SortFunc(bodies, func(a, b sim.BodyState) int { return int(a.ID) - int(b.ID) })
+	for _, s := range bodies {
+		switch {
+		case s.Kind == sim.KindCrate:
+			c.sprite("crate01", 0, opaque, s.Pos, s.Dir)
+		case s.Kind.IsTurret():
+			g.drawTurret(c, s)
+		}
+	}
+	for _, l := range g.lamps {
+		c.sprite("spotlight", 0, opaque, l.pos, l.dir)
+	}
+	g.drawItems(c)
+	for _, s := range bodies {
+		if s.Kind == sim.KindTank {
+			g.drawTank(c, s)
+		}
+	}
+	for _, s := range bodies {
+		if s.Kind == sim.KindTank {
+			g.drawGun(c, s)
+		}
+	}
+	g.flying(func(p protocol.Projectile) { g.drawProjectile(c, p) })
+	g.effects.draw(c, layerBlast)
+	for _, s := range bodies {
+		if s.Kind == sim.KindTank {
+			g.drawFlash(c, s)
+		}
+		if s.Kind != sim.KindCrate {
+			g.drawLabels(c, s)
+		}
+	}
+	g.effects.draw(c, layerAir)
+	for _, e := range g.effects.glows {
+		if e.beam {
+			c.line("lightning", fade(1-e.age/e.life), e.pos, e.to, rnd(256))
+		}
+	}
+	blocks(func(at [2]int, pos sim.Vec2) {
+		g.drawWood(c, at, pos.Add(sim.Vec2{X: 8, Y: 8}), "wood_shadow", tint{0, 0, 0, 0.31})
+	})
+	blocks(func(at [2]int, pos sim.Vec2) { g.drawWood(c, at, pos, "wood", opaque) })
+
+	if g.welcome.Night {
+		g.drawNight(c, bodies)
+	}
+	g.drawTexts(c)
+	if g.alive {
+		g.drawCrosshair(c)
+	}
+}
+
+func (g *game) inside(p sim.Vec2) bool {
+	return p.X >= g.left && p.X < g.right && p.Y >= g.top && p.Y < g.bottom
+}
+
+// around is the order of neighbors in the tile rules below.
+var around = [8][2]int{{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}}
+
+const (
+	lt = 1 << iota
+	ct
+	rt
+	lc
+	rc
+	lb
+	cb
+	rb
+)
+
+// shoreRules tell which frame of the water to draw on a dry block depending on
+// the water around it.
+var shoreRules = [...]struct{ frame, with, without int }{
+	{0, rb, rc | cb}, {1, cb, lc | rc}, {2, lb, lc | cb}, {3, rc, ct | cb},
+	{5, lc, ct | cb}, {6, rt, ct | rc}, {7, ct, lc | rc}, {8, lt, ct | lc},
+	{12, ct | lc, rc | cb}, {13, ct | rc, lc | cb}, {15, lc | cb, ct | rc}, {16, rc | cb, ct | lc},
+	{14, ct | lc | rc, cb}, {17, lc | rc | cb, ct}, {18, ct | lc | cb, rc}, {19, ct | rc | cb, lc},
+	{20, ct | lc | rc | cb, 0},
+}
+
+func (g *game) shore(c *canvas, at [2]int, pos sim.Vec2) {
+	near := 0
+	for i, d := range around {
+		if g.water[[2]int{at[0] + d[0], at[1] + d[1]}] {
+			near |= 1 << i
+		}
+	}
+	if near == 0 {
+		return
+	}
+	for _, r := range shoreRules {
+		if near&r.with == r.with && near&r.without == 0 {
+			c.sprite("water", r.frame, opaque, pos, sim.Vec2{X: 1})
+		}
+	}
+}
+
+func (g *game) drawWood(c *canvas, at [2]int, pos sim.Vec2, sprite string, tone tint) {
+	if !g.wood[at] {
+		return
+	}
+	has := func(dx, dy int) bool {
+		p := [2]int{at[0] + dx, at[1] + dy}
+		return g.wood[p] || !g.inside(sim.Vec2{X: float32(p[0]*block + 1), Y: float32(p[1]*block + 1)})
+	}
+	for dy := -1; dy <= 1; dy++ {
+		for dx := -1; dx <= 1; dx++ {
+			if dx == 0 && dy == 0 {
+				continue
+			}
+			// A corner is drawn only if both sides near it are empty too.
+			if !has(dx, dy) && (dx == 0 || !has(dx, 0)) && (dy == 0 || !has(0, dy)) {
+				c.sprite(sprite, (dy+1)*3+dx+1, tone, pos.Add(sim.Vec2{X: float32(dx * block), Y: float32(dy * block)}), sim.Vec2{X: 1})
+			}
+		}
+	}
+	c.sprite(sprite, 4, tone, pos, sim.Vec2{X: 1})
+}
+
+func (g *game) drawWall(c *canvas, w *wall) {
+	name := "brick"
+	switch w.kind {
+	case sim.KindWater:
+		return
+	case sim.KindUserObject:
+		look := w.look
+		if g.assets.sprites[look] == nil {
+			look = "turret_platform"
+		}
+		c.sprite(look, 0, opaque, w.pos, sim.Vec2{X: 1})
+		return
+	case sim.KindConcrete:
+		name = "concrete"
+	}
+	name += [5]string{"_wall", "_lt", "_rt", "_rb", "_lb"}[w.corner]
+	s := g.assets.sprites.get(name)
+	c.sized(s, int(float32(len(s.frames)-1)*w.damage+0.999), opaque, w.pos, sim.Vec2{X: 1}, block, block)
+}
+
+func (g *game) drawTurret(c *canvas, s sim.BodyState) {
+	platform, gun := "turret_platform", "turret_cannon"
+	switch s.Kind {
+	case sim.KindTurretRocket:
+		gun = "turret_rocket"
+	case sim.KindTurretMinigun:
+		platform, gun = "turret_mg_wake", "turret_mg"
+	case sim.KindTurretGauss:
+		platform, gun = "turret_gauss_wake", "turret_gauss"
+	}
+	last := len(g.assets.sprites.get(platform).frames) - 1
+	c.sprite(platform, int(float32(last)*s.Charge), opaque, s.Pos, s.Dir)
+	if s.Charge >= 1 {
+		dir := sim.Direction(s.Aim)
+		c.sprite(gun, 0, shadowTint, s.Pos.Add(sim.Vec2{X: 4, Y: 4}), dir)
+		c.sprite(gun, 0, opaque, s.Pos, dir)
+	}
+}
+
+var gunSprites = map[sim.Kind]string{
+	sim.KindRockets: "weap_ak47", sim.KindAutoCannon: "weap_ac", sim.KindCannon: "weap_cannon",
+	sim.KindPlasma: "weap_plazma", sim.KindGauss: "weap_gauss", sim.KindRam: "weap_ram", sim.KindBFG: "weap_bfg",
+	sim.KindRipper: "weap_ripper", sim.KindMinigun: "weap_mg2", sim.KindZippo: "weap_zippo",
+}
+
+func (g *game) drawItems(c *canvas) {
+	for _, i := range g.items {
+		if !i.Visible {
+			continue
+		}
+		if gun := gunSprites[i.Kind]; gun != "" {
+			dir := i.Dir
+			if !i.Dropped {
+				dir = sim.Direction(float32(math.Mod(g.time, 2*math.Pi)))
+			}
+			c.sprite(gun, 0, shadowTint, i.Pos.Add(sim.Vec2{X: 4, Y: 4}), dir)
+			c.sprite(gun, 0, opaque, i.Pos, dir)
+			if i.Boosted {
+				c.sprite("booster", 0, opaque, i.Pos, sim.Direction(float32(math.Mod(g.time*50, 2*math.Pi))))
+			}
+			continue
+		}
+		name := map[sim.Kind]string{
+			sim.KindHealth: "pu_health", sim.KindMine: "item_mine", sim.KindShield: "pu_inv",
+			sim.KindShock: "pu_shock", sim.KindBooster: "pu_booster",
+		}[i.Kind]
+		c.sprite(name, g.frameOf(name, animationRate), opaque, i.Pos, sim.Vec2{X: 1})
+	}
+}
+
+func (g *game) drawTank(c *canvas, s sim.BodyState) {
+	skin := "skin/" + g.players[s.PlayerID].Skin
+	if g.assets.sprites[skin] == nil {
+		skin = "skin/red"
+	}
+	c.sprite(skin, 0, shadowTint, s.Pos.Add(sim.Vec2{X: 4, Y: 4}), s.Dir)
+	c.sprite(skin, 0, opaque, s.Pos, s.Dir)
+}
+
+func (g *game) drawGun(c *canvas, s sim.BodyState) {
+	if name := gunSprites[s.Weapon]; name != "" {
+		dir := s.Dir.Rotate(sim.Direction(s.Aim))
+		if s.Weapon == sim.KindMinigun && s.Flags&sim.FlagFiring != 0 && math.Mod(g.clock, 0.1) < 0.05 {
+			name = "weap_mg1"
+		}
+		c.sprite(name, 0, shadowTint, s.Pos.Add(sim.Vec2{X: 2, Y: 2}), dir)
+		c.sprite(name, 0, opaque, s.Pos, dir)
+		if v := g.tanks[s.ID]; s.Weapon == sim.KindRipper && (v == nil || g.clock-v.shotAt > 0.5) {
+			c.sprite("projectile_disk", 0, opaque, s.Pos.Sub(dir.Mul(8)), sim.Direction(float32(math.Mod(g.clock*10, 2*math.Pi))))
+		}
+	}
+	if s.Flags&sim.FlagBooster != 0 {
+		c.sprite("booster", 0, opaque, s.Pos, sim.Direction(float32(math.Mod(g.clock*50, 2*math.Pi))))
+	}
+	if s.Flags&sim.FlagShield != 0 && (s.Flags&sim.FlagShieldEnding == 0 || math.Mod(g.clock, 0.16) > 0.08) {
+		c.sprite("shield", g.frameOf("shield", animationRate), opaque, s.Pos, s.Dir)
+	}
+	if s.Flags&sim.FlagShock != 0 {
+		c.sprite("pu_shock", g.frameOf("pu_shock", animationRate), opaque, s.Pos, sim.Vec2{X: 1})
+	}
+}
+
+type flash struct {
+	sprite string
+	time   float32
+	offset float32
+}
+
+// drawFlash draws the fire at the end of a gun.
+func (g *game) drawFlash(c *canvas, s sim.BodyState) {
+	v := g.tanks[s.ID]
+	if v == nil {
+		return
+	}
+	boosted := s.Flags&sim.FlagBooster != 0
+	var f flash
+	switch s.Weapon {
+	case sim.KindRockets:
+		f = flash{"particle_fire3", 0.1, 13}
+	case sim.KindAutoCannon:
+		f = flash{"particle_fire3", 0.135, 17}
+		if boosted {
+			f.sprite = "particle_fire4"
+		}
+	case sim.KindCannon:
+		f = flash{"particle_fire3", 0.2, 21}
+	case sim.KindPlasma:
+		f = flash{"particle_plazma_fire", 0.2, 0}
+	case sim.KindGauss:
+		f = flash{"particle_gaussfire", 0.15, 0}
+	case sim.KindMinigun:
+		f = flash{"minigun_fire", 0.1, 20}
+	default:
+		return
+	}
+	age := float32(g.clock-v.shotAt) / f.time
+	if age < 0 || age >= 1 {
+		return
+	}
+	gun := s.Dir.Rotate(sim.Direction(s.Aim))
+	pos := s.Pos.Add(gun.Mul(f.offset)).Add(gun.Perp().Mul(v.shotOffset))
+	dir := gun
+	if s.Weapon == sim.KindMinigun {
+		dir = sim.Direction(float32(math.Mod(v.shotAt*1000, 2*math.Pi)))
+	}
+	frames := len(g.assets.sprites.get(f.sprite).frames)
+	c.sprite(f.sprite, int(age*float32(frames)), fade(1-age*age), pos, dir)
+}
+
+func (g *game) drawProjectile(c *canvas, p protocol.Projectile) {
+	dir := p.Velocity.Norm()
+	name, frame := "", 0
+	switch p.Kind {
+	case sim.KindRocket:
+		name = "projectile_rocket"
+	case sim.KindTankBullet:
+		name = "projectile_cannon"
+	case sim.KindPlasmaClod:
+		name = "projectile_plazma"
+	case sim.KindBFGCore:
+		name = "projectile_bfg"
+		frame = g.frameOf(name, 10)
+	case sim.KindACBullet:
+		name = "projectile_ac"
+	case sim.KindDisk:
+		name = "projectile_disk"
+	case sim.KindFireSpark:
+		s := g.assets.sprites.get("projectile_fire")
+		size := 10 + 20*(1-min(1, p.Velocity.Len()/600))
+		c.sized(s, int(p.ID)%len(s.frames), opaque, p.Pos, dir, size, size)
+		return
+	default:
+		return
+	}
+	c.sprite(name, frame, opaque, p.Pos, dir)
+}
+
+func (f *effects) draw(c *canvas, l layer) {
+	for i := range f.particles {
+		p := &f.particles[i]
+		if p.layer != l || !c.visible(p.pos, 128) {
+			continue
+		}
+		s := c.sprites.get(p.sprite)
+		state := p.age / p.life
+		tone := opaque
+		if p.fade {
+			tone = fade(1 - state)
+		}
+		frame := p.frame
+		if frame < 0 {
+			frame = int(float32(len(s.frames)) * state)
+		}
+		dir := p.dir
+		if p.spin != 0 {
+			dir = dir.Rotate(sim.Direction(p.spin * p.age))
+		}
+		w, h := s.width, s.height
+		if p.size > 0 {
+			w, h = p.size, p.size
+		}
+		c.sized(s, frame, tone, p.pos, dir, w, h)
+	}
+}
+
+func (g *game) drawLabels(c *canvas, s sim.BodyState) {
+	radius := float32(27)
+	if s.Kind.IsTurret() {
+		if s.Charge < 1 {
+			return
+		}
+		radius = block
+	}
+	c.indicator("indicator_health", s.Pos.Add(sim.Vec2{Y: -radius - 5}), s.Health/s.HealthMax)
+	switch {
+	case s.Weapon == sim.KindRam:
+		c.indicator("indicator_fuel", s.Pos.Add(sim.Vec2{Y: radius}), s.Charge)
+	case s.Weapon == sim.KindAutoCannon && s.Flags&sim.FlagBooster == 0:
+		c.indicator("indicator_ammo", s.Pos.Add(sim.Vec2{Y: radius}), s.Charge)
+	}
+	if s.Kind == sim.KindTank {
+		c.text("font_small", g.nick(s.PlayerID), s.Pos.Add(sim.Vec2{Y: radius + 4}), alignCenter, fade(0.5))
+	}
+}
+
+func (g *game) drawTexts(c *canvas) {
+	const life = 1
+	g.texts = slices.DeleteFunc(g.texts, func(t floatingText) bool { return g.time-t.born > life })
+	for _, t := range g.texts {
+		age := float32(g.time - t.born)
+		c.text(t.font, t.text, t.pos.Add(sim.Vec2{Y: -30 - 20*age}), alignCenter, fade(1-age*age))
+	}
+}
+
+func (g *game) drawCrosshair(c *canvas) {
+	s := g.own
+	if s.Weapon == 0 {
+		return
+	}
+	pos := s.Pos.Add(g.slip)
+	gun := s.Dir.Rotate(sim.Direction(s.Aim))
+	if s.Weapon != sim.KindMinigun {
+		c.sprite("indicator_crosshair1", 0, opaque, pos.Add(gun.Mul(200)), sim.Direction(float32(math.Mod(g.clock*5, 2*math.Pi))))
+		return
+	}
+	for _, k := range [2]float32{-1, 1} {
+		dir := gun.Rotate(sim.Direction(k * 0.1 * s.Charge))
+		c.sprite("indicator_crosshair2", 0, opaque, pos.Add(dir.Mul(150)), dir)
+	}
+}
+
+func (g *game) drawNight(c *canvas, bodies []sim.BodyState) {
+	l := &g.assets.lights
+	l.begin(c.dst.Bounds().Size(), c.origin)
+	for _, s := range bodies {
+		if s.Kind != sim.KindTank || s.Flags&sim.FlagLight == 0 {
+			continue
+		}
+		l.point(s.Pos, 150, 0.8)
+		for _, side := range [2]float32{-0.6, 0.6} {
+			from := s.Pos.Add(s.Dir.Rotate(sim.Direction(side)).Mul(20))
+			l.spot(from, s.Dir, 300, 0.9, 290, 0.4)
+		}
+	}
+	for _, x := range g.lamps {
+		l.spot(x.pos.Add(x.dir.Mul(7)), x.dir, 200, 1, 170, 0.5)
+	}
+	g.flying(func(p protocol.Projectile) {
+		switch p.Kind {
+		case sim.KindRocket, sim.KindPlasmaClod:
+			l.point(p.Pos, 200, 1)
+		case sim.KindBFGCore:
+			l.point(p.Pos, 400, 1)
+		case sim.KindFireSpark:
+			l.point(p.Pos, 60, 0.5)
+		case sim.KindTankBullet, sim.KindACBullet:
+			if p.Boosted {
+				l.point(p.Pos, 80, 0.6)
+			}
+		}
+	})
+	for _, e := range g.effects.glows {
+		k := e.age / e.life
+		power := e.intensity * (1 - k*k*k)
+		if e.beam {
+			l.beam(e.pos, e.to, e.radius, power)
+		} else {
+			l.point(e.pos, e.radius, power)
+		}
+	}
+	l.apply(c.dst)
+	for _, s := range bodies {
+		if s.Flags&sim.FlagLight != 0 && s.Kind == sim.KindTank {
+			for _, side := range [2]float32{-0.6, 0.6} {
+				c.sprite("shine", 0, opaque, s.Pos.Add(s.Dir.Rotate(sim.Direction(side)).Mul(20)), sim.Vec2{Y: 1})
+			}
+		}
+	}
+}
+
+// drawHUD draws what does not belong to the world.
+func (g *game) drawHUD(screen *ebiten.Image, scores bool) {
+	size := screen.Bounds().Size()
+	w, h := float32(size.X), float32(size.Y)
+	font, small := g.assets.sprites.get("font_default"), g.assets.sprites.get("font_small")
+
+	const messageLife = 8
+	y := float32(8)
+	for _, m := range g.messages {
+		if age := g.clock - m.born; age < messageLife {
+			drawText(screen, small, m.text, 8, y, alignLeft, fade(float32(min(1, messageLife-age))))
+			y += small.height + 2
+		}
+	}
+	const bannerLife = 4
+	if age := g.clock - g.banner.born; g.banner.text != "" && age < bannerLife {
+		drawText(screen, font, g.banner.text, w/2, h/4, alignCenter, fade(float32(min(1, bannerLife-age))))
+	}
+	if limit := int(g.welcome.TimeLimit); limit > 0 {
+		left := max(0, limit-int(g.time))
+		drawText(screen, font, fmt.Sprintf("%d:%02d", left/60, left%60), w/2, 8, alignCenter, opaque)
+	}
+	switch {
+	case g.roundEnd > 0:
+		next := max(0, g.roundEnd-int(g.clock-g.endedAt))
+		drawText(screen, font, fmt.Sprintf("Раунд окончен. Следующий через %d", next), w/2, h-60, alignCenter, opaque)
+		scores = true
+	case g.me == 0:
+	case !g.alive:
+		drawText(screen, font, "Ждите появления...", w/2, h-60, alignCenter, opaque)
+	case g.own.Weapon == 0:
+		drawText(screen, small, "Найдите оружие: просто наедьте на него", w/2, h-40, alignCenter, opaque)
+	}
+	if scores {
+		g.drawScores(screen)
+	}
+}
+
+func (g *game) drawScores(screen *ebiten.Image) {
+	font := g.assets.sprites.get("font_small")
+	list := slices.Clone(g.order)
+	slices.SortStableFunc(list, func(a, b protocol.Player) int { return int(b.Score - a.Score) })
+	size := screen.Bounds().Size()
+	const width, row = 460, 18
+	height := float32(row*(len(list)+2) + 20)
+	x, y := (float32(size.X)-width)/2, (float32(size.Y)-height)/2
+	panel(screen, x, y, width, height)
+	x, y = x+16, y+12
+	columns := func(tone tint, name, team, score, deaths string) {
+		drawText(screen, font, name, x, y, alignLeft, tone)
+		drawText(screen, font, team, x+250, y, alignLeft, tone)
+		drawText(screen, font, score, x+350, y, alignRight, tone)
+		drawText(screen, font, deaths, x+428, y, alignRight, tone)
+		y += row
+	}
+	title := "Игрок"
+	if g.welcome.FragLimit > 0 {
+		title = fmt.Sprintf("Игрок (до %d)", g.welcome.FragLimit)
+	}
+	columns(fade(0.6), title, "Команда", "Счёт", "Гибели")
+	for _, p := range list {
+		tone, team := opaque, "-"
+		if p.ID == g.me {
+			tone = tint{1, 0.9, 0.3, 1}
+		}
+		if p.Team > 0 {
+			team = fmt.Sprint(p.Team)
+		}
+		columns(tone, p.Nick, team, fmt.Sprint(p.Score), fmt.Sprint(p.Deaths))
+	}
+}

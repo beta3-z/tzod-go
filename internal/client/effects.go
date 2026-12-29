@@ -1,0 +1,536 @@
+package client
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"slices"
+
+	"tzod/internal/protocol"
+	"tzod/internal/sim"
+)
+
+// layer is the drawing order of particles.
+type layer uint8
+
+const (
+	layerGround layer = iota // tracks, burns
+	layerRay
+	layerBlast
+	layerAir
+	layerCount
+)
+
+type particle struct {
+	pos, vel, dir sim.Vec2
+	sprite        string
+	age, life     float32
+	size          float32 // 0 is the size of the sprite
+	spin          float32
+	fade, slowing bool
+	layer         layer
+	frame         int // -1 is animation
+}
+
+type glow struct {
+	pos, to   sim.Vec2 // to is used by beams
+	radius    float32
+	intensity float32
+	age, life float32
+	beam      bool
+}
+
+type effects struct {
+	particles []particle
+	glows     []glow
+}
+
+const maxParticles = 12000
+
+func (f *effects) add(p particle) {
+	if len(f.particles) >= maxParticles {
+		return
+	}
+	if p.dir == (sim.Vec2{}) {
+		p.dir = sim.Vec2{X: 1}
+	}
+	if p.frame == 0 {
+		p.frame = -1
+	}
+	f.particles = append(f.particles, p)
+}
+
+func (f *effects) light(pos sim.Vec2, radius, intensity, life float32) {
+	f.glows = append(f.glows, glow{pos: pos, radius: radius, intensity: intensity, life: life})
+}
+
+func (f *effects) step(dt float32) {
+	for i := range f.particles {
+		p := &f.particles[i]
+		p.age += dt
+		v := p.vel
+		if p.slowing {
+			v = v.Mul(float32(math.Cos(float64(p.age / p.life * math.Pi / 2))))
+		}
+		p.pos = p.pos.Add(v.Mul(dt))
+	}
+	f.particles = slices.DeleteFunc(f.particles, func(p particle) bool { return p.age >= p.life })
+	for i := range f.glows {
+		f.glows[i].age += dt
+	}
+	f.glows = slices.DeleteFunc(f.glows, func(g glow) bool { return g.age >= g.life })
+}
+
+func rnd(limit float32) float32 { return rand.Float32() * limit }
+
+func rndVec(length float32) sim.Vec2 { return sim.Direction(rnd(2 * math.Pi)).Mul(length) }
+
+var smokeSpeed = sim.Vec2{Y: -40}
+
+func (f *effects) smoke(pos, vel sim.Vec2, life float32) {
+	f.add(particle{pos: pos, vel: vel, sprite: "particle_smoke", life: life, layer: layerAir})
+}
+
+// spray throws sparks from a surface.
+func (f *effects) spray(pos, normal sim.Vec2, sprite string, count int, angle, speed, spread, life, lifeSpread float32) {
+	from := normal.Angle() - angle
+	for range count {
+		dir := sim.Direction(from + rnd(2*angle))
+		f.add(particle{
+			pos: pos, vel: dir.Mul(speed + rnd(spread)), dir: dir, sprite: sprite,
+			life: life + rnd(lifeSpread), layer: layerAir,
+		})
+	}
+}
+
+func (f *effects) bricks(pos sim.Vec2, count int, spread float32) {
+	for range count {
+		vel := sim.Vec2{X: rnd(100) - 50, Y: -rnd(100)}
+		f.add(particle{
+			pos: pos.Add(rndVec(rnd(spread))), vel: vel, dir: rndVec(1), sprite: "particle_brick",
+			life: 0.2 + rnd(0.1), spin: rnd(20) - 10, slowing: true, layer: layerAir, frame: 1 + rand.IntN(31),
+		})
+	}
+}
+
+func (f *effects) explosion(kind sim.Kind, pos sim.Vec2) {
+	if kind == sim.KindExplosionBig {
+		f.add(particle{pos: pos, dir: rndVec(1), sprite: "explosion_big", life: 0.72, layer: layerBlast})
+		f.light(pos, 640, 1, 1.08)
+		for range 80 {
+			for range 2 {
+				f.add(particle{pos: pos.Add(rndVec(rnd(20))), vel: rndVec(180 + rnd(27)), sprite: "particle_1", life: 0.1 + rnd(0.6), layer: layerAir})
+			}
+			a := rndVec(rnd(40))
+			f.add(particle{pos: pos.Add(a), vel: a.Mul(2), sprite: "particle_2", life: 0.25 + rnd(0.5), layer: layerAir})
+			a = rndVec(1)
+			f.add(particle{pos: pos.Add(a.Mul(rnd(40))), vel: a.Mul(rnd(80)), dir: a, sprite: "particle_trace", life: 0.2 + rnd(0.3), layer: layerAir})
+			a = rndVec(rnd(48))
+			f.smoke(pos.Add(a), smokeSpeed.Add(a.Mul(0.5)), 0.5+rnd(1))
+		}
+		f.add(particle{pos: pos, dir: rndVec(1), sprite: "bigblast", life: 20, fade: true, layer: layerGround})
+		return
+	}
+	f.add(particle{pos: pos, dir: rndVec(1), sprite: "explosion_o", life: 0.32, layer: layerBlast})
+	f.light(pos, 350, 1, 0.48)
+	for range 28 {
+		f.add(particle{pos: pos, vel: rndVec(100), sprite: "particle_1", life: 0.1 + rnd(0.5), layer: layerAir})
+		f.smoke(pos.Add(rndVec(rnd(32))), smokeSpeed, 0.5+rnd(1))
+	}
+	f.add(particle{pos: pos, dir: rndVec(1), sprite: "smallblast", life: 8, fade: true, layer: layerGround})
+}
+
+// Distance between trail particles.
+var trailStep = map[sim.Kind]float32{
+	sim.KindRocket: 1.5, sim.KindBullet: 5, sim.KindTankBullet: 5, sim.KindPlasmaClod: 4, sim.KindBFGCore: 2.5,
+	sim.KindFireSpark: 9, sim.KindACBullet: 5, sim.KindGaussRay: 16, sim.KindDisk: 5,
+}
+
+func (f *effects) trail(v *shot, pos, dir sim.Vec2, speed float32) {
+	p := particle{pos: pos, dir: dir, layer: layerAir}
+	switch v.kind {
+	case sim.KindRocket:
+		p.pos = pos.Sub(dir.Mul(8))
+		p.vel, p.sprite, p.life = dir.Mul(speed*0.3), "particle_fire", 0.02+rnd(0.1)
+		if v.boost {
+			p.sprite = "particle_fire2"
+		}
+	case sim.KindBullet:
+		if int(pos.X+pos.Y)/160%3 != 0 { // tracers are not solid
+			return
+		}
+		p.sprite, p.life = "particle_trace2", 0.09+rnd(0.01)
+	case sim.KindTankBullet:
+		p.sprite, p.life = "particle_trace2", 0.05+rnd(0.05)
+		if v.boost {
+			p.sprite = "particle_trace"
+		}
+	case sim.KindPlasmaClod:
+		p.sprite, p.life = "particle_green", 0.1+rnd(0.15)
+	case sim.KindBFGCore:
+		p.pos, p.vel, p.sprite, p.life = pos.Add(rndVec(rnd(200))), rndVec(7), "particle_green", 0.7
+	case sim.KindACBullet:
+		p.sprite, p.life = "particle_trace2", 0.05+rnd(0.05)
+	case sim.KindGaussRay:
+		p.sprite, p.life, p.fade, p.layer = "particle_gauss1", 0.2, true, layerRay
+		if v.boost {
+			p.sprite = "particle_gauss2"
+		}
+	case sim.KindDisk:
+		p.pos, p.sprite, p.life = pos.Add(rndVec(3)).Sub(dir.Mul(4)), "particle_trace2", 0.03+rnd(0.01)
+	case sim.KindFireSpark:
+		p.vel, p.dir = dir.Mul(speed/3).Add(rndVec(10)), rndVec(1)
+		p.sprite, p.life, p.fade, p.size, p.spin = "projectile_fire", 0.1+rnd(0.3), true, 16+rnd(16), rnd(18)-9
+	default:
+		return
+	}
+	f.add(p)
+}
+
+// extend draws the trail of a projectile up to the given point.
+func (g *game) extend(v *shot, to sim.Vec2, speed float32) {
+	way := to.Sub(v.pos)
+	length := way.Len()
+	step := trailStep[v.kind]
+	if length > 0 && step > 0 {
+		dir := way.Mul(1 / length)
+		for ; v.left < length; v.left += step {
+			g.effects.trail(v, v.pos.Add(dir.Mul(v.left)), dir, speed)
+		}
+		v.left -= length
+	}
+	v.pos = to
+}
+
+func (g *game) animateShots() {
+	g.flying(func(p protocol.Projectile) {
+		if v := g.shots[p.ID]; v != nil {
+			g.extend(v, p.Pos, p.Velocity.Len())
+			v.voice.move(p.Pos, 1, 1)
+		}
+	})
+}
+
+func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
+	v := g.tanks[id]
+	if v == nil {
+		v = &tankView{last: s.Pos, health: s.Health, shotAt: math.Inf(-1), engine: g.assets.sounds.loop("vehicle/tank_move")}
+		g.tanks[id] = v
+	}
+	v.drawn = s
+
+	// Tracks.
+	side := s.Dir.Perp().Mul(15)
+	was := v.last
+	if v.lastDir != (sim.Vec2{}) && s.Pos.Sub(was).Len() < 64 {
+		oldSide := v.lastDir.Perp().Mul(15)
+		v.trackL = g.track(was.Add(oldSide), s.Pos.Add(side), v.trackL)
+		v.trackR = g.track(was.Sub(oldSide), s.Pos.Sub(side), v.trackR)
+	}
+	speed := s.Pos.Sub(was).Len() / dt
+	v.last, v.lastDir = s.Pos, s.Dir
+
+	if hurt := s.Health / s.HealthMax; hurt < 0.4 {
+		for v.smoke += dt; v.smoke > 0; v.smoke -= 1 / (60 * (1 - hurt*2)) {
+			g.effects.smoke(s.Pos.Add(rndVec(rnd(24))), smokeSpeed, 0.5+rnd(1))
+		}
+	}
+	if s.PlayerID == g.me && s.Health < v.health {
+		g.shake = min(1, g.shake+0.5*min(1, (v.health-s.Health)/30))
+	}
+	v.health = s.Health
+
+	firing := s.Flags&sim.FlagFiring != 0
+	if s.Weapon == sim.KindRam && firing {
+		g.ramJets(s)
+	}
+
+	// Sounds that last.
+	pace := min(1, speed/200)
+	v.engine.move(s.Pos, 0.1+0.9*pace, 0.5+0.5*pace)
+	sounds := g.assets.sounds
+	turning := s.Weapon != 0 && math.Abs(float64(s.AimSpeed)) > 0.05
+	rate := min(1, float32(math.Abs(float64(s.AimSpeed)))/5.5)
+	sounds.keep(&v.turn, turning, "pickup/tower_rotate", s.Pos, rate, 0.5+0.5*rate)
+	name := "pickup/ram_engine"
+	if s.Weapon == sim.KindMinigun {
+		name = "pickup/MinigunFire"
+	}
+	loud := s.Weapon == sim.KindMinigun || s.Weapon == sim.KindZippo || s.Weapon == sim.KindRam
+	sounds.keep(&v.fire, firing && loud, name, s.Pos, 1, 1)
+	sounds.keep(&v.boost, s.Flags&sim.FlagBooster != 0, "pickup/b_loop", s.Pos, 1, 1)
+
+	if lit := s.Flags&sim.FlagLight != 0; lit != v.wasLit {
+		if v.seen && g.welcome.Night {
+			sounds.play("misc/light1", s.Pos)
+		}
+		v.wasLit = lit
+	}
+	v.seen = true
+}
+
+func (g *game) track(from, to sim.Vec2, left float32) float32 {
+	const step = 8
+	way := to.Sub(from)
+	length := way.Len()
+	if length == 0 {
+		return left
+	}
+	dir := way.Mul(1 / length)
+	for ; left < length; left += step {
+		g.effects.add(particle{pos: from.Add(dir.Mul(left)), dir: dir, sprite: "cat_track", life: 12, fade: true, layer: layerGround})
+	}
+	return left - length
+}
+
+func (g *game) ramJets(s sim.BodyState) {
+	gun := s.Dir.Rotate(sim.Direction(s.Aim))
+	jet := func(dir, from sim.Vec2, count int, width, speed float32, near, far string) {
+		for range count {
+			life := 0.02 + rnd(0.05)
+			t := rnd(2*width) - width
+			dx := dir.Perp().Mul(-t)
+			name := near
+			if math.Abs(float64(t)) > 1.5 {
+				name = far
+			}
+			vel := s.Velocity.Sub(dir.Mul(rnd(speed))).Sub(dx.Mul(1 / life))
+			g.effects.add(particle{pos: from.Add(dx), vel: vel, sprite: name, life: life, layer: layerAir})
+		}
+	}
+	jet(gun, s.Pos.Sub(gun.Mul(20)), 15, 3, 800, "particle_yellow", "particle_fire2")
+	for _, side := range [2]float32{-1, 1} {
+		dir := gun.Rotate(sim.Direction(side * 0.15))
+		jet(dir, s.Pos.Sub(dir.Mul(15)).Add(dir.Perp().Mul(-side*17)), 5, 1.25, 600, "particle_fire", "particle_fire")
+	}
+	g.effects.light(s.Pos.Sub(gun.Mul(20)), 120, 1, 0.05)
+}
+
+func (g *game) nick(player uint32) string { return g.players[player].Nick }
+
+// event shows and plays something that has just happened.
+func (g *game) event(e sim.Event) {
+	f, sounds := &g.effects, g.assets.sounds
+	switch e.Type {
+	case sim.EventLaunch:
+		v := &shot{pos: e.Pos, kind: e.Kind, boost: e.Flag}
+		if e.Kind == sim.KindRocket {
+			v.voice = sounds.loop("projectiles/rocketfly")
+			v.voice.move(e.Pos, 1, 1)
+		}
+		g.shots[e.ID] = v
+	case sim.EventShoot:
+		g.shoot(e)
+	case sim.EventHit:
+		g.hit(e)
+	case sim.EventExplosion:
+		f.explosion(e.Kind, e.Pos)
+		if e.Kind == sim.KindExplosionBig {
+			sounds.play("explosions/big", e.Pos)
+		} else {
+			sounds.play("explosions/standard", e.Pos)
+		}
+		if g.alive {
+			if d := e.Pos.Sub(g.own.Pos).Len(); d < 200 {
+				g.shake = min(1, g.shake+0.3*(1-d/200))
+			}
+		}
+	case sim.EventDamage:
+		f.bricks(e.Pos, 1, 4)
+		f.smoke(e.Pos.Add(rndVec(8)), smokeSpeed, 0.3+rnd(0.2))
+	case sim.EventShieldHit:
+		side := e.Dir.Perp()
+		for i := range 7 {
+			for _, k := range [2]float32{-2, 2} {
+				f.add(particle{pos: e.Pos.Add(e.Dir.Mul(26)).Add(side.Mul(k * float32(i))), sprite: "particle_3", life: 0.1 + rnd(0.4), layer: layerAir})
+			}
+		}
+		sounds.play([]string{"pickup/inv_hit1", "pickup/inv_hit2"}[rand.IntN(2)], e.Pos)
+	case sim.EventShieldExpiring:
+		sounds.play("pickup/inv_end", e.Pos)
+	case sim.EventPickup:
+		switch {
+		case e.Kind.IsWeapon():
+			sounds.play("pickup/w_pickup", e.Pos)
+		case e.Kind == sim.KindHealth:
+			sounds.play("pickup/pickup", e.Pos)
+		case e.Kind == sim.KindShield:
+			sounds.play("pickup/inv", e.Pos)
+		case e.Kind == sim.KindShock:
+			sounds.play("pickup/shockactivate", e.Pos)
+		case e.Kind == sim.KindBooster:
+			sounds.play("pickup/b_start", e.Pos)
+		}
+	case sim.EventItemBack:
+		for i := range 50 {
+			a := sim.Direction(2 * math.Pi * float32(i) / 50).Mul(25)
+			f.add(particle{pos: e.Pos.Add(a), vel: a, sprite: "particle_1", life: 0.1 + rnd(0.5), layer: layerAir})
+		}
+		sounds.play("pickup/puRespawn", e.Pos)
+	case sim.EventItemGone:
+		if e.Kind == sim.KindBooster {
+			sounds.play("pickup/b_end", e.Pos)
+		}
+	case sim.EventSpawn:
+		g.texts = append(g.texts, floatingText{g.nick(e.Ref), "font_default", e.Pos, g.time})
+	case sim.EventScore:
+		font := "font_digits_red"
+		if e.Flag {
+			font = "font_digits_green"
+		}
+		g.texts = append(g.texts, floatingText{fmt.Sprint(int(e.Value)), font, e.Pos, g.time})
+	case sim.EventKill:
+		victim, killer := g.nick(e.ID), g.nick(e.Ref)
+		switch {
+		case e.Ref == 0:
+			g.say(victim + " погиб")
+		case e.Ref == e.ID:
+			g.say(victim + " уничтожил сам себя")
+		case e.Flag:
+			g.say(killer + " уничтожил союзника " + victim)
+		default:
+			g.say(killer + " уничтожил " + victim)
+		}
+	case sim.EventShock:
+		f.glows = append(f.glows, glow{pos: e.Pos, to: e.Dir, radius: 100, intensity: 1, life: 0.2, beam: true})
+	case sim.EventImpact:
+		if e.Value/60 > 10 {
+			sounds.play("vehicle/impact2", e.Pos)
+		} else if e.Value/60 > 3 {
+			sounds.play("vehicle/impact1", e.Pos)
+		}
+	case sim.EventTurretState:
+		switch {
+		case e.Value == 1:
+			sounds.play("turrets/activate", e.Pos)
+		case e.Flag:
+			sounds.play("turrets/arming", e.Pos)
+		default:
+			sounds.play("turrets/unarming", e.Pos)
+		}
+	}
+}
+
+var shootSounds = map[sim.Kind]string{
+	sim.KindAutoCannon: "pickup/ac_shoot", sim.KindCannon: "pickup/Shoot", sim.KindGauss: "pickup/boltshoot",
+	sim.KindPlasma: "pickup/plazma1", sim.KindRipper: "pickup/ripper", sim.KindRockets: "pickup/rocketshoot",
+	sim.KindTurretCannon: "pickup/Shoot", sim.KindTurretRocket: "pickup/rocketshoot", sim.KindTurretGauss: "pickup/boltshoot",
+	sim.KindTurretMinigun: "pickup/MinigunFire",
+}
+
+func (g *game) shoot(e sim.Event) {
+	f := &g.effects
+	if name := shootSounds[e.Kind]; name != "" {
+		g.assets.sounds.play(name, e.Pos)
+	}
+	if e.Kind.IsTurret() {
+		if e.Kind != sim.KindTurretGauss {
+			f.add(particle{pos: e.Pos.Add(e.Dir.Mul(32)), vel: e.Dir.Mul(400 + rnd(400)), sprite: "particle_1", life: 0.03 + rnd(0.06), layer: layerAir})
+		}
+		if e.Kind == sim.KindTurretCannon {
+			for range 4 {
+				f.smoke(e.Pos.Add(e.Dir.Mul(33)), smokeSpeed.Add(e.Dir.Mul(50)), 0.2+rnd(0.3))
+			}
+		}
+		f.light(e.Pos.Add(e.Dir.Mul(32)), 200, 1, 0.1)
+		return
+	}
+	if e.Kind == sim.KindBFG {
+		switch {
+		case e.Value > 0:
+			g.assets.sounds.play("pickup/bfgfire", e.Pos)
+		case !e.Flag:
+			g.assets.sounds.play("pickup/bfginit", e.Pos)
+		}
+	}
+	v := g.tanks[e.ID]
+	if v == nil {
+		return
+	}
+	v.shotAt, v.shots, v.shotOffset = g.clock, int(e.Value), 0
+	switch {
+	case e.Kind == sim.KindAutoCannon && !e.Flag:
+		v.shotOffset = 9
+		if v.shots%2 == 1 {
+			v.shotOffset = -9
+		}
+	case e.Kind == sim.KindRockets && !e.Flag:
+		v.shotOffset = (0.5 - e.Value/5) * 15
+	case e.Kind == sim.KindCannon:
+		gun := v.drawn.Dir.Rotate(sim.Direction(v.drawn.Aim))
+		for range 8 {
+			f.smoke(v.drawn.Pos.Add(gun.Mul(26)), smokeSpeed.Add(gun.Mul(50+rnd(30))), 0.2+rnd(0.5))
+		}
+	}
+	if e.Kind != sim.KindZippo {
+		f.light(e.Pos.Add(e.Dir.Mul(20)), 200, 1, 0.15)
+	}
+}
+
+func (g *game) hit(e sim.Event) {
+	f, sounds := &g.effects, g.assets.sounds
+	if v := g.shots[e.ID]; v != nil {
+		g.extend(v, e.Pos, 0)
+		if e.Value == 0 {
+			v.voice.stop()
+			delete(g.shots, e.ID)
+		}
+	}
+	burst := func(sprite string, life float32) {
+		f.add(particle{pos: e.Pos, dir: rndVec(1), sprite: sprite, life: life, layer: layerAir})
+	}
+	switch e.Kind {
+	case sim.KindBullet:
+		f.spray(e.Pos, e.Dir, "particle_trace", 4, 1.4, 50, 50, 0.03, 0.1)
+		f.light(e.Pos, 50, 0.5, 0.3)
+	case sim.KindTankBullet:
+		sounds.play("projectiles/bullet", e.Pos)
+		if !e.Flag {
+			f.spray(e.Pos, e.Dir, "particle_trace", 9, 1.4, 50, 100, 0.05, 0.2)
+			f.light(e.Pos, 80, 1.5, 0.3)
+			burst("explosion_s", 0.3)
+		}
+	case sim.KindPlasmaClod:
+		sounds.play("projectiles/plazmahit", e.Pos)
+		f.spray(e.Pos, e.Dir, "particle_green", 15, 1.5, 50, 100, 0.05, 0.2)
+		f.light(e.Pos, 90, 1.5, 0.4)
+		burst("explosion_plazma", 0.3)
+	case sim.KindBFGCore:
+		sounds.play("projectiles/bfgflash", e.Pos)
+		f.spray(e.Pos, e.Dir, "particle_green", 64, 1.4, 50, 100, 0.15, 0.3)
+		f.light(e.Pos, 600, 1.5, 0.5)
+		burst("explosion_g", 0.3)
+	case sim.KindACBullet:
+		name := "projectiles/ac_hit_1"
+		if w := g.walls[e.Ref]; w != nil && w.kind == sim.KindConcrete {
+			name = []string{"projectiles/ac_hit_2", "projectiles/ac_hit_3"}[rand.IntN(2)]
+		}
+		sounds.play(name, e.Pos)
+		f.spray(e.Pos, e.Dir, "particle_trace", 12, 1, 0, 300, 0.05, 0.05)
+		f.light(e.Pos.Add(e.Dir.Mul(5)), 80, 1.5, 0.1)
+	case sim.KindGaussRay:
+		f.add(particle{pos: e.Pos, dir: e.Dir.Perp(), sprite: "particle_gausshit", life: 0.5, fade: true, layer: layerAir})
+	case sim.KindDisk:
+		f.spray(e.Pos, e.Dir, "particle_trace", 11, 1, 60, 80, 0.02, 0.2)
+		if e.Value == 0 {
+			sounds.play("projectiles/bullet", e.Pos)
+			burst("explosion_e", 0.2)
+			f.light(e.Pos, 100, 1.5, 0.2)
+		} else {
+			sounds.play("projectiles/DiskHit", e.Pos)
+			f.light(e.Pos.Add(e.Dir.Mul(5)), 70, 1.5, 0.1)
+		}
+	}
+}
+
+func (g *game) bodyGone(r sim.Removed) {
+	if !r.Destroyed {
+		return
+	}
+	switch r.Kind {
+	case sim.KindBrick, sim.KindCrate:
+		g.effects.bricks(r.Pos, 5, 22)
+		g.effects.smoke(r.Pos, smokeSpeed, 0.3+rnd(0.2))
+		g.assets.sounds.play("explosions/wall", r.Pos)
+	}
+}

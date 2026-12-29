@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Tank: Zone of Death</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #9c9; font: 18px sans-serif; overflow: hidden; }
+  #loading { position: absolute; inset: 0; display: grid; place-items: center; }
+</style>
+<script src="wasm_exec.js"></script>
+</head>
+<body>
+<div id="loading">Загрузка...</div>
+<script>
+  const go = new Go();
+  addEventListener("contextmenu", e => e.preventDefault());
+  WebAssembly.instantiateStreaming(fetch("tzod.wasm"), go.importObject)
+    .then(r => go.run(r.instance))
+    .catch(e => { document.getElementById("loading").textContent = "Ошибка: " + e.message; });
+</script>
+</body>
+</html>

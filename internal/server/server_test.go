@@ -1,0 +1,274 @@
+package server
+
+import (
+	"context"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"tzod/internal/netclient"
+	"tzod/internal/protocol"
+	"tzod/internal/sim"
+)
+
+type testServer struct {
+	url  string
+	stop context.CancelFunc
+	done chan struct{}
+}
+
+func loadMap(t *testing.T, name string) MapFile {
+	t.Helper()
+	data, err := os.ReadFile("../../data/maps/" + name + ".tzod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return MapFile{Name: name, Data: data}
+}
+
+func start(t *testing.T, maxPlayers int) testServer {
+	t.Helper()
+	return startConfig(t, Config{Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: maxPlayers, Seed: 1})
+}
+
+func startConfig(t *testing.T, cfg Config) testServer {
+	t.Helper()
+	m, err := NewMatch(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m.Run(ctx)
+	}()
+	srv := httptest.NewServer(Handler(m))
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		srv.Close()
+	})
+	return testServer{url: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws", stop: cancel, done: done}
+}
+
+func testContext(t *testing.T) context.Context {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func dial(t *testing.T, s testServer, nick string) *netclient.Conn {
+	t.Helper()
+	c, err := netclient.Dial(testContext(t), s.url, protocol.Hello{Nick: nick})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
+// waitFor reads messages until one satisfies the condition.
+func waitFor[T protocol.Message](t *testing.T, c *netclient.Conn, what string, ok func(T) bool) T {
+	t.Helper()
+	ctx := testContext(t)
+	for {
+		m, err := c.Read(ctx)
+		if err != nil {
+			t.Fatalf("waiting for %s: %v", what, err)
+		}
+		if m, match := m.(T); match && ok(m) {
+			return m
+		}
+	}
+}
+
+func tankOf(s *protocol.Snapshot, player uint32) *sim.BodyState {
+	for i := range s.Bodies {
+		if s.Bodies[i].PlayerID == player {
+			return &s.Bodies[i]
+		}
+	}
+	return nil
+}
+
+func TestDriveOverNetwork(t *testing.T) {
+	t.Parallel()
+	s := start(t, 4)
+	driver, watcher := dial(t, s, "driver"), dial(t, s, "watcher")
+	if driver.Welcome.Map != "dm1" || driver.Welcome.TickRate != sim.TickRate {
+		t.Errorf("bad welcome: %+v", driver.Welcome)
+	}
+	id := driver.Welcome.PlayerID
+	hasTank := func(s *protocol.Snapshot) bool { return tankOf(s, id) != nil }
+	from := tankOf(waitFor(t, watcher, "tank", hasTank), id).Pos
+
+	in := protocol.Input{Seq: 5, Control: sim.Control{Gas: 1, Steering: sim.Vec2{X: 1}}}
+	if err := driver.SendInput(testContext(t), in); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, driver, "input confirmation", func(s *protocol.Snapshot) bool { return s.InputSeq == 5 })
+	waitFor(t, watcher, "movement", func(s *protocol.Snapshot) bool {
+		b := tankOf(s, id)
+		return b != nil && b.Pos.Sub(from).Len() > 20
+	})
+}
+
+func TestPlayerLeaves(t *testing.T) {
+	t.Parallel()
+	s := start(t, 4)
+	stays, leaves := dial(t, s, "stays"), dial(t, s, "  \x00leaves\n")
+	both := waitFor(t, stays, "both players", func(p *protocol.Players) bool { return len(p.Players) == 2 })
+	if both.Players[1].Nick != "leaves" {
+		t.Errorf("nick %q is not cleaned", both.Players[1].Nick)
+	}
+	id := leaves.Welcome.PlayerID
+	tank := tankOf(waitFor(t, stays, "tank", func(s *protocol.Snapshot) bool { return tankOf(s, id) != nil }), id).ID
+	go leaves.Close()
+
+	waitFor(t, stays, "tank removal", func(s *protocol.Snapshot) bool {
+		for _, r := range s.Removed {
+			if r.ID == tank {
+				return !r.Destroyed
+			}
+		}
+		return false
+	})
+}
+
+func TestServerFull(t *testing.T) {
+	t.Parallel()
+	s := start(t, 1)
+	first := dial(t, s, "first")
+	_, err := netclient.Dial(testContext(t), s.url, protocol.Hello{Nick: "second"})
+	if err == nil || !strings.Contains(err.Error(), errFull.Error()) {
+		t.Fatalf("got error %v, want %v", err, errFull)
+	}
+	// The place becomes free after the first player leaves.
+	first.Close()
+	for ctx := testContext(t); ; time.Sleep(20 * time.Millisecond) {
+		c, err := netclient.Dial(ctx, s.url, protocol.Hello{Nick: "third"})
+		if err == nil {
+			c.Close()
+			return
+		}
+		if ctx.Err() != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBadClientsAreRefused(t *testing.T) {
+	t.Parallel()
+	s := start(t, 4)
+	good := dial(t, s, "good")
+	for name, first := range map[string][]byte{
+		"garbage":       {250, 1, 2, 3},
+		"wrong message": protocol.Encode(&protocol.Input{}),
+		"wrong version": protocol.Encode(&protocol.Hello{Version: protocol.Version + 1}),
+		"huge":          make([]byte, 100_000),
+	} {
+		ctx := testContext(t)
+		ws, _, err := websocket.Dial(ctx, s.url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ws.Write(ctx, websocket.MessageBinary, first); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := ws.Read(ctx); err == nil || ctx.Err() != nil {
+			t.Errorf("%s: client is not disconnected: %v", name, err)
+		}
+		ws.CloseNow()
+	}
+	waitFor(t, good, "snapshot after bad clients", func(*protocol.Snapshot) bool { return true })
+}
+
+func TestStopDisconnectsPlayers(t *testing.T) {
+	t.Parallel()
+	s := start(t, 4)
+	c := dial(t, s, "a")
+	s.stop()
+	ctx := testContext(t)
+	for {
+		if _, err := c.Read(ctx); err != nil {
+			if ctx.Err() != nil {
+				t.Fatal("still connected after the match has ended")
+			}
+			return
+		}
+	}
+}
+
+// TestRoundsChange plays a short round with bots and waits for the next map.
+func TestRoundsChange(t *testing.T) {
+	t.Parallel()
+	s := startConfig(t, Config{
+		Maps: []MapFile{loadMap(t, "dm1"), loadMap(t, "dm2")}, MaxPlayers: 2, Bots: 3,
+		Difficulty: sim.Medium, TimeLimit: 3 * time.Second, Break: time.Second, Night: true, Seed: 5,
+	})
+	c := dial(t, s, "a")
+	if w := c.Welcome; w.TimeLimit != 3 || !w.Night || len(w.Items) == 0 {
+		t.Errorf("bad welcome %+v", w)
+	}
+	waitFor(t, c, "players", func(p *protocol.Players) bool { return len(p.Players) == 4 && p.Players[0].Bot })
+	waitFor(t, c, "end of the round", func(*protocol.RoundEnd) bool { return true })
+	next := waitFor(t, c, "next round", func(*protocol.Welcome) bool { return true })
+	if next.Map != "dm2" || next.Tick != 0 {
+		t.Errorf("next round is on %q at tick %d", next.Map, next.Tick)
+	}
+	waitFor(t, c, "tank", func(s *protocol.Snapshot) bool { return tankOf(s, next.PlayerID) != nil })
+}
+
+func TestChat(t *testing.T) {
+	t.Parallel()
+	s := start(t, 4)
+	a, b := dial(t, s, "a"), dial(t, s, "b")
+	if err := a.SendChat(testContext(t), "  привет\x07 "); err != nil {
+		t.Fatal(err)
+	}
+	msg := waitFor(t, b, "chat", func(*protocol.Chat) bool { return true })
+	if msg.Text != "привет" || msg.PlayerID != a.Welcome.PlayerID {
+		t.Errorf("got %+v", msg)
+	}
+}
+
+// TestInputsAreAppliedInOrder checks that every tick takes one input.
+func TestInputsAreAppliedInOrder(t *testing.T) {
+	c := newClient(protocol.Hello{})
+	for _, seq := range []uint32{1, 2, 2, 1, 3} {
+		c.addInput(protocol.Input{Seq: seq})
+	}
+	for _, want := range []uint32{1, 2, 3, 3} {
+		if got := c.nextInput().Seq; got != want {
+			t.Errorf("got input %d, want %d", got, want)
+		}
+	}
+	for seq := range uint32(100) {
+		c.addInput(protocol.Input{Seq: seq + 4})
+	}
+	if got := c.nextInput().Seq; got != 100 {
+		t.Errorf("after a flood got input %d, want 100", got)
+	}
+}
+
+// TestSlowClientIsDropped checks that a stuck client does not stop the match.
+func TestSlowClientIsDropped(t *testing.T) {
+	m, err := NewMatch(Config{Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: 4, Seed: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.addClient(newClient(protocol.Hello{Nick: "stuck"})); err != nil {
+		t.Fatal(err)
+	}
+	for range (sendQueue + 2) * snapshotEvery {
+		m.step()
+	}
+	if len(m.clients) != 0 || len(m.world.Players()) != 0 {
+		t.Errorf("stuck client is still in the match")
+	}
+}
