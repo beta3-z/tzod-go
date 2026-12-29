@@ -84,7 +84,7 @@ func (g *game) draw(screen *ebiten.Image) {
 	for _, s := range bodies {
 		switch {
 		case s.Kind == sim.KindCrate:
-			c.sprite("crate01", 0, opaque, s.Pos, s.Dir)
+			c.sprite(crateSprite(s.HealthMax), 0, opaque, s.Pos, s.Dir)
 		case s.Kind.IsTurret():
 			g.drawTurret(c, s)
 		}
@@ -231,6 +231,15 @@ func turretSprites(kind sim.Kind) (platform, gun string) {
 		return "turret_gauss_wake", "turret_gauss"
 	}
 	return "turret_platform", "turret_cannon"
+}
+
+// crateSprite returns the picture of a crate. Those without health cannot be
+// destroyed, the original does not show that.
+func crateSprite(healthMax float32) string {
+	if healthMax <= 0 {
+		return "crate02"
+	}
+	return "crate01"
 }
 
 func (g *game) drawTurret(c *canvas, s sim.BodyState) {

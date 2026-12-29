@@ -172,6 +172,7 @@ func (e *editor) showObject(i int, o *mapfile.Object) {
 		g.bodies[id] = s
 	case kind == sim.KindCrate:
 		s.Dir = sim.Direction(o.Float("rotation", 0))
+		s.HealthMax = crateHealth(*o)
 		g.bodies[id] = s
 	case isStatic(kind):
 		s.Corner = uint8(max(0, o.Int("corner", o.Int(`"corner"`, 0))) % 5)
@@ -180,6 +181,9 @@ func (e *editor) showObject(i int, o *mapfile.Object) {
 		g.items[id] = sim.ItemState{ID: id, Kind: kind, Pos: s.Pos, Dir: s.Dir, Visible: true, Dropped: true}
 	}
 }
+
+// crateHealth is not zero if the map does not have it.
+func crateHealth(o mapfile.Object) float32 { return o.Float("health_max", 1) }
 
 // refresh finds the objects that the picture keeps without indexes.
 func (e *editor) refresh() {
@@ -782,7 +786,7 @@ func (e *editor) drawIcon(dst *ebiten.Image, o mapfile.Object, r rect, alpha flo
 	case o.Class() == "wood":
 		put("wood", 4, right, 1)
 	case kind == sim.KindCrate:
-		put("crate01", 0, right, 1)
+		put(crateSprite(crateHealth(o)), 0, right, 1)
 	case kind == sim.KindUserObject:
 		name := o.String("texture")
 		if e.sprites[name] == nil {

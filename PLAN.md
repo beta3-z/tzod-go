@@ -176,3 +176,7 @@ Rules:
   player comes back (`app.leave`). Whether a name is taken is asked from the file system, it may ignore the case.
 - The limits of `mapfile/transfer.go` fit the largest map of the editor, 256x256 filled with walls and woods. A map
   that still cannot be sent can be saved and played alone, the editor warns about it, and it is not hosted.
+
+### 2026-12-29, crates that cannot be destroyed
+- Crates with no health in the map (`health_max` is 0) cannot be destroyed, as in the original. Now they look different:
+  `data/sprites/crate02.tga` is `crate01.tga` with an iron frame and rib, it is ours. The rules have not changed.
