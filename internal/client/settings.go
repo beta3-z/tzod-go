@@ -1,9 +1,13 @@
 package client
 
-import "encoding/json/v2"
+import (
+	"encoding/json/v2"
+	"slices"
+)
 
 // settings are kept between launches.
 type settings struct {
+	Lang       string `json:"lang"`
 	Nick       string `json:"nick"`
 	Skin       string `json:"skin"`
 	Class      string `json:"class"`
@@ -23,7 +27,7 @@ type settings struct {
 
 func defaultSettings() settings {
 	return settings{
-		Nick: "Игрок", Skin: "blue", Class: "default", Volume: 80, Music: 40, Arcade: true, Address: "localhost:8080",
+		Lang: "en", Nick: "Player", Skin: "blue", Class: "default", Volume: 80, Music: 40, Address: "localhost:8080",
 		Map: "dm2", Bots: 3, Difficulty: 1, Frags: 20, Minutes: 10,
 	}
 }
@@ -37,6 +41,9 @@ func loadSettings() (settings, error) {
 	}
 	if err := json.Unmarshal(data, &s); err != nil {
 		return defaultSettings(), err
+	}
+	if !slices.Contains(languages, s.Lang) {
+		s.Lang = languages[0]
 	}
 	return s, nil
 }

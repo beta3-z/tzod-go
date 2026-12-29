@@ -1,34 +1,37 @@
 # tzod-go
 
-Перенос игры [Tank: Zone of Death](https://github.com/les-sosna/tzod) на Go с сетевой игрой.
-План, состояние и решения: [PLAN.md](PLAN.md). Лицензия: GPL v3.
+A port of [Tank: Zone of Death](https://github.com/les-sosna/tzod) by Andrey Aristarkhov to Go, with network play.
+Plan, state and decisions: [PLAN.md](PLAN.md). License: GPL v3.
 
-## Играть
+## Play
 
 ```bash
 go run ./cmd/tzod
 ```
 
-| Действие | Клавиши |
+| Action | Keys |
 |---|---|
-| Ехать | WASD или стрелки |
-| Целиться и стрелять | мышь, левая кнопка или пробел |
-| Взять оружие вместо своего | E или правая кнопка |
-| Фары ночью | F |
-| Чат, очки, пауза | T, Tab, Esc |
-| Полный экран, отладка | F11, F3 |
+| Drive | WASD or arrows: W and S go forward and back, A and D turn |
+| Aim and shoot | mouse, left button or space |
+| Swap your weapon for another one | E or right button |
+| Headlights at night | F |
+| Chat, scores, pause | T, Tab, Esc |
+| Full screen, debug line | F11, F3 |
 
-## Сервер
+A tank appears without a weapon: drive over one to take it.
+To drive where the key points on the screen, choose "Steering: by screen" in the settings.
 
-Для игры по локальной сети:
+## Server
+
+To play over a local network:
 
 ```bash
 go run ./cmd/tzod-server -addr :8080 -maps dm2,dm3 -bots 3
 ```
 
-Моды и сценарии на Lua: `-script мод.lua` и `-scenario "campaign/Battle City.lua"`.
+Lua mods and scenarios: `-script mod.lua` and `-scenario "campaign/Battle City.lua"`.
 
-## Браузер
+## Browser
 
 ```bash
 tools/web.sh
@@ -38,9 +41,9 @@ tools/web.sh
 go run ./cmd/tzod-server -web bin/web
 ```
 
-Затем откройте http://localhost:8080.
+Then open http://localhost:8080.
 
-## Проверки
+## Checks
 
 ```bash
 go test -race ./...

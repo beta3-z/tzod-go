@@ -10,8 +10,9 @@ type Difficulty int
 
 const (
 	// Easy bots do not aim ahead of a moving target and only look for an item
-	// when they have no weapon. They do shoot, as in the original before 2019;
-	// its last version made them harmless.
+	// when they have no weapon. They also shoot in short bursts. The
+	// last version of the original made them harmless, and before 2019 they
+	// were almost as dangerous as the others.
 	Easy Difficulty = iota
 	Medium
 	Hard
@@ -22,6 +23,9 @@ const (
 	botPathLimit  = 256 // blocks
 	botAimSpeed   = 0.4 // how fast a mistake in aiming changes
 	botMinTurnCos = 0.6967067
+
+	easyBurst = 0.5 // seconds of shooting at a tank
+	easyRest  = 3   // seconds before every burst, the first one too
 )
 
 type botGoal uint8
@@ -48,6 +52,7 @@ type bot struct {
 	stayAwayRange float32
 
 	offset, wantedOffset float32 // mistake in aiming
+	burstAt              float64 // when an easy bot starts to shoot
 }
 
 // AddBot adds a player driven by the computer.
@@ -345,6 +350,12 @@ func (a *bot) shoot(w *World, b, target *Body, c *Control) {
 		at, _ = w.outstrip(b.Pos, spec.speed, target.Pos, target.dyn.lv)
 	}
 	attack := target.Pos.Sub(b.Pos).Len() > spec.critical
+	if a.difficulty == Easy && target.tank != nil {
+		if w.time >= a.burstAt+easyBurst {
+			a.burstAt = w.time + easyRest
+		}
+		attack = attack && w.time >= a.burstAt
+	}
 
 	dir := at.Sub(b.Pos).Norm()
 	if dir == (Vec2{}) {

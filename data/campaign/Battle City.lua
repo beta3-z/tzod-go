@@ -41,7 +41,7 @@ function user.Next()
 end
 
 function user.Defeat()
-	message("Поражение!")
+	message("Defeat!")
 	pushcmd( function()	freeze(true) end, 1.0 )
 	pushcmd( function() 
 		loadmap("campaign/Battle City/maps/defeat.map")
@@ -64,7 +64,7 @@ function user.OnDestroyBase()
 end
 
 function user.Win()
-	message("Победа!");
+	message("Victory!");
 	pushcmd( function()	freeze(true) end, 0.5 )
 	pushcmd( user.Next, 2 )
 end
@@ -99,7 +99,7 @@ end
 function user.OnDiePlayer()
 	user.life = user.life - 1
 	if user.life > 0 then
-		message("У вас осталось " .. user.life .. " жизней")
+		message("Lives left: " .. user.life)
 	else
 		user.Defeat()
 	end	

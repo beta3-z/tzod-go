@@ -109,7 +109,7 @@ func (m *menu) draw(dst *ebiten.Image, a *assets) {
 	font := a.sprites.get("font_default")
 	x, y := m.place(size.X, size.Y)
 	panel(dst, x-20, y-60, menuWidth+40, float32(len(m.rows)*menuRow)+80)
-	drawText(dst, font, m.title, x+menuWidth/2, y-46, alignCenter, tint{0.7, 1, 0.7, 1})
+	drawText(dst, font, a.tr(m.title), x+menuWidth/2, y-46, alignCenter, tint{0.7, 1, 0.7, 1})
 	for i, r := range m.rows {
 		tone := fade(0.65)
 		if i == m.chosen {
@@ -125,17 +125,17 @@ func (m *menu) draw(dst *ebiten.Image, a *assets) {
 			}
 			const visible = 24
 			text = text[max(0, len(text)-visible):]
-			drawText(dst, font, r.label, x, ty, alignLeft, tone)
+			drawText(dst, font, a.tr(r.label), x, ty, alignLeft, tone)
 			drawText(dst, font, string(text), x+menuWidth, ty, alignRight, tone)
 		case r.value != nil:
 			value := r.value()
 			if r.change != nil {
 				value = "< " + value + " >"
 			}
-			drawText(dst, font, r.label, x, ty, alignLeft, tone)
+			drawText(dst, font, a.tr(r.label), x, ty, alignLeft, tone)
 			drawText(dst, font, value, x+menuWidth, ty, alignRight, tone)
 		default:
-			drawText(dst, font, r.label, x+menuWidth/2, ty, alignCenter, tone)
+			drawText(dst, font, a.tr(r.label), x+menuWidth/2, ty, alignCenter, tone)
 		}
 		y += menuRow
 	}
@@ -155,9 +155,9 @@ func clampStep(value *int, lo, hi, step int) func(int) {
 
 func yesNo(b bool) string {
 	if b {
-		return "да"
+		return "yes"
 	}
-	return "нет"
+	return "no"
 }
 
 // shorten cuts a long text in the middle of the menu.

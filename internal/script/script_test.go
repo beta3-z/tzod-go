@@ -121,7 +121,8 @@ func scenario(t *testing.T, name string) (*Engine, *bytes.Buffer) {
 	return e, log
 }
 
-// TestBattleCity wins and loses the old campaign without changing its script.
+// TestBattleCity wins and loses the old campaign. Its script is original, only
+// the messages are translated.
 func TestBattleCity(t *testing.T) {
 	e, log := scenario(t, "Battle City")
 	stage := func() string { name, _ := e.Map(); return name[strings.LastIndex(name, "/")+1:] }
@@ -144,7 +145,7 @@ func TestBattleCity(t *testing.T) {
 		t.Fatalf("after the victory the map is %s, log: %s", got, log)
 	}
 	messages := e.TakeMessages()
-	if len(messages) == 0 || messages[len(messages)-1] != "Победа!" {
+	if len(messages) == 0 || messages[len(messages)-1] != "Victory!" {
 		t.Errorf("messages: %q", messages)
 	}
 	// Destroy the base.
@@ -175,5 +176,18 @@ func TestDemoScenario(t *testing.T) {
 	}
 	if strings.Contains(log.String(), "failed") {
 		t.Errorf("errors in the log: %s", log)
+	}
+}
+
+// TestDecodeOldTexts checks that mods in Windows-1251 stay readable.
+func TestDecodeOldTexts(t *testing.T) {
+	for in, want := range map[string]string{
+		"\xcf\xee\xe1\xe5\xe4\xe0!": "\u041f\u043e\u0431\u0435\u0434\u0430!",
+		"\xb8 \x97 \xa8":            "\u0451 - \u0401",
+		"plain":                     "plain",
+	} {
+		if got := decode(in); got != want {
+			t.Errorf("decode(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

@@ -32,6 +32,7 @@ func itoa(n int) string { return strconv.Itoa(n) }
 
 // assets are loaded once.
 type assets struct {
+	lang    string // see languages
 	data    fs.FS
 	sprites sprites
 	sounds  *soundBank
@@ -63,7 +64,7 @@ func loadAssets(data fs.FS) (*assets, error) {
 	}
 	slices.Sort(a.skins)
 	if len(a.maps) == 0 || len(a.skins) == 0 {
-		return nil, errors.New("в папке с данными нет карт или танков")
+		return nil, errors.New("the data directory has no maps or tanks")
 	}
 	return a, nil
 }
@@ -149,6 +150,7 @@ func Run(opt Options) error {
 }
 
 func (a *app) applySettings() {
+	a.assets.lang = a.set.Lang
 	a.assets.sounds.volume = float32(a.set.Volume) / 100
 	a.assets.sounds.setMusicVolume(float32(a.set.Music) / 100)
 	if ebiten.IsFullscreen() != a.set.FullScreen {
@@ -163,7 +165,7 @@ func (a *app) hello() protocol.Hello {
 func (a *app) join(address string) {
 	a.leave("")
 	a.server = address
-	a.notice = "Подключаюсь к " + address
+	a.notice = a.assets.trf("Connecting to %s", address)
 	a.link = connect(normalizeAddress(address), a.hello(), a.opt.Lag)
 	a.menu = a.waitMenu()
 }
@@ -192,7 +194,7 @@ func (a *app) start(addr string) {
 		a.fail(err)
 		return
 	}
-	a.link, a.notice = l, "Запускаю игру"
+	a.link, a.notice = l, a.assets.tr("Starting the game")
 	a.menu = a.waitMenu()
 }
 
@@ -216,13 +218,13 @@ func (a *app) startScenario(file string) {
 		a.fail(err)
 		return
 	}
-	a.link, a.notice = l, "Запускаю сценарий"
+	a.link, a.notice = l, a.assets.tr("Starting the scenario")
 	a.menu = a.waitMenu()
 }
 
 func (a *app) fail(err error) {
 	slog.Error("game failed", "err", err)
-	a.leave("Ошибка: " + err.Error())
+	a.leave(a.assets.trf("Error: %s", a.assets.tr(err.Error())))
 }
 
 // leave returns to the main menu.
@@ -319,12 +321,12 @@ func (a *app) receive() {
 					retries := a.retries + 1
 					a.join(server)
 					a.retries = retries
-					a.notice = fmt.Sprintf("Связь потеряна, попытка %d из %d", retries, maxRetries)
+					a.notice = a.assets.trf("Connection lost, attempt %d of %d", retries, maxRetries)
 					return
 				}
-				text := "Соединение закрыто"
+				text := a.assets.tr("The connection is closed")
 				if a.link.err != nil {
-					text = "Нет связи: " + a.link.err.Error()
+					text = a.assets.trf("No connection: %s", a.link.err)
 				}
 				a.leave(shorten(text, 90))
 				return
@@ -354,7 +356,7 @@ func (a *app) message(m protocol.Message) error {
 		}
 		g.seq = seq // the server remembers the numbers of inputs
 		if starting || a.game.welcome.Map != w.Map {
-			g.say("Карта " + strings.TrimSuffix(path.Base(w.Map), path.Ext(w.Map)))
+			g.say(a.assets.trf("Map %s", strings.TrimSuffix(path.Base(w.Map), path.Ext(w.Map))))
 		}
 		if !starting {
 			g.banner = a.game.banner
@@ -367,7 +369,7 @@ func (a *app) message(m protocol.Message) error {
 	}
 	g := a.game
 	if g == nil {
-		return errors.New("сервер нарушил порядок сообщений")
+		return errors.New("the server sent messages in a wrong order")
 	}
 	switch m := m.(type) {
 	case *protocol.Snapshot:
@@ -523,55 +525,55 @@ func (a *app) open(m *menu) { a.menu = m }
 
 func (a *app) mainMenu() *menu {
 	m := &menu{title: "TANK: ZONE OF DEATH", rows: []row{
-		{label: "Играть с ботами", act: func() { a.open(a.gameMenu(false)) }},
-		{label: "Кампания", act: func() { a.open(a.campaignMenu()) }},
-		{label: "Подключиться", act: func() { a.open(a.joinMenu()) }},
-		{label: "Настройки", act: func() { a.open(a.settingsMenu(a.mainMenu)) }},
+		{label: "Play with bots", act: func() { a.open(a.gameMenu(false)) }},
+		{label: "Campaign", act: func() { a.open(a.campaignMenu()) }},
+		{label: "Join a server", act: func() { a.open(a.joinMenu()) }},
+		{label: "Settings", act: func() { a.open(a.settingsMenu(a.mainMenu)) }},
 	}}
 	if canHost { // not in a browser
 		m.rows = append(m.rows,
-			row{label: "Создать сервер", act: func() { a.open(a.gameMenu(true)) }},
-			row{label: "Выход", act: func() { a.quit = true }})
+			row{label: "Host a server", act: func() { a.open(a.gameMenu(true)) }},
+			row{label: "Quit", act: func() { a.quit = true }})
 	}
 	return m
 }
 
 func (a *app) campaignMenu() *menu {
-	m := &menu{title: "Кампания", back: func() { a.open(a.mainMenu()) }}
+	m := &menu{title: "Campaign", back: func() { a.open(a.mainMenu()) }}
 	files, _ := fs.Glob(a.assets.data, "campaign/*.lua") // the pattern is correct
 	for _, f := range files {
 		m.rows = append(m.rows, row{label: strings.TrimSuffix(path.Base(f), ".lua"), act: func() { a.startScenario(f) }})
 	}
-	m.rows = append(m.rows, row{label: "Назад", act: m.back})
+	m.rows = append(m.rows, row{label: "Back", act: m.back})
 	return m
 }
 
 func (a *app) gameMenu(public bool) *menu {
-	s := &a.set
+	s, tr := &a.set, a.assets.tr
 	number := func(p *int) func() string {
 		return func() string {
 			if *p == 0 {
-				return "нет"
+				return tr("none")
 			}
 			return itoa(*p)
 		}
 	}
-	m := &menu{title: "Игра с ботами", back: func() { a.open(a.mainMenu()) }, rows: []row{
-		{label: "Карта", value: func() string { return shorten(s.Map, 20) }, change: choice(&s.Map, a.assets.maps)},
-		{label: "Ботов", value: number(&s.Bots), change: clampStep(&s.Bots, 0, 15, 1)},
-		{label: "Сложность", value: func() string {
-			return [3]string{"новичок", "средний", "ветеран"}[min(2, max(0, s.Difficulty))]
+	m := &menu{title: "Play with bots", back: func() { a.open(a.mainMenu()) }, rows: []row{
+		{label: "Map", value: func() string { return shorten(s.Map, 20) }, change: choice(&s.Map, a.assets.maps)},
+		{label: "Bots", value: number(&s.Bots), change: clampStep(&s.Bots, 0, 15, 1)},
+		{label: "Difficulty", value: func() string {
+			return [3]string{tr("easy"), tr("medium"), tr("hard")}[min(2, max(0, s.Difficulty))]
 		}, change: clampStep(&s.Difficulty, 0, 2, 1)},
-		{label: "Лимит фрагов", value: number(&s.Frags), change: clampStep(&s.Frags, 0, 100, 5)},
-		{label: "Лимит минут", value: number(&s.Minutes), change: clampStep(&s.Minutes, 0, 60, 5)},
-		{label: "Ночь", value: func() string { return yesNo(s.Night) }, change: func(int) { s.Night = !s.Night }},
+		{label: "Frag limit", value: number(&s.Frags), change: clampStep(&s.Frags, 0, 100, 5)},
+		{label: "Time limit, min", value: number(&s.Minutes), change: clampStep(&s.Minutes, 0, 60, 5)},
+		{label: "Night", value: func() string { return tr(yesNo(s.Night)) }, change: func(int) { s.Night = !s.Night }},
 	}}
-	addr, action := "", "Поехали!"
+	addr, action := "", "Start"
 	if public {
-		addr, action = ":8080", "Создать"
-		m.title = "Новый сервер"
+		addr, action = ":8080", "Host"
+		m.title = "New server"
 		if ips := localAddresses(); len(ips) > 0 {
-			a.notice = "Адрес для других игроков: " + strings.Join(ips, ", ") + " (порт 8080)"
+			a.notice = a.assets.trf("Address for other players: %s (port 8080)", strings.Join(ips, ", "))
 			m.back = func() { a.notice = ""; a.open(a.mainMenu()) }
 		}
 	}
@@ -596,19 +598,19 @@ func localAddresses() []string {
 }
 
 func (a *app) joinMenu() *menu {
-	return &menu{title: "Подключение", back: func() { a.open(a.mainMenu()) }, rows: []row{
-		{label: "Адрес", edit: &a.set.Address, act: func() { a.join(a.set.Address) }},
-		{label: "Подключиться", act: func() { a.join(a.set.Address) }},
+	return &menu{title: "Join a server", back: func() { a.open(a.mainMenu()) }, rows: []row{
+		{label: "Address", edit: &a.set.Address, act: func() { a.join(a.set.Address) }},
+		{label: "Join a server", act: func() { a.join(a.set.Address) }},
 	}}
 }
 
 func (a *app) waitMenu() *menu {
 	cancel := func() { a.leave("") }
-	return &menu{title: "Соединение...", back: cancel, rows: []row{{label: "Отмена", act: cancel}}}
+	return &menu{title: "Connecting...", back: cancel, rows: []row{{label: "Cancel", act: cancel}}}
 }
 
 func (a *app) settingsMenu(back func() *menu) *menu {
-	s := &a.set
+	s, tr := &a.set, a.assets.tr
 	percent := func(p *int) func() string { return func() string { return itoa(*p) + "%" } }
 	volume := func(p *int) func(int) {
 		return func(k int) { clampStep(p, 0, 100, 10)(k); a.applySettings() }
@@ -619,33 +621,34 @@ func (a *app) settingsMenu(back func() *menu) *menu {
 		}
 		a.open(back())
 	}
-	return &menu{title: "Настройки", back: leave, rows: []row{
-		{label: "Имя", edit: &s.Nick},
-		{label: "Танк", value: func() string { return s.Skin }, change: choice(&s.Skin, a.assets.skins)},
-		{label: "Класс", value: func() string {
+	return &menu{title: "Settings", back: leave, rows: []row{
+		{label: "Language", value: func() string { return languageNames[s.Lang] }, change: func(k int) { choice(&s.Lang, languages)(k); a.applySettings() }},
+		{label: "Name", edit: &s.Nick},
+		{label: "Tank", value: func() string { return s.Skin }, change: choice(&s.Skin, a.assets.skins)},
+		{label: "Class", value: func() string {
 			if s.Class == "heavy" {
-				return "тяжёлый"
+				return tr("heavy")
 			}
-			return "обычный"
+			return tr("normal")
 		}, change: choice(&s.Class, []string{"default", "heavy"})},
-		{label: "Управление", value: func() string {
+		{label: "Steering", value: func() string {
 			if s.Arcade {
-				return "по экрану"
+				return tr("by screen")
 			}
-			return "танковое"
+			return tr("by tank")
 		}, change: func(int) { s.Arcade = !s.Arcade }},
-		{label: "Звук", value: percent(&s.Volume), change: volume(&s.Volume)},
-		{label: "Музыка", value: percent(&s.Music), change: volume(&s.Music)},
-		{label: "Полный экран", value: func() string { return yesNo(s.FullScreen) }, change: func(int) { s.FullScreen = !s.FullScreen; a.applySettings() }},
-		{label: "Назад", act: leave},
+		{label: "Sound", value: percent(&s.Volume), change: volume(&s.Volume)},
+		{label: "Music", value: percent(&s.Music), change: volume(&s.Music)},
+		{label: "Full screen", value: func() string { return tr(yesNo(s.FullScreen)) }, change: func(int) { s.FullScreen = !s.FullScreen; a.applySettings() }},
+		{label: "Back", act: leave},
 	}}
 }
 
 func (a *app) pauseMenu() *menu {
 	resume := func() { a.pause(false); a.menu = nil }
-	return &menu{title: "Пауза", back: resume, rows: []row{
-		{label: "Продолжить", act: resume},
-		{label: "Настройки", act: func() { a.open(a.settingsMenu(a.pauseMenu)) }},
-		{label: "Выйти в меню", act: func() { a.leave("") }},
+	return &menu{title: "Pause", back: resume, rows: []row{
+		{label: "Resume", act: resume},
+		{label: "Settings", act: func() { a.open(a.settingsMenu(a.pauseMenu)) }},
+		{label: "Leave the game", act: func() { a.leave("") }},
 	}}
 }

@@ -383,13 +383,13 @@ func (g *game) event(e sim.Event) {
 		victim, killer := g.nick(e.ID), g.nick(e.Ref)
 		switch {
 		case e.Ref == 0:
-			g.say(victim + " погиб")
+			g.say(g.assets.trf("%s died", victim))
 		case e.Ref == e.ID:
-			g.say(victim + " уничтожил сам себя")
+			g.say(g.assets.trf("%s destroyed themselves", victim))
 		case e.Flag:
-			g.say(killer + " уничтожил союзника " + victim)
+			g.say(g.assets.trf("%s destroyed a teammate, %s", killer, victim))
 		default:
-			g.say(killer + " уничтожил " + victim)
+			g.say(g.assets.trf("%s destroyed %s", killer, victim))
 		}
 	case sim.EventShock:
 		f.glows = append(f.glows, glow{pos: e.Pos, to: e.Dir, radius: 100, intensity: 1, life: 0.2, beam: true})

@@ -11,7 +11,7 @@ import (
 const canHost = false
 
 func listen(context.Context, *server.Match, string) error {
-	return errors.New("браузер не может быть сервером")
+	return errors.New("a browser cannot be a server")
 }
 
 const settingsKey = "tzod-go-settings"

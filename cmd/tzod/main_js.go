@@ -17,7 +17,7 @@ import (
 func main() {
 	if err := run(); err != nil {
 		slog.Error("the game has failed", "err", err)
-		js.Global().Get("document").Get("body").Set("textContent", "Ошибка: "+err.Error())
+		js.Global().Get("document").Get("body").Set("textContent", "Error: "+err.Error())
 	}
 }
 

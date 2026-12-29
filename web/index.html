@@ -10,13 +10,13 @@
 <script src="wasm_exec.js"></script>
 </head>
 <body>
-<div id="loading">Загрузка...</div>
+<div id="loading">Loading...</div>
 <script>
   const go = new Go();
   addEventListener("contextmenu", e => e.preventDefault());
   WebAssembly.instantiateStreaming(fetch("tzod.wasm"), go.importObject)
     .then(r => go.run(r.instance))
-    .catch(e => { document.getElementById("loading").textContent = "Ошибка: " + e.message; });
+    .catch(e => { document.getElementById("loading").textContent = "Error: " + e.message; });
 </script>
 </body>
 </html>

@@ -3,7 +3,6 @@ package client
 import (
 	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io/fs"
 	"math"
 	"strings"
@@ -123,14 +122,14 @@ func newGame(a *assets, w *protocol.Welcome, clock float64) (*game, error) {
 		file = "maps/" + file + ".tzod"
 	}
 	if !fs.ValidPath(file) {
-		return nil, fmt.Errorf("недопустимое имя карты %q", w.Map)
+		return nil, errors.New(a.trf("bad map name %q", w.Map))
 	}
 	data, err := fs.ReadFile(a.data, file)
 	if err != nil {
-		return nil, fmt.Errorf("нет карты %q", w.Map)
+		return nil, errors.New(a.trf("no map %q", w.Map))
 	}
 	if sha256.Sum256(data) != w.MapHash {
-		return nil, fmt.Errorf("карта %q отличается от карты на сервере", w.Map)
+		return nil, errors.New(a.trf("map %q differs from the one on the server", w.Map))
 	}
 	m, err := mapfile.Parse(data)
 	if err != nil {
@@ -145,7 +144,7 @@ func newGame(a *assets, w *protocol.Welcome, clock float64) (*game, error) {
 		return nil, err
 	}
 	if w.TickRate != sim.TickRate {
-		return nil, errors.New("сервер работает с другой скоростью")
+		return nil, errors.New("the server runs at another speed")
 	}
 
 	g := &game{
@@ -260,14 +259,14 @@ func (g *game) setPlayers(list []protocol.Player) {
 	g.players, g.order = map[uint32]protocol.Player{}, list
 	for _, p := range list {
 		if _, known := old[p.ID]; !known && len(old) > 0 {
-			g.say(p.Nick + " в игре")
+			g.say(g.assets.trf("%s joined the game", p.Nick))
 		}
 		g.players[p.ID] = p
 		g.predictor.SetClass(p.ID, p.Class)
 	}
 	for id, p := range old {
 		if _, stays := g.players[id]; !stays {
-			g.say(p.Nick + " покинул игру")
+			g.say(g.assets.trf("%s left the game", p.Nick))
 		}
 	}
 }

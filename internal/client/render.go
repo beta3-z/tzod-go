@@ -522,13 +522,13 @@ func (g *game) drawHUD(screen *ebiten.Image, scores bool) {
 	switch {
 	case g.roundEnd > 0:
 		next := max(0, g.roundEnd-int(g.clock-g.endedAt))
-		drawText(screen, font, fmt.Sprintf("Раунд окончен. Следующий через %d", next), w/2, h-60, alignCenter, opaque)
+		drawText(screen, font, g.assets.trf("The round is over. Next one in %d", next), w/2, h-60, alignCenter, opaque)
 		scores = true
 	case g.me == 0:
 	case !g.alive:
-		drawText(screen, font, "Ждите появления...", w/2, h-60, alignCenter, opaque)
+		drawText(screen, font, g.assets.tr("Wait to respawn..."), w/2, h-60, alignCenter, opaque)
 	case g.own.Weapon == 0:
-		drawText(screen, small, "Найдите оружие: просто наедьте на него", w/2, h-40, alignCenter, opaque)
+		drawText(screen, small, g.assets.tr("Find a weapon: just drive over it"), w/2, h-40, alignCenter, opaque)
 	}
 	if scores {
 		g.drawScores(screen)
@@ -552,11 +552,12 @@ func (g *game) drawScores(screen *ebiten.Image) {
 		drawText(screen, font, deaths, x+428, y, alignRight, tone)
 		y += row
 	}
-	title := "Игрок"
+	tr := g.assets.tr
+	title := tr("Player")
 	if g.welcome.FragLimit > 0 {
-		title = fmt.Sprintf("Игрок (до %d)", g.welcome.FragLimit)
+		title = g.assets.trf("Player (up to %d)", g.welcome.FragLimit)
 	}
-	columns(fade(0.6), title, "Команда", "Счёт", "Гибели")
+	columns(fade(0.6), title, tr("Team"), tr("Score"), tr("Deaths"))
 	for _, p := range list {
 		tone, team := opaque, "-"
 		if p.ID == g.me {

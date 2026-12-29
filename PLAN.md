@@ -1,114 +1,123 @@
-# tzod-go: план переноса «Tank: Zone of Death» на Go
+# tzod-go: porting "Tank: Zone of Death" to Go
 
-Файл рассчитан на работу в несколько сессий. Новая сессия начинает отсюда:
-читает «Состояние», берёт первый незакрытый этап, в конце обновляет этот файл.
+This file is meant for work over several sessions. A new session starts here: read "State", take the first open
+stage, and update this file at the end.
 
-- Оригинал (C++): `../tzod`, коммит `80b827ec`. Его не меняем, это справочник.
-- Лицензия: GPL v3, как у оригинала (порт является производной работой).
+- Original (C++): `../tzod`, commit `80b827ec`. It is a reference, do not change it.
+- License: GPL v3, same as the original (the port is a derivative work).
+- Code and documents are in English. The game is in English by default, Russian is chosen in the settings;
+  add new texts of the interface to `internal/client/lang.go`, a test checks that.
 
-## Состояние
+## State
 
-Этапы 1-6 сделаны, из этапа 7 готовы кампания и браузерная версия. Осталось: редактор карт, мелочи из раздела
-«Что ещё можно сделать» и проверка человеком: ощущение от управления и звук.
+Stages 1-6 are done. From stage 7, the campaign and the browser version are ready. Left: the map editor, the small
+things from "What else can be done", and checks by a human: how the controls feel and how it sounds.
 
-## Решения
+## Decisions
 
-| Вопрос | Решение | Почему |
+| Question | Decision | Why |
 |---|---|---|
-| Клиент | Ebitengine v2 | 2D, все настольные ОС и браузер |
-| Кто считает мир | Только сервер | В оригинале был lockstep: лаг одного тормозил всех, а рассинхронизация ломала матч |
-| Шаг симуляции | Фиксированный, 60 Гц | В оригинале он зависел от частоты кадров |
-| Транспорт | WebSocket | Просто и работает в браузере. Игровая логика от него не зависит, при нужде заменим на UDP |
-| Одиночная игра | Тот же сервер внутри клиента | Одна логика на оба режима |
-| Скрипты | Lua через gopher-lua (Lua 5.1, как в оригинале) | Нужны для модов; скрипты выполняет только сервер |
-| Числа | `float32` и константы оригинала | Чтобы сохранить ощущение от управления |
+| Client | Ebitengine v2 | 2D, all desktop systems and the browser |
+| Who simulates the world | Only the server | The original used lockstep: one slow player held up everyone, and a desync broke the match |
+| Simulation step | Fixed, 60 Hz | In the original it depended on the frame rate |
+| Transport | WebSocket | Simple and works in the browser. The game logic does not depend on it, so UDP can replace it if needed |
+| Single player | The same server inside the client | One logic for both modes |
+| Scripts | Lua via gopher-lua (Lua 5.1, as in the original) | Needed for mods; only the server runs scripts |
+| Numbers | `float32` and the constants of the original | To keep the feel of the controls |
 
-## Структура
+## Structure
 
-- `internal/mapfile`: чтение карт `.tzod`
-- `internal/sim`: мир, физика, оружие, боты. Не импортирует графику и сеть
-- `internal/protocol`: сообщения клиента и сервера
-- `internal/server`: матчи и рассылка, работает без экрана
-- `internal/netclient`: подключение к серверу, общее для клиента и тестов
-- `internal/client`: Ebitengine, звук, ввод, меню, показ между снимками
-- `internal/script`: Lua: карты, моды, сценарии
-- `cmd/tzod-server`: сервер; `cmd/tzod`: игра (и для браузера, `tools/web.sh`)
-- `cmd/tzod-probe`: водители без графики, чтобы проверять сервер
-- `tools/original`: запись эталонов из C++ оригинала
+- `internal/mapfile`: reads `.tzod` maps
+- `internal/sim`: world, physics, weapons, bots. Does not import graphics or network
+- `internal/protocol`: messages between client and server
+- `internal/server`: matches and broadcasting, works without a screen
+- `internal/netclient`: connection to a server, shared by the client and the tests
+- `internal/client`: Ebitengine, sound, input, menu, display between snapshots
+- `internal/script`: Lua: maps, mods, scenarios
+- `cmd/tzod-server`: the server; `cmd/tzod`: the game (also for the browser, `tools/web.sh`)
+- `cmd/tzod-probe`: drivers without graphics, to check the server
+- `tools/original`: records references from the C++ original
 
-Правила:
-- Никакого глобального изменяемого состояния: в процессе живёт много матчей.
-- Случайность в `sim` только из генератора мира, чтобы тесты повторялись.
-- Частицы, следы и свет создаёт клиент. `sim` отдаёт события («взрыв здесь»).
+Rules:
+- No global mutable state: many matches live in one process.
+- Randomness in `sim` comes only from the generator of the world, so that tests repeat.
+- The client creates particles, tracks and light. `sim` gives events ("an explosion here").
 
-## Этапы
+## Stages
 
-1. Основа: карты, физика, танки, протокол, сервер. **Готово.**
-2. Клиент: спрайты, карта, камера, управление, стрельба. **Готово.**
-3. Сеть: очередь ввода по тикам, предсказание, сглаживание, переподключение. **Готово.**
-4. Содержимое: 10 видов оружия, бонусы, 4 турели, боты, deathmatch с командами и лимитами. **Готово.**
-5. Lua: оба поколения API, моды (`-script`), сценарии (`-scenario`). **Готово**, см. ограничения ниже.
-6. Оболочка: эффекты, звук, музыка, ночь, меню, чат, таблица очков. **Готово.**
-7. По желанию:
-   - [x] Кампания Battle City (сценарий 2007 года из истории git, без изменений) и Demo
-   - [x] Браузерная версия
-   - [ ] Редактор карт
+1. Base: maps, physics, tanks, protocol, server. **Done.**
+2. Client: sprites, map, camera, controls, shooting. **Done.**
+3. Network: input queue by ticks, prediction, smoothing, reconnection. **Done.**
+4. Content: 10 weapons, items, 4 turrets, bots, deathmatch with teams and limits. **Done.**
+5. Lua: both generations of the API, mods (`-script`), scenarios (`-scenario`). **Done**, see the limits below.
+6. Shell: effects, sound, music, night, menu, chat, score table. **Done.**
+7. Optional:
+   - [x] Battle City campaign (a 2007 scenario from the git history, only the messages are translated) and Demo
+   - [x] Browser version
+   - [ ] Map editor
 
-### Что ещё можно сделать
-- Список серверов (лобби): сейчас адрес вводят вручную.
-- `ai_march`, `ai_attack`, `ai_pickup`, `ai_stop` в Lua: в последней версии оригинала их тоже не было.
-- Диалоги `msgbox` в Lua: сейчас текст показывается, выбирается первый вариант.
-- Кампания deathmatch из `data/dmcampaign.cfg`.
-- Геймпад, переназначение клавиш, игра вдвоём за одним экраном.
+### What else can be done
+- A server list (lobby): for now the address is typed by hand.
+- `ai_march`, `ai_attack`, `ai_pickup`, `ai_stop` in Lua: the last version of the original did not have them either.
+- `msgbox` dialogs in Lua: for now the text is shown and the first option is chosen.
+- The deathmatch campaign from `data/dmcampaign.cfg`.
+- Gamepad, key remapping, two players on one screen.
 
-## Как проверяем
+## How to check
 
-- `go test -race ./...`: физика, карты, протокол, сервер с клиентом по настоящему WebSocket.
-- Сравнение с оригиналом: `tools/original/record.sh` записывает траектории и столкновения из C++,
-  `internal/sim/original_test.go` сверяет с ними Go. Новое оружие проверяем так же.
-- Матчи целиком: `TestMatchLikeOriginal` сверяет с C++ и состояние генератора случайных чисел, поэтому ловит любое
-  отличие в логике. `TestRangeLikeOriginal` делает то же для каждого оружия и турели.
-- Сервер вживую: `go run ./cmd/tzod-server`, затем `go run ./cmd/tzod-probe`.
-- Клиент: `go run ./cmd/tzod -play dm2 -demo -shot a.png -shot-at 10s` сохраняет кадр (экран не должен спать);
-  `-lag 150ms` добавляет задержку, F3 показывает отладочную строку.
-- Ощущение от управления: сравнивает человек с оригиналом.
+- `go test -race ./...`: physics, maps, protocol, server with a client over a real WebSocket.
+- Comparison with the original: `tools/original/record.sh` records trajectories and collisions from C++, and
+  `internal/sim/original_test.go` compares Go with them. Check new weapons the same way.
+- Whole matches: `TestMatchLikeOriginal` also compares the state of the random generator with C++, so it catches any
+  difference in logic. `TestRangeLikeOriginal` does the same for every weapon and turret.
+- Live server: `go run ./cmd/tzod-server`, then `go run ./cmd/tzod-probe`.
+- Client: `go run ./cmd/tzod -play dm2 -demo -shot a.png -shot-at 10s` saves a frame (the display must be awake);
+  `-lag 150ms` adds a delay, F3 shows the debug line.
+- Feel of the controls: a human compares it with the original.
 
-## Где что в оригинале
+## Where things are in the original
 
-| Тема | Файлы |
+| Topic | Files |
 |---|---|
-| Мир, шаг, трассировка | `game/gc/World.cpp`, `game/gc/inc/gc/World.inl` |
-| Физика | `game/gc/RigidBody.cpp`, `game/gc/RigidBodyDynamic.cpp` |
-| Танк | `game/gc/Vehicle.cpp`, `game/gc/VehicleClasses.cpp` |
-| Стены | `game/gc/Wall.cpp` |
-| Оружие и снаряды | `game/gc/Weapons.cpp`, `game/gc/WeaponBase.cpp`, `game/gc/Projectiles.cpp` |
-| Боты | `game/ai/` |
-| Правила | `game/ctx/Deathmatch.cpp` |
+| World, step, tracing | `game/gc/World.cpp`, `game/gc/inc/gc/World.inl` |
+| Physics | `game/gc/RigidBody.cpp`, `game/gc/RigidBodyDynamic.cpp` |
+| Tank | `game/gc/Vehicle.cpp`, `game/gc/VehicleClasses.cpp` |
+| Walls | `game/gc/Wall.cpp` |
+| Weapons and projectiles | `game/gc/Weapons.cpp`, `game/gc/WeaponBase.cpp`, `game/gc/Projectiles.cpp` |
+| Bots | `game/ai/` |
+| Rules | `game/ctx/Deathmatch.cpp` |
 | Lua | `game/script/`, `game/gclua/` |
-| Отрисовка | `game/render/`, `engine/video/` |
-| Старая сеть (удалена) | `git show 'a176e5a7^:src/net/TankServer.cpp'` |
+| Rendering | `game/render/`, `engine/video/` |
+| Old network code (removed) | `git show 'a176e5a7^:src/net/TankServer.cpp'` |
 
-## Журнал
+## Journal
 
-### 2026-12-29, этап 1
-- Физика совпадает с C++ на 7 записях по 400 тиков и на 2000 одиночных столкновений. Дальше траектории
-  расходятся из-за округления: оригинал с другими флагами компилятора расходится сам с собой так же.
-- Порядок обхода важен для совпадения: оригинал идёт от новых объектов к старым.
-- У срезанных стен глубина столкновения в оригинале приближённая. Оставлено как есть.
-- Отличия от оригинала: на картах, где есть только командные точки (`01`-`05`, `Two Fortresses`), игрок без команды
-  получает её автоматически; если все точки заняты, появление откладывается, а не отменяется.
-- Объекты, которых ещё нет в `sim` (оружие, бонусы, турели, лес, прожекторы, триггеры), при загрузке пропускаются.
-- Проверено локально: 16 водителей на самой большой карте, 30 снимков в секунду, около 18 КБ/с на игрока.
+### 2026-12-29, stage 1
+- Physics matches C++ on 7 records of 400 ticks and on 2000 single collisions. After that trajectories drift apart
+  because of rounding: the original built with other compiler flags drifts away from itself in the same way.
+- The iteration order matters for the match: the original goes from newer objects to older ones.
+- The collision depth of cut walls is approximate in the original. Kept as is.
+- Differences from the original: on maps that only have team spawn points (`01`-`05`, `Two Fortresses`) a player
+  without a team gets one automatically; if all points are taken, the respawn is delayed instead of cancelled.
+- Objects that `sim` did not have yet (weapons, items, turrets, woods, spotlights, triggers) were skipped on loading.
+- Checked locally: 16 drivers on the largest map, 30 snapshots per second, about 18 KB/s per player.
 
-### 2026-12-29, этапы 2-7
-- Оружие, бонусы, турели и боты сверены с C++ на 22 матчах и 24 стрельбах. Записи обрезаны там, где оригинал,
-  собранный с другими флагами, расходится сам с собой. Проверено на arm64, amd64 и с детектором гонок.
-- Эталон немного изменён (см. `tools/original/record.sh`): время в double, повторное появление при занятых точках,
-  бот после гибели забывает старый путь.
-- Особенности оригинала, которые сохранены: усиленный огнемёт лечит задетых.
-- Карты `01`-`05` оказались этапами Battle City. Сценарий восстановлен из коммита `4be63ec8`.
-- В старых картах имя атрибута `corner` записано в кавычках. Последняя версия оригинала его не понимала, порт понимает.
-- При задержке 150 мс: 15 поправок своего танка на 410 кадров, в среднем 2 пикселя.
-- Самая большая карта, 15 ботов: 60 кадров в секунду, около 25% одного ядра (M4 Pro).
-- По отзыву пользователя лёгкие боты снова стреляют. В оригинале это отключено в 2019 году (коммит `6c9dc893`),
-  раньше стреляли все уровни. Проверка: `internal/sim/bot_test.go`.
+### 2026-12-29, stages 2-7
+- Weapons, items, turrets and bots are compared with C++ on 22 matches and 24 shooting ranges. Records are trimmed
+  where the original built with other flags drifts away from itself. Checked on arm64, amd64 and with the race detector.
+- The reference is slightly changed (see `tools/original/record.sh`): time is in double, respawn when the points are
+  taken, a bot forgets its old path after death.
+- Quirks of the original that are kept: a boosted flamethrower heals those it touches.
+- Maps `01`-`05` turned out to be stages of Battle City. The scenario is restored from commit `4be63ec8`.
+- In old maps the name of the `corner` attribute is quoted. The last version of the original did not understand it,
+  the port does.
+- With a 150 ms delay: 15 corrections of the player's tank in 410 frames, 2 pixels on average.
+- The largest map with 15 bots: 60 frames per second, about 25% of one core (M4 Pro).
+
+### 2026-12-29, after the first play
+- Easy bots shoot again. The original switched it off in 2019 (commit `6c9dc893`), before that all levels did.
+- To keep easy bots weaker, they shoot in bursts of 0.5 s with 3 s of rest (our difference). They destroy the player
+  about half as often as the medium ones: 69 against 150 kills in two hours of game time, `internal/sim/bot_test.go`.
+  Measure this on hours of game time: in 20 minutes the noise is larger than the difference.
+- The project is translated into English, and the language of the interface is a setting. Messages of the campaign
+  scenarios are only in English. Cyrillic is still supported in names, chat and old Windows-1251 mods.
