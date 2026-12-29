@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"runtime"
 	"runtime/metrics"
 	"time"
 	"unsafe"
@@ -12,29 +11,28 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// The interpreter does not count its memory, so it is done in two ways. During
-// a call the heap of the process shows how much has been taken since the call
-// began, including values that are only on the stack. Between calls everything
-// that scripts keep can be reached from their global variables, so the exact
-// size of one engine is known and other matches do not matter.
+// The interpreter does not count its memory. Everything that scripts keep can be
+// reached from their global variables, the queue and the stack, so the size of
+// one engine is found by walking there. This is slow, so it is done only after
+// a lot of memory has been allocated. The runtime counts that for the whole
+// process: other matches may cause an extra walk, but not change its result.
 
-// heapUse returns how much the process uses now and how much it has allocated
-// since its start.
-func heapUse() (live, allocated uint64) {
-	samples := [2]metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}, {Name: "/gc/heap/allocs:bytes"}}
-	metrics.Read(samples[:])
-	return samples[0].Value.Uint64(), samples[1].Value.Uint64()
+// allocated returns how much the process has allocated since its start.
+func allocated() uint64 {
+	sample := [1]metrics.Sample{{Name: "/gc/heap/allocs:bytes"}}
+	metrics.Read(sample[:])
+	return sample[0].Value.Uint64()
 }
 
 // watch is the context of a call. The interpreter asks for Done before every
 // instruction, which is a good place to check the memory.
 type watch struct {
 	context.Context
-	stop    context.CancelCauseFunc
-	steps   int
-	limit   uint64 // of the live heap
-	began   uint64 // allocated before the call
-	checkAt uint64 // allocated, when it is time to look at the live heap
+	stop  context.CancelCauseFunc
+	e     *Engine
+	steps int
+	began uint64 // allocated before the call or the last walk
+	hog   bool   // has broken the quota
 }
 
 func (w *watch) Done() <-chan struct{} {
@@ -47,16 +45,23 @@ func (w *watch) Done() <-chan struct{} {
 // Err tells the reason, it is shown in the log.
 func (w *watch) Err() error { return context.Cause(w.Context) }
 
+// check walks through the memory of the engine if it is time to. Walks take at
+// most a quarter of the time, even if other matches allocate a lot.
 func (w *watch) check() {
-	live, allocated := heapUse()
-	if allocated < w.checkAt || live <= w.limit {
+	now := allocated()
+	if w.e.grown+now-w.began < memoryQuota/2 {
 		return
 	}
-	w.checkAt = allocated + memoryQuota/2 // do not collect garbage too often
-	runtime.GC()
-	if live, _ := heapUse(); live > w.limit {
+	start := time.Now()
+	if start.Before(w.e.nextWalk) && w.e.own < memoryQuota/2 {
+		return
+	}
+	w.e.grown, w.e.own, w.began = 0, 0, now
+	if w.e.size(memoryQuota) > memoryQuota {
+		w.hog = true
 		w.stop(errMemory)
 	}
+	w.e.nextWalk = time.Now().Add(3 * time.Since(start))
 }
 
 // watchCall prepares the limits of a call. The returned function removes them
@@ -64,30 +69,21 @@ func (w *watch) check() {
 func (e *Engine) watchCall() (done func()) {
 	parent, stop := context.WithCancelCause(context.Background())
 	ctx, cancel := context.WithTimeout(parent, callTimeout)
-	live, allocated := heapUse()
-	e.watch = &watch{Context: ctx, stop: stop, limit: live + memoryQuota, began: allocated}
+	e.watch = &watch{Context: ctx, stop: stop, e: e, began: allocated()}
 	e.L.SetContext(e.watch)
 	return func() {
-		cause := context.Cause(ctx)
+		e.watch.check() // a short call may not have reached it
+		cause, hog := context.Cause(ctx), e.watch.hog
 		cancel()
 		stop(nil)
 		e.L.RemoveContext()
-		_, allocated := heapUse()
-		e.grown += allocated - e.watch.began
+		e.grown += allocated() - e.watch.began
 		e.watch = nil
 		switch {
-		case errors.Is(cause, errMemory):
+		case hog:
 			e.stop(errMemory)
-			return
 		case errors.Is(cause, context.DeadlineExceeded) && e.tooSlow(time.Now()):
 			e.stop(errTimeouts)
-			return
-		}
-		if e.grown > memoryQuota/2 {
-			e.grown = 0
-			if e.size(memoryQuota) > memoryQuota {
-				e.stop(errMemory)
-			}
 		}
 	}
 }
@@ -106,9 +102,12 @@ func (e *Engine) tooSlow(now time.Time) bool {
 }
 
 // charge is called by functions that take memory by themselves, without the
-// interpreter. It stops them if they have broken the limits.
+// interpreter. It stops them if they have broken the limits. They must set
+// e.unseen to zero when their result is on the stack.
 func (e *Engine) charge(L *lua.LState, bytes int) {
 	const often = 1 << 20
+	e.unseen += bytes
+	e.own += bytes
 	if e.charged += bytes; e.charged < often || e.watch == nil {
 		return
 	}
@@ -119,23 +118,48 @@ func (e *Engine) charge(L *lua.LState, bytes int) {
 	}
 }
 
-func fieldOfTable(name string) []int {
-	f, ok := reflect.TypeFor[lua.LTable]().FieldByName(name)
+func fieldOf(t reflect.Type, name string) reflect.StructField {
+	f, ok := t.FieldByName(name)
 	if !ok {
-		panic("lua.LTable has changed: no " + name)
+		panic(t.String() + " has changed: no " + name)
 	}
-	return f.Index
+	return f
 }
 
 // A table may hold a lot of empty places, only their capacity tells that.
-var tableArray, tableKeys = fieldOfTable("array"), fieldOfTable("keys")
+var (
+	tableArray = fieldOf(reflect.TypeFor[lua.LTable](), "array").Index
+	tableKeys  = fieldOf(reflect.TypeFor[lua.LTable](), "keys").Index
+)
 
-// size estimates how much memory the scripts keep. It gives up above the limit.
-// It must be called between calls, when nothing is on the stack.
+// The interpreter does not show its stack, so its place is found here.
+var (
+	stackField  = fieldOf(reflect.TypeFor[lua.LState](), "reg")
+	valuesField = fieldOf(stackField.Type.Elem(), "array")
+)
+
+func init() {
+	if valuesField.Type != reflect.TypeFor[[]lua.LValue]() {
+		panic("the stack of lua.LState has changed")
+	}
+}
+
+// stack returns all the values on the stack, also those that are not used any
+// more but still take memory.
+func stack(L *lua.LState) []lua.LValue {
+	registry := *(*unsafe.Pointer)(unsafe.Add(unsafe.Pointer(L), stackField.Offset))
+	return *(*[]lua.LValue)(unsafe.Add(registry, valuesField.Offset))
+}
+
+// size estimates how much memory the scripts use. It gives up above the limit.
 func (e *Engine) size(limit int) int {
 	// Sizes of the structures of the interpreter, a bit rounded up.
-	const table, item, entry, function, upvalue, data = 160, 24, 130, 100, 80, 80
-	total := 0
+	const table, item, entry, function, upvalue, data, object = 160, 24, 130, 100, 80, 80, 1000
+	total := e.unseen
+	type text struct {
+		start  *byte
+		length int
+	}
 	seen := map[any]struct{}{}
 	var queue []lua.LValue
 	first := func(p any) bool {
@@ -149,7 +173,7 @@ func (e *Engine) size(limit int) int {
 		switch v := v.(type) {
 		case lua.LString:
 			const small = 64 // is counted every time
-			if len(v) <= small || first(unsafe.StringData(string(v))) {
+			if len(v) <= small || first(text{unsafe.StringData(string(v)), len(v)}) {
 				total += 16 + len(v)
 			}
 		case *lua.LTable:
@@ -187,6 +211,9 @@ func (e *Engine) size(limit int) int {
 	for _, d := range e.queue {
 		add(d.run)
 	}
+	for _, v := range stack(e.L) {
+		add(v)
+	}
 	for len(queue) > 0 && total <= limit {
 		v := queue[len(queue)-1]
 		queue = queue[:len(queue)-1]
@@ -210,6 +237,9 @@ func (e *Engine) size(limit int) int {
 			}
 		case *lua.LUserData:
 			total += data
+			if v.Value != nil {
+				total += object // maybe only the script remembers it
+			}
 			add(v.Env)
 			add(v.Metatable)
 		}

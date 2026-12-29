@@ -41,6 +41,9 @@ type Engine struct {
 
 	watch    *watch      // of the current call
 	charged  int         // bytes since the last check
+	nextWalk time.Time   // not earlier
+	own      int         // bytes that are surely its own since the last walk
+	unseen   int         // bytes taken by a Go function that is running
 	grown    uint64      // bytes allocated since the last measurement
 	given    int         // bytes of texts given to objects
 	timeouts []time.Time // recent

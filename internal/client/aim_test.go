@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"tzod/internal/mapfile"
+	"tzod/internal/protocol"
 	"tzod/internal/server"
 	"tzod/internal/sim"
 )
@@ -84,5 +85,23 @@ func TestAimGrowsInMatch(t *testing.T) {
 	t.Logf("cold %.1f, hot %.1f, cooled %.1f", cold, hot, cooled)
 	if cold > 6.1 || hot < 31 || armed < 360 || cooled > 6.1 {
 		t.Errorf("cold %.1f, hot %.1f, cooled %.1f after %d ticks", cold, hot, cooled, armed)
+	}
+}
+
+// TestAimShrinksAfterDeath destroys a tank with a hot minigun.
+func TestAimShrinksAfterDeath(t *testing.T) {
+	hot := sim.BodyState{Weapon: sim.KindMinigun, Charge: 1, Flags: sim.FlagFiring}
+	a := &app{assets: silent(), game: &game{welcome: &protocol.Welcome{}}}
+	for range sim.TickRate {
+		a.aim.step(hot, 400)
+	}
+	if a.aim.radius < 30 {
+		t.Fatalf("hot gun: radius %.1f", a.aim.radius)
+	}
+	for range sim.TickRate / 2 {
+		a.controls()
+	}
+	if a.aim.radius > smallest+0.1 || a.aim.heat != 0 {
+		t.Errorf("after death: radius %.1f, heat %.1f", a.aim.radius, a.aim.heat)
 	}
 }

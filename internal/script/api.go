@@ -450,6 +450,7 @@ func (e *Engine) tcopy(L *lua.LState) int {
 		})
 		return c
 	}
+	defer func() { e.unseen = 0 }()
 	L.Push(copyOf(L.CheckTable(1)))
 	return 1
 }

@@ -83,10 +83,20 @@ func (e *Engine) limitLibraries() {
 	})
 	replace(str, "format", checkFormat)
 	replace(str, "gsub", checkGsub)
-	str.RawSetString("gmatch", e.L.NewFunction(gmatch(str.RawGetString("find").(*lua.LFunction))))
 	for _, name := range []string{"find", "match"} {
 		replace(str, name, checkSubject)
 	}
+	for _, name := range []string{"find", "match", "sub"} {
+		original := str.RawGetString(name).(*lua.LFunction).GFunction
+		str.RawSetString(name, e.L.NewFunction(func(L *lua.LState) int {
+			n := original(L)
+			cloneStrings(L, L.GetTop()-n+1)
+			return n
+		}))
+	}
+	search := e.L.NewFunction(gmatch(str.RawGetString("find").(*lua.LFunction)))
+	str.RawSetString("gmatch", search)
+	str.RawSetString("gfind", search) // the old name
 	replace(tab, "concat", checkTableConcat)
 	str.RawSetString(concatMethod, e.L.NewFunction(concat))
 
@@ -121,6 +131,16 @@ func (e *Engine) pushLoaded(L *lua.LState, code, name string) int {
 	}
 	L.Push(f)
 	return 1
+}
+
+// cloneStrings copies strings on the stack from the given place. A part of a
+// string would keep the whole of it in the memory, and nobody could see that.
+func cloneStrings(L *lua.LState, from int) {
+	for i := from; i <= L.GetTop(); i++ {
+		if s, ok := L.Get(i).(lua.LString); ok {
+			L.Replace(i, lua.LString(strings.Clone(string(s))))
+		}
+	}
 }
 
 func tooLong(L *lua.LState) { L.RaiseError("the string is too long") }
@@ -166,6 +186,7 @@ func checkGsub(L *lua.LState) {
 		add((size + 1) * len(by))
 	case *lua.LTable:
 		L.Replace(3, L.NewFunction(func(L *lua.LState) int {
+			cloneStrings(L, 1) // __index may keep the key
 			value := L.GetTable(by, L.Get(1))
 			add(len(lua.LVAsString(value)))
 			L.Push(value)
@@ -173,6 +194,7 @@ func checkGsub(L *lua.LState) {
 		}))
 	case *lua.LFunction:
 		L.Replace(3, L.NewFunction(func(L *lua.LState) int {
+			cloneStrings(L, 1)
 			L.Insert(by, 1)
 			L.Call(L.GetTop()-1, 1)
 			add(len(lua.LVAsString(L.Get(-1))))
@@ -226,7 +248,7 @@ func gmatch(find *lua.LFunction) lua.LGFunction {
 			if captures := L.GetTop() - 2; captures > 0 {
 				return captures
 			}
-			L.Push(lua.LString(text[int(from)-1 : to]))
+			L.Push(lua.LString(strings.Clone(text[int(from)-1 : to])))
 			return 1
 		}
 		// The texts are also given as upvalues to be counted.

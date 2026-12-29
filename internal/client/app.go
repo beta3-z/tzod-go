@@ -440,6 +440,9 @@ func (a *app) controls() sim.Control {
 		return a.demoControls()
 	}
 	c := sim.Control{Light: g.welcome.Night && !a.lightsOff}
+	if !g.alive {
+		a.aim.step(sim.BodyState{}, 0) // no gun, so the circle shrinks
+	}
 	if a.menu != nil || a.chat != nil || !g.alive {
 		return c
 	}

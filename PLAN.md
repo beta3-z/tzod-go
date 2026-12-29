@@ -127,8 +127,9 @@ Rules:
   limits for connections, messages and chat; scripts could take all the memory or block the match for minutes.
 - Limits of scripts are in `internal/script/limits.go` and `memory.go`. The interpreter has no memory quota, so strings
   are limited in every function that makes them longer, and the operator `..` is replaced when a script is compiled.
-  One engine may keep 64 MB (measured between calls by walking its tables) and take 64 MB in one call. Always compile
-  scripts with `Engine.load`, and call `Engine.charge` in new functions that take much memory by themselves.
+  One engine may use 64 MB, measured by walking its tables and its stack. A moment later than that it is stopped, so
+  the peak can be several times higher. Always compile scripts with `Engine.load`, call `Engine.charge` in new functions
+  that take much memory by themselves, and never give scripts a part of a longer string: it keeps the whole in memory.
 - Ten timeouts in a minute or too much memory stop the scripts. A scenario is then restarted, a usual map plays on.
 - Known gap: one search with a pattern such as `.-.-.-x` can still take very long, it cannot be interrupted.
   Run mods of strangers in a separate process or container.

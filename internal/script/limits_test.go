@@ -3,7 +3,10 @@ package script
 import (
 	"fmt"
 	"runtime"
+	"runtime/debug"
+	"runtime/metrics"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -64,8 +67,17 @@ func TestHugeStringsAreRefused(t *testing.T) {
 	}
 }
 
+// liveHeap collects the garbage and returns what is left.
+func liveHeap() uint64 {
+	var m runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&m)
+	return m.HeapAlloc
+}
+
 // TestMemoryHogIsStopped fills the memory with allowed strings and tables.
 func TestMemoryHogIsStopped(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(10)) // to measure less garbage
 	for name, code := range map[string]string{
 		"strings": `hog = {}; while true do hog[#hog + 1] = ("x"):rep(2e5) .. #hog end`,
 		"tables":  `hog = {}; while true do hog = {hog, {}, {}, {}} end`,
@@ -74,6 +86,9 @@ func TestMemoryHogIsStopped(t *testing.T) {
 			while true do f(tcopy(t), tcopy(t), tcopy(t), tcopy(t), tcopy(t), tcopy(t), tcopy(t), tcopy(t), tcopy(t), tcopy(t), tcopy(t), tcopy(t), tcopy(t), tcopy(t), tcopy(t), tcopy(t)) end`,
 		"slow":     `keep = keep or {}; for i = 1, 40 do keep[#keep + 1] = ("x"):rep(2e4) .. #keep end`,
 		"emptied":  `keep = keep or {}; for i = 1, 4 do local t = {}; t[65000] = 1; t[65000] = nil; keep[#keep + 1] = t end`,
+		"gfind":    `keep = keep or {}; for i = 1, 50 do local f, s = (("x"):rep(16000) .. i):sub(1, 16000):gfind("(.)"); keep[#keep + 1] = {f, s} end`,
+		"parts":    `keep = keep or {}; for i = 1, 100 do keep[#keep + 1] = (("x"):rep(2e4) .. #keep):sub(1, 1000) end`,
+		"prefix":   `keep = keep or {}; for i = 1, 10 do local big = ("x"):rep(2e5) .. #keep; keep[big:sub(1, 65)] = big; keep[#keep + 1] = big end`,
 		"gmatch":   `keep = keep or {}; for i = 1, 100 do keep[#keep + 1] = (("x"):rep(16000) .. #keep):gmatch("(.)(.)") end`,
 		"closures": `for i = 1, 3000 do local a, b, c = {}, {}, keep; keep = function() return a, b, c end end`,
 		"code":     `keep = keep or {}; for i = 1, 20 do keep[#keep + 1] = loadstring("local a = 1; " .. ("a = a + 1; "):rep(2000)) end`,
@@ -81,20 +96,33 @@ func TestMemoryHogIsStopped(t *testing.T) {
 		"pcall":    `hog = {}; while true do pcall(function() while true do hog[#hog + 1] = ("x"):rep(2e5) .. #hog end end) end`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			runtime.GC()
-			before, _ := heapUse()
+			before := liveHeap()
 			// Many calls, because one of them is short.
 			e, log := start(t, "dm1", `pushcmd(function() message("alive") end, 0.5); function user.f() pushcmd(user.f); `+code+` end; pushcmd(user.f)`)
 			peak := uint64(0)
+			done := make(chan struct{})
+			var wg sync.WaitGroup
+			wg.Go(func() { // look inside of calls too
+				sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+				for {
+					select {
+					case <-done:
+						return
+					case <-time.After(time.Millisecond):
+						metrics.Read(sample)
+						peak = max(peak, sample[0].Value.Uint64())
+					}
+				}
+			})
 			for i := 0; !e.stopped && i < 2000; i++ {
 				e.Step()
-				live, _ := heapUse()
-				peak = max(peak, live)
 			}
+			close(done)
+			wg.Wait()
 			if !e.stopped {
 				t.Fatalf("not stopped, log: %s", log)
 			}
-			if peak = max(peak, before) - before; peak > 4*memoryQuota {
+			if peak = max(peak, before) - before; peak > 6*memoryQuota { // with garbage and what a walk needs
 				t.Errorf("used %d MB", peak>>20)
 			}
 			run(e, 1)
@@ -170,6 +198,61 @@ func TestGmatch(t *testing.T) {
 	}
 }
 
+// TestPartsOfStringsAreCopied keeps short parts of long texts.
+func TestPartsOfStringsAreCopied(t *testing.T) {
+	for _, code := range []string{
+		`for i = 1, 1000 do keep[i] = (("x"):rep(16000) .. i):sub(1, 1) end`,
+		`for i = 1, 1000 do keep[i] = (("x"):rep(16000) .. i):match("x") end`,
+		`for i = 1, 1000 do keep[i] = (("x"):rep(16000) .. i):match("(x)") end`,
+		`for i = 1, 1000 do keep[i] = select(3, (("x"):rep(16000) .. i):find("(x)")) end`,
+		`for i = 1, 1000 do (("x"):rep(16000) .. i):gsub("x", function(c) keep[i] = c end, 1) end`,
+		`local by = setmetatable({}, {__index = function(_, key) keep[#keep + 1] = key end})
+			for i = 1, 1000 do (("x"):rep(16000) .. i):gsub("^(x)", by) end`,
+		`local by = setmetatable({}, {__index = function(_, key) keep[#keep + 1] = key end})
+			for i = 1, 1000 do (("x"):rep(16000) .. i):gsub("^x", by) end`,
+		`for i = 1, 1000 do keep[i] = (("x"):rep(16000) .. i):gmatch("x")() end`,
+	} {
+		e, _ := start(t, "dm1", "keep = {}")
+		before := liveHeap()
+		if err := e.execute("test", code); err != nil {
+			t.Fatal(err)
+		}
+		if grown := int64(liveHeap()) - int64(before); grown > 2<<20 {
+			t.Errorf("%s keeps %d KB", code, grown>>10)
+		}
+		runtime.KeepAlive(e)
+	}
+}
+
+// TestOthersDoNotStopAScript allocates a lot elsewhere during calls.
+func TestOthersDoNotStopAScript(t *testing.T) {
+	e, log := start(t, "dm1", `keep = {}; for i = 1, 100 do keep[i] = ("x"):rep(2e5) .. i end; function user.f() local t = {}; for i = 1, 2e4 do t[i] = {} end; n = (n or 0) + 1 end`)
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		var others [][]byte
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				others = append(others[max(0, len(others)-20):], make([]byte, 10<<20))
+				others[len(others)-1][0] = 1
+			}
+		}
+	})
+	for range 30 {
+		if err := e.execute("test", "user.f()"); err != nil {
+			t.Error(err)
+		}
+	}
+	close(done)
+	wg.Wait()
+	if e.stopped {
+		t.Errorf("stopped because of others, log: %s", log)
+	}
+}
+
 // TestEnginesHaveOwnQuotas keeps a lot of memory outside of an engine.
 func TestEnginesHaveOwnQuotas(t *testing.T) {
 	const keep = `keep = {}; for i = 1, 200 do keep[i] = ("x"):rep(2e5) .. i end` // 40 MB
@@ -202,19 +285,15 @@ func TestSizeIsRight(t *testing.T) {
 		`local s = ("x"):rep(1e5); for i = 1, 6e4 do keep[i] = s end`, // one string
 	} {
 		e, _ := start(t, "dm1", "keep = {}")
-		runtime.GC()
-		runtime.GC()
 		empty := e.size(1 << 40)
-		before, _ := heapUse()
+		before := liveHeap()
 		f, err := e.load(code, "test")
 		if err != nil {
 			t.Fatal(err)
 		}
 		e.L.Push(f) // without a time limit
 		e.L.Call(0, 0)
-		runtime.GC()
-		runtime.GC()
-		after, _ := heapUse()
+		after := liveHeap()
 		real, got := float64(after)-float64(before), float64(e.size(1<<40)-empty)
 		report := fmt.Sprintf("%s: %.1f MB, estimated %.1f MB", code, real/1e6, got/1e6)
 		if t.Log(report); got < real*0.6 || got > real*2.5 {
