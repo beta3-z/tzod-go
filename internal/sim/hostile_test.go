@@ -49,8 +49,8 @@ func FuzzReceivedMap(f *testing.F) {
 func TestWorstMapIsFast(t *testing.T) {
 	for _, class := range []string{"wall_brick", "crate", "turret_cannon", "pu_health", "weap_gauss", "trigger", "respawn_point"} {
 		m := &mapfile.Map{Attrs: map[string]mapfile.Value{"width": mapfile.Int(512), "height": mapfile.Int(512)}}
-		for i := range 50_000 {
-			at := i / 64
+		for i := range 150_000 {
+			at := i / 64 // 28 blocks in a row
 			m.Objects = append(m.Objects, mapfile.NewObject(class).
 				With("x", mapfile.Float(float32(at%28*32+16))).With("y", mapfile.Float(float32(at/28*32+16))))
 		}

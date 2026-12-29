@@ -170,3 +170,9 @@ Rules:
 - `client/trust.go` refuses impossible numbers from a server. A bad server can still slow the client down or send
   nonsense, but it must not crash it: `hostile_test.go` and `received_test.go` check that.
 - Passwords are not saved in the settings and not taken from arguments: other users of the computer see those.
+
+### 2026-12-29, review of the editor and of sending maps
+- Keys that change the map stop dragging (`editor.letGo`). The draft that is tried from the editor lives until the
+  player comes back (`app.leave`). Whether a name is taken is asked from the file system, it may ignore the case.
+- The limits of `mapfile/transfer.go` fit the largest map of the editor, 256x256 filled with walls and woods. A map
+  that still cannot be sent can be saved and played alone, the editor warns about it, and it is not hosted.

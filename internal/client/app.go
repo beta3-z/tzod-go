@@ -211,7 +211,7 @@ func (a *app) join(address string) {
 // goes first, then the rest of them in turn.
 func (a *app) start(addr string) {
 	a.leave("")
-	maps, err := a.assets.mapRotation(a.set.Map)
+	maps, err := a.assets.mapRotation(a.set.Map, addr != "")
 	if err != nil {
 		a.fail(err)
 		return
@@ -283,7 +283,7 @@ func (a *app) leave(notice string) {
 	a.assets.sounds.stopAll()
 	a.game, a.chat, a.mission = nil, nil, nil
 	a.server, a.retries = "", 0
-	a.wanted, a.assets.received = nil, nil
+	a.wanted, a.assets.received, a.assets.draft = nil, nil, nil
 	if a.home == nil {
 		a.home = (*shell).mainPage
 	}
@@ -528,7 +528,7 @@ func (a *app) askMap(w *protocol.Welcome) {
 // player leaves: a file from a stranger must not get to the disk by itself.
 func (a *app) takeMap(m *protocol.Map) error {
 	if len(m.Packed) == 0 {
-		return errors.New(a.assets.trf("no map %q", a.wanted.Map))
+		return errors.New(a.assets.trf("the server cannot send the map %q", a.wanted.Map))
 	}
 	data, err := mapfile.Unpack(m.Packed)
 	if err != nil {

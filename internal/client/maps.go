@@ -88,6 +88,17 @@ func (a *assets) isStock(name string) bool {
 	return err == nil
 }
 
+// hasOwn reports whether saving a map with this name would replace a map of the
+// player. The file system knows better which names are equal: many of them
+// ignore the case of letters.
+func (a *assets) hasOwn(name string) bool {
+	if a.user == nil {
+		return false
+	}
+	_, err := fs.Stat(a.user, mapPath(name))
+	return err == nil
+}
+
 // playable reports whether a match can be started on the map.
 func playable(data []byte) error {
 	m, err := mapfile.Parse(data)
@@ -102,15 +113,17 @@ func playable(data []byte) error {
 }
 
 // mapRotation returns all maps beginning with the given one. Broken maps of the
-// player are left out.
-func (a *assets) mapRotation(name string) ([]server.MapFile, error) {
+// player are left out, and for a public game those that cannot be sent too.
+func (a *assets) mapRotation(name string, public bool) ([]server.MapFile, error) {
 	var list []server.MapFile
 	first := max(0, slices.Index(a.maps, name))
 	for i := range a.maps {
 		name := a.maps[(first+i)%len(a.maps)]
 		data, err := a.readMap(name)
 		if err == nil && slices.Contains(a.ownMaps, name) {
-			err = playable(data)
+			if err = playable(data); err == nil && public {
+				_, err = mapfile.Pack(data)
+			}
 		}
 		if err != nil {
 			if i == 0 {

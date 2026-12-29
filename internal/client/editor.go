@@ -257,6 +257,7 @@ func (e *editor) update(in input, width, height int) {
 	e.sidebar()
 	e.status()
 	if e.dialog != nil {
+		e.drag = dragNone // the button may be released while the window is open
 		if e.in.pressed(ebiten.KeyEscape) && e.focus == "" {
 			e.dialog = nil
 		} else {
@@ -315,11 +316,11 @@ func (e *editor) keys() {
 		e.zoomBy(-1)
 	case (in.pressed(ebiten.KeyDelete) || in.pressed(ebiten.KeyBackspace)) && e.chosen >= 0:
 		e.doc.set(e.chosen, nil)
-		e.chosen = -1
+		e.letGo()
 	case in.pressed(ebiten.KeyEscape):
 		switch {
 		case e.chosen >= 0:
-			e.chosen = -1
+			e.letGo()
 		case e.tool != toolSelect:
 			e.tool = toolSelect
 		default:
@@ -339,13 +340,17 @@ func (e *editor) keys() {
 	e.camera = e.camera.Add(way.Mul(speed / e.scale()))
 }
 
+// letGo forgets the chosen object and stops dragging. Call it when objects
+// change not by the mouse, the button may still be held then.
+func (e *editor) letGo() { e.chosen, e.drag = -1, dragNone }
+
 func (e *editor) undoStep() {
-	e.chosen = -1
+	e.letGo()
 	e.doc.goBack()
 }
 
 func (e *editor) redoStep() {
-	e.chosen = -1
+	e.letGo()
 	e.doc.goForward()
 }
 
@@ -455,6 +460,9 @@ func (e *editor) dragTo(p sim.Vec2) {
 			}
 		}
 	case dragMove:
+		if e.chosen < 0 {
+			break
+		}
 		if o := e.doc.objects[e.chosen]; o != nil {
 			if c := classOf(o.Class()); p.Sub(e.from).Len() > 4 {
 				if q := c.snap(p.Add(e.shift)); q != position(*o) && e.doc.inside(q) {
@@ -506,6 +514,7 @@ func (e *editor) eachInFill(p sim.Vec2, f func(q sim.Vec2)) {
 
 // try plays the map as it is now.
 func (e *editor) try() {
+	e.drag = dragNone
 	e.doc.commit()
 	if p := e.doc.problems(); len(p) > 0 {
 		e.warn(e.tr(p[0]))
@@ -523,7 +532,15 @@ func (e *editor) try() {
 	if name == "" {
 		name = "new map"
 	}
+	e.warnLocal(data)
 	e.play(name, data)
+}
+
+// warnLocal tells if others will not be able to receive the map.
+func (e *editor) warnLocal(data []byte) {
+	if _, err := mapfile.Pack(data); err != nil {
+		e.warn(e.trf("Only for this computer: %s", e.tr(err.Error())))
+	}
 }
 
 // save writes the map and then calls the function, if any. A new map needs a
@@ -548,6 +565,7 @@ func (e *editor) save(then func()) {
 		return
 	}
 	e.say(e.trf("Saved: %s", e.name))
+	e.warnLocal(data)
 	if p := e.doc.problems(); len(p) > 0 {
 		e.warn(e.tr(p[0]))
 	}

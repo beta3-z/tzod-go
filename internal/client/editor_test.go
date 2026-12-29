@@ -319,11 +319,11 @@ func TestBrokenOwnMapIsLeftOut(t *testing.T) {
 	if err := a.assets.findMaps(); err != nil {
 		t.Fatal(err)
 	}
-	list, err := a.assets.mapRotation("good")
+	list, err := a.assets.mapRotation("good", false)
 	if err != nil || list[0].Name != "good" || len(list) != 71 {
 		t.Errorf("%d maps, %v", len(list), err)
 	}
-	if _, err := a.assets.mapRotation("bad"); err == nil {
+	if _, err := a.assets.mapRotation("bad", false); err == nil {
 		t.Error("a map without respawn points is started")
 	}
 }

@@ -9,13 +9,13 @@ import (
 	"math"
 )
 
-// Limits of maps that travel over the network. They are several times larger
-// than the largest map of the game needs. A map is received from a stranger, so
+// Limits of maps that travel over the network. The largest map that the editor
+// can fill with walls and woods fits in. A map is received from a stranger, so
 // everything is checked before the map is used.
 const (
-	maxFile    = 1 << 20   // bytes
+	maxFile    = 4 << 20   // bytes
 	MaxPacked  = 512 << 10 // bytes after the compression
-	maxObjects = 50_000
+	maxObjects = 150_000
 	maxStack   = 64 // objects on one block
 	maxSide    = 512
 	blockSize  = 32

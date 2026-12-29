@@ -84,6 +84,9 @@ func run(addr, data, maps string, cfg server.Config) error {
 		if err != nil {
 			return err
 		}
+		if _, err := mapfile.Pack(file); err != nil {
+			slog.Warn("only players who have the map can join", "map", name, "err", err)
+		}
 		cfg.Maps = append(cfg.Maps, server.MapFile{Name: name, Data: file})
 	}
 	match, err := server.NewMatch(cfg)

@@ -254,6 +254,8 @@ var russian = map[string]string{
 	"the server sent messages in a wrong order": "сервер нарушил порядок сообщений",
 	"the server runs at another speed":          "сервер работает с другой скоростью",
 	"bad map name %q":                           "недопустимое имя карты %q",
+	"the server cannot send the map %q":         "сервер не может отправить карту %q",
+	"Only for this computer: %s":                "Только для этого компьютера: %s",
 	"no map %q":                                 "нет карты %q",
 	"the server sent impossible numbers":        "сервер прислал невозможные числа",
 	"the server sent another map":               "сервер прислал другую карту",

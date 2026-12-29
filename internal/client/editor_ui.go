@@ -364,7 +364,7 @@ func (e *editor) saveWindow() {
 	enter := e.focus == "name" && e.in.pressed(ebiten.KeyEnter)
 	e.field("name", rect{r.x + 70, r.y, r.w - 70, 24}, &e.form.name, 40)
 	err := e.checkMapName(e.form.name)
-	exists := slices.Contains(e.ownMaps, e.form.name) && e.form.name != e.name
+	exists := err == nil && e.hasOwn(e.form.name) && e.form.name != e.name
 	switch {
 	case err != nil && e.form.name != "":
 		e.label(r.x, r.y+36, e.tr(err.Error()), alignLeft, tint{1, 0.55, 0.4, 1})
