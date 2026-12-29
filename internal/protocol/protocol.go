@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"unicode/utf8"
 
 	"tzod/internal/sim"
 )
@@ -362,9 +363,15 @@ func appendBool(b []byte, x bool) []byte {
 	return append(b, 0)
 }
 
-// appendString writes at most 255 bytes, longer strings are cut.
+// appendString writes at most 255 bytes. Longer strings are cut between
+// characters.
 func appendString(b []byte, s string) []byte {
-	s = s[:min(len(s), math.MaxUint8)]
+	if n := math.MaxUint8; len(s) > n {
+		for n > math.MaxUint8-utf8.UTFMax && !utf8.RuneStart(s[n]) {
+			n--
+		}
+		s = s[:n]
+	}
 	return append(append(b, byte(len(s))), s...)
 }
 

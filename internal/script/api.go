@@ -397,7 +397,7 @@ func (e *Engine) pushCmd(L *lua.LState) int {
 	if len(e.queue) >= maxDelayed {
 		L.RaiseError("too many delayed functions")
 	}
-	e.queue = append(e.queue, delayed{f, float64(L.OptNumber(2, 0))})
+	e.delay(f, float64(L.OptNumber(2, 0)))
 	return 0
 }
 

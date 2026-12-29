@@ -84,13 +84,14 @@ type client struct {
 	inputs []protocol.Input
 	last   uint32 // number of the last input received
 	chat   []string
+	talk   bucket
 
 	player  *sim.Player // used by the match only
 	applied protocol.Input
 }
 
 func newClient(hello protocol.Hello) *client {
-	return &client{hello: hello, out: make(chan []byte, sendQueue), quit: make(chan struct{})}
+	return &client{hello: hello, out: make(chan []byte, sendQueue), quit: make(chan struct{}), talk: bucket{rate: chatRate, burst: chatBurst}}
 }
 
 // addInput queues an input. Extra inputs are dropped, so a flood does no harm.
@@ -119,11 +120,12 @@ func (c *client) nextInput() protocol.Input {
 	return c.applied
 }
 
+// addChat queues a text. If there are too many of them, the rest are dropped.
 func (c *client) addChat(text string) {
 	const maxWaiting = 3
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.chat) < maxWaiting {
+	if len(c.chat) < maxWaiting && c.talk.allow(time.Now()) {
 		c.chat = append(c.chat, text)
 	}
 }
@@ -391,6 +393,9 @@ func (m *Match) step() {
 	}
 	for _, c := range m.clients {
 		for _, text := range c.takeChat() {
+			if c.player == nil {
+				continue // a spectator, the scenario has no player for this client yet
+			}
 			m.broadcast(&protocol.Chat{PlayerID: c.player.ID, Text: text})
 		}
 	}

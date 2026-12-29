@@ -121,3 +121,14 @@ Rules:
   Measure this on hours of game time: in 20 minutes the noise is larger than the difference.
 - The project is translated into English, and the language of the interface is a setting. Messages of the campaign
   scenarios are only in English. Cyrillic is still supported in names, chat and old Windows-1251 mods.
+
+### 2026-12-29, after the first review
+- Fixed: chat from a client without a player crashed the match; long texts were cut inside a character; there were no
+  limits for connections, messages and chat; scripts could take all the memory or block the match for minutes.
+- Limits of scripts are in `internal/script/limits.go`. The interpreter has no memory quota, so strings are limited in
+  every function that makes them longer, the operator `..` is replaced when a script is compiled, and the heap of the
+  process is checked every 64 instructions. Always compile scripts with `Engine.load`.
+- Known gap: one search with a pattern such as `.-.-.-x` can still take very long, it cannot be interrupted.
+  Run mods of strangers in a separate process or container.
+- Limits of connections are in `internal/server/limit.go`: the number of players plus 32, and 8 from one address
+  (this computer is not limited, a proxy may run there).

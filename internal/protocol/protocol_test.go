@@ -3,7 +3,9 @@ package protocol
 import (
 	"bytes"
 	"reflect"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"tzod/internal/sim"
 )
@@ -72,4 +74,21 @@ func FuzzDecode(f *testing.F) {
 			t.Error("message changes after encoding")
 		}
 	})
+}
+
+// TestLongTextIsCutBetweenCharacters uses texts longer than a string can be.
+func TestLongTextIsCutBetweenCharacters(t *testing.T) {
+	for _, char := range []string{"a", "я", "語", "😀"} {
+		for shift := range 4 {
+			text := strings.Repeat("x", shift) + strings.Repeat(char, 255)
+			m, err := Decode(Encode(&Chat{PlayerID: 1, Text: text}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := m.(*Chat).Text
+			if !utf8.ValidString(got) || !strings.HasPrefix(text, got) || len(got) <= 255-len(char) {
+				t.Errorf("%q after %d bytes: got %d bytes, %q at the end", char, shift, len(got), got[len(got)-4:])
+			}
+		}
+	}
 }

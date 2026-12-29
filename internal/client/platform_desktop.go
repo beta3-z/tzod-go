@@ -24,7 +24,7 @@ func listen(ctx context.Context, match *server.Match, addr string) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: server.Handler(match), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Handler: server.Handler(match), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	go srv.Serve(listener)
 	context.AfterFunc(ctx, func() { srv.Close() })
 	return nil

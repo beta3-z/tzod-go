@@ -4,11 +4,11 @@
 package script
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -21,9 +21,8 @@ import (
 )
 
 const (
-	callTimeout = 200 * time.Millisecond // for one call of a script
-	maxDelayed  = 10000                  // functions in the queue of pushcmd
-	maxMessages = 20                     // to show at once
+	maxDelayed  = 10000 // functions in the queue of pushcmd
+	maxMessages = 20    // to show at once
 )
 
 // Engine runs scripts for one match.
@@ -39,6 +38,10 @@ type Engine struct {
 	queue    []delayed
 	messages []string
 	seed     uint32
+
+	memoryLimit uint64 // of the whole process
+	timeouts    int
+	stopped     bool // the scripts have broken the limits
 }
 
 type delayed struct {
@@ -47,7 +50,7 @@ type delayed struct {
 }
 
 func newEngine(log *slog.Logger, files fs.FS) *Engine {
-	e := &Engine{log: log, files: files}
+	e := &Engine{log: log, files: files, memoryLimit: heapSize() + memoryQuota}
 	e.L = lua.NewState(lua.Options{SkipOpenLibs: true, RegistryMaxSize: 1 << 20})
 	for name, open := range map[string]lua.LGFunction{
 		lua.BaseLibName: lua.OpenBase, lua.TabLibName: lua.OpenTable, lua.StringLibName: lua.OpenString, lua.MathLibName: lua.OpenMath,
@@ -60,6 +63,7 @@ func newEngine(log *slog.Logger, files fs.FS) *Engine {
 	for _, name := range []string{"dofile", "loadfile", "require", "module"} {
 		e.L.SetGlobal(name, lua.LNil)
 	}
+	e.limitLibraries()
 	e.register()
 	return e
 }
@@ -123,32 +127,33 @@ func (e *Engine) setWorld(w *sim.World) {
 	w.SetListener(&listener{e: e, w: w})
 }
 
-// Step runs delayed functions. It is called after every tick of the world.
+// Step runs delayed functions. It is called after every tick of the world. If
+// they take too long, the rest of them wait for the next tick.
 func (e *Engine) Step() {
 	const dt = sim.Step
-	var ready []*lua.LFunction
 	for i := range e.queue {
-		if e.queue[i].left -= dt; e.queue[i].left <= 0 {
-			ready = append(ready, e.queue[i].run)
+		e.queue[i].left -= dt
+	}
+	for start := time.Now(); time.Since(start) < stepBudget; {
+		i := slices.IndexFunc(e.queue, func(d delayed) bool { return d.left <= 0 })
+		if i < 0 {
+			return
 		}
-	}
-	if len(ready) == 0 {
-		return
-	}
-	e.queue = slices.DeleteFunc(e.queue, func(d delayed) bool { return d.left <= 0 })
-	for _, f := range ready {
+		f := e.queue[i].run
+		e.queue = slices.Delete(e.queue, i, i+1)
 		e.report("pushcmd", e.call(f, 0, nil))
 	}
 }
 
-// call runs a function with a time limit.
+// delay queues a function. It never runs before the next tick.
+func (e *Engine) delay(f *lua.LFunction, seconds float64) {
+	e.queue = append(e.queue, delayed{f, max(seconds, math.SmallestNonzeroFloat64)})
+}
+
+// call runs a function with limits of time and memory.
 func (e *Engine) call(f *lua.LFunction, results int, result func(), args ...lua.LValue) error {
-	nested := e.L.Context() != nil
-	if !nested {
-		ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
-		defer cancel()
-		e.L.SetContext(ctx)
-		defer e.L.RemoveContext()
+	if e.L.Context() == nil { // otherwise a script has caused it
+		defer e.watchCall()()
 	}
 	top := e.L.GetTop()
 	defer e.L.SetTop(top)
@@ -162,10 +167,10 @@ func (e *Engine) call(f *lua.LFunction, results int, result func(), args ...lua.
 }
 
 func (e *Engine) execute(name, code string, args ...lua.LValue) error {
-	if strings.TrimSpace(code) == "" {
+	if e.stopped || strings.TrimSpace(code) == "" {
 		return nil
 	}
-	f, err := e.L.Load(strings.NewReader(decode(code)), name)
+	f, err := e.load(decode(code), name)
 	if err != nil {
 		return err
 	}
@@ -212,14 +217,14 @@ type listener struct {
 
 // run executes code with the given names bound to objects.
 func (l *listener) run(name, code string, params string, objects ...any) {
-	if code == "" || l.e.world != l.w {
+	if code == "" || l.e.stopped || l.e.world != l.w {
 		return
 	}
 	if params == "" {
 		l.e.report(name, l.e.execute(name, code))
 		return
 	}
-	f, err := l.e.L.Load(strings.NewReader("return function("+params+") "+decode(code)+"\nend"), name)
+	f, err := l.e.load("return function("+params+") "+decode(code)+"\nend", name)
 	if err != nil {
 		l.e.report(name, err)
 		return
@@ -230,7 +235,7 @@ func (l *listener) run(name, code string, params string, objects ...any) {
 	}
 	var body *lua.LFunction
 	err = l.e.call(f, 1, func() { body, _ = l.e.L.Get(-1).(*lua.LFunction) })
-	if err == nil && body != nil {
+	if err == nil && body != nil && !l.e.stopped {
 		err = l.e.call(body, 0, nil, args...)
 	}
 	l.e.report(name, err)

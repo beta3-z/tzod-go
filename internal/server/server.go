@@ -28,10 +28,17 @@ const (
 // Handler serves the game over WebSocket at /ws.
 func Handler(m *Match) http.Handler {
 	mux := http.NewServeMux()
+	connections := newGate(m.cfg.MaxPlayers + spareConnections)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /ws", func(w http.ResponseWriter, r *http.Request) {
+		leave, ok := connections.enter(r.RemoteAddr)
+		if !ok {
+			http.Error(w, "too many connections", http.StatusServiceUnavailable)
+			return
+		}
+		defer leave()
 		ws, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			return // Accept has already replied
@@ -71,7 +78,11 @@ func serve(ctx context.Context, m *Match, ws *websocket.Conn, log *slog.Logger) 
 	go func() {
 		defer close(readerDone)
 		defer c.leave()
+		flow := bucket{rate: messageRate, burst: messageBurst}
 		for {
+			if wait := flow.delay(time.Now()); wait > 0 {
+				time.Sleep(wait) // a flood is slowed down
+			}
 			msg, err := read(ctx, ws, idleTimeout)
 			if err != nil {
 				return

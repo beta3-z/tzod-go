@@ -103,7 +103,7 @@ func run(addr, data, maps string, cfg server.Config) error {
 			mux.Handle("GET /"+file, http.FileServer(http.Dir(webDir)))
 		}
 	}
-	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	context.AfterFunc(ctx, func() {
 		<-ended // players are being disconnected
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
