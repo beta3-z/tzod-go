@@ -13,7 +13,7 @@ import (
 )
 
 // Version changes with every incompatible change of the format.
-const Version = 3
+const Version = 4
 
 // Message is any of the types below.
 type Message interface {
@@ -30,11 +30,22 @@ const (
 	kindSnapshot
 	kindRoundEnd
 	kindChat
+	kindChallenge
+	kindMapRequest
+	kindMap
 )
 
-// Hello is the first message of a client.
+// Challenge is the first message of the server.
+type Challenge struct {
+	Version uint16
+	Locked  bool     // a password is needed
+	Nonce   [16]byte // is different for every connection
+}
+
+// Hello is the first message of a client, the answer to Challenge.
 type Hello struct {
 	Version uint16
+	Proof   [32]byte // see Key.Proof, zeros if there is no password
 	Nick    string
 	Class   string
 	Skin    string
@@ -62,6 +73,17 @@ type Welcome struct {
 	Removed   []uint32 // bodies of the map that do not exist any more
 	Bodies    []sim.BodyState
 	Items     []sim.ItemState
+}
+
+// MapRequest asks for the map of the round if the client does not have it.
+type MapRequest struct {
+	Hash [32]byte
+}
+
+// Map is the answer to MapRequest. The server sends Welcome again after it,
+// so the client may skip everything until then.
+type Map struct {
+	Packed []byte // see mapfile.Unpack, empty if the map cannot be sent
 }
 
 // Players is sent when the list of players or their data changes.
@@ -138,6 +160,12 @@ func Decode(data []byte) (Message, error) {
 		m = &RoundEnd{}
 	case kindChat:
 		m = &Chat{}
+	case kindChallenge:
+		m = &Challenge{}
+	case kindMapRequest:
+		m = &MapRequest{}
+	case kindMap:
+		m = &Map{}
 	default:
 		return nil, fmt.Errorf("unknown message type %d", data[0])
 	}
@@ -160,8 +188,27 @@ func (*Snapshot) kind() byte { return kindSnapshot }
 func (*RoundEnd) kind() byte { return kindRoundEnd }
 func (*Chat) kind() byte     { return kindChat }
 
+func (*Challenge) kind() byte  { return kindChallenge }
+func (*MapRequest) kind() byte { return kindMapRequest }
+func (*Map) kind() byte        { return kindMap }
+
+func (m *Challenge) append(b []byte) []byte {
+	return append(appendBool(le.AppendUint16(b, m.Version), m.Locked), m.Nonce[:]...)
+}
+
+func (m *Challenge) read(r *reader) {
+	m.Version, m.Locked = r.uint16(), r.bool()
+	copy(m.Nonce[:], r.take(len(m.Nonce)))
+}
+
+func (m *MapRequest) append(b []byte) []byte { return append(b, m.Hash[:]...) }
+func (m *MapRequest) read(r *reader)         { copy(m.Hash[:], r.take(len(m.Hash))) }
+
+func (m *Map) append(b []byte) []byte { return append(b, m.Packed...) }
+func (m *Map) read(r *reader)         { m.Packed = r.take(len(r.data)) }
+
 func (m *Hello) append(b []byte) []byte {
-	b = le.AppendUint16(b, m.Version)
+	b = append(le.AppendUint16(b, m.Version), m.Proof[:]...)
 	b = appendString(b, m.Nick)
 	b = appendString(b, m.Class)
 	return append(appendString(b, m.Skin), m.Team)
@@ -169,6 +216,7 @@ func (m *Hello) append(b []byte) []byte {
 
 func (m *Hello) read(r *reader) {
 	m.Version = r.uint16()
+	copy(m.Proof[:], r.take(len(m.Proof)))
 	m.Nick, m.Class, m.Skin, m.Team = r.string(), r.string(), r.string(), r.byte()
 }
 

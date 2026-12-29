@@ -1,6 +1,7 @@
 package client
 
 import (
+	"crypto/sha256"
 	"errors"
 	"io/fs"
 	"path"
@@ -58,6 +59,19 @@ func (a *assets) mapVersions(file string) [][]byte {
 		}
 	}
 	return found
+}
+
+// sameMap returns the version of the map with this hash, or nil.
+func (a *assets) sameMap(file string, hash [32]byte) []byte {
+	if data := a.received[hash]; data != nil {
+		return data
+	}
+	for _, data := range a.mapVersions(file) {
+		if sha256.Sum256(data) == hash {
+			return data
+		}
+	}
+	return nil
 }
 
 func (a *assets) readMap(name string) ([]byte, error) {

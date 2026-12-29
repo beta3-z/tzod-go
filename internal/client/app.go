@@ -1,6 +1,7 @@
 package client
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"image/png"
@@ -42,7 +43,8 @@ type assets struct {
 	ownMaps  []string        // of the player
 	draft    *server.MapFile // is being tried from the editor
 	previews previews
-	names    bool // over tanks
+	received map[[32]byte][]byte // maps from the server by hashes, only in memory
+	names    bool                // over tanks
 	skins    []string
 }
 
@@ -75,6 +77,7 @@ type Options struct {
 	Data     fs.FS
 	Server   string        // where the page has come from, in a browser
 	Connect  string        // join this server at once
+	Password string        // for Connect
 	Play     string        // start a game with bots on this map at once
 	Scenario string        // start this scenario at once
 	Bots     int           // for Play, -1 is as in the settings
@@ -111,6 +114,10 @@ type app struct {
 	debug     bool
 	server    string // address of the remote server, or empty
 	retries   int
+	wanted    *protocol.Welcome // the round whose map we wait for
+	waiting   bool              // the page about it covers the game
+	passwords map[string]string // of servers by addresses, they are never saved
+	lock      string            // password of our server
 }
 
 // Run opens the window and returns when the player quits.
@@ -140,6 +147,7 @@ func Run(opt Options) error {
 	a.open((*shell).mainPage)
 	switch {
 	case opt.Connect != "":
+		a.passwords = map[string]string{opt.Connect: opt.Password}
 		a.join(opt.Connect)
 	case opt.Scenario != "":
 		a.startScenario("campaign/" + opt.Scenario + ".lua")
@@ -196,7 +204,7 @@ func (a *app) join(address string) {
 	a.open((*shell).waitPage)
 	a.server = address
 	a.notice = a.assets.trf("Connecting to %s", address)
-	a.link = connect(normalizeAddress(address), a.hello(), a.opt.Lag)
+	a.link = connect(normalizeAddress(address), a.passwords[address], a.hello(), a.opt.Lag)
 }
 
 // start runs a server with the chosen settings and joins it. The chosen map
@@ -221,6 +229,9 @@ func (a *app) play(addr string, maps []server.MapFile) {
 // host runs a server in this process and joins it.
 func (a *app) host(addr string, hello protocol.Hello, cfg server.Config) {
 	cfg.MaxPlayers, cfg.Seed, cfg.StartScripts, cfg.Log = 16, rand.Uint32(), startScripts, slog.Default()
+	if addr != "" {
+		cfg.Password = a.lock
+	}
 	l, err := host(cfg, addr, hello, a.opt.Lag)
 	if err != nil {
 		a.fail(err)
@@ -272,6 +283,7 @@ func (a *app) leave(notice string) {
 	a.assets.sounds.stopAll()
 	a.game, a.chat, a.mission = nil, nil, nil
 	a.server, a.retries = "", 0
+	a.wanted, a.assets.received = nil, nil
 	if a.home == nil {
 		a.home = (*shell).mainPage
 	}
@@ -409,7 +421,7 @@ func (a *app) receive() {
 				}
 				text := a.assets.tr("The connection is closed")
 				if a.link.err != nil {
-					text = a.assets.trf("No connection: %s", a.link.err)
+					text = a.assets.trf("No connection: %s", a.assets.tr(a.link.err.Error()))
 				}
 				a.leave(shorten(text, 90))
 				return
@@ -426,6 +438,16 @@ func (a *app) receive() {
 
 func (a *app) message(m protocol.Message) error {
 	if w, ok := m.(*protocol.Welcome); ok {
+		if !a.assets.hasMap(w) {
+			a.askMap(w)
+			return nil
+		}
+		if a.wanted != nil {
+			a.wanted = nil
+			if a.waiting {
+				a.menu, a.notice = nil, ""
+			}
+		}
 		var clock float64
 		var seq uint32
 		starting := a.game == nil
@@ -454,12 +476,21 @@ func (a *app) message(m protocol.Message) error {
 		}
 		return nil
 	}
+	if a.wanted != nil {
+		if m, ok := m.(*protocol.Map); ok {
+			return a.takeMap(m)
+		}
+		return nil // Welcome comes again after the map
+	}
 	g := a.game
 	if g == nil {
 		return errors.New("the server sent messages in a wrong order")
 	}
 	switch m := m.(type) {
 	case *protocol.Snapshot:
+		if err := g.check(m); err != nil {
+			return err
+		}
 		g.receive(m)
 	case *protocol.Players:
 		g.setPlayers(m.Players)
@@ -477,6 +508,40 @@ func (a *app) message(m protocol.Message) error {
 			g.say(g.nick(m.PlayerID) + ": " + m.Text)
 		}
 	}
+	return nil
+}
+
+// askMap asks the server for the map of the round and waits for it.
+func (a *app) askMap(w *protocol.Welcome) {
+	if a.wanted == nil {
+		a.waiting = a.menu == nil
+	}
+	a.wanted = w
+	if a.waiting || a.game == nil {
+		a.open((*shell).waitPage)
+	}
+	a.notice = a.assets.tr("Receiving the map")
+	a.link.send(&protocol.MapRequest{Hash: w.MapHash})
+}
+
+// takeMap keeps the map that the server has sent. It stays in memory until the
+// player leaves: a file from a stranger must not get to the disk by itself.
+func (a *app) takeMap(m *protocol.Map) error {
+	if len(m.Packed) == 0 {
+		return errors.New(a.assets.trf("no map %q", a.wanted.Map))
+	}
+	data, err := mapfile.Unpack(m.Packed)
+	if err != nil {
+		return err
+	}
+	if sha256.Sum256(data) != a.wanted.MapHash {
+		return errors.New("the server sent another map")
+	}
+	const most = 8 // the server may change maps forever
+	if a.assets.received == nil || len(a.assets.received) >= most {
+		a.assets.received = map[[32]byte][]byte{}
+	}
+	a.assets.received[a.wanted.MapHash] = data
 	return nil
 }
 

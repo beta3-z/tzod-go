@@ -26,6 +26,7 @@ func main() {
 	flag.StringVar(&opt.Shot, "shot", "", "save a picture to this file and quit")
 	flag.DurationVar(&opt.ShotAt, "shot-at", 5*time.Second, "when to save the picture")
 	flag.Parse()
+	opt.Password = os.Getenv("TZOD_PASSWORD")
 
 	opt.Data = os.DirFS(findData(*data))
 	if err := client.Run(opt); err != nil {

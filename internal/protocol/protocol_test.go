@@ -18,7 +18,7 @@ func samples() []Message {
 	}
 	item := sim.ItemState{ID: 9, Kind: sim.KindHealth, Pos: sim.Vec2{X: 5}, Dir: sim.Vec2{Y: 1}, Visible: true, Boosted: true}
 	return []Message{
-		&Hello{Version: Version, Nick: "Танкист", Class: "heavy", Skin: "red", Team: 4},
+		&Hello{Version: Version, Proof: [32]byte{5, 31: 6}, Nick: "Танкист", Class: "heavy", Skin: "red", Team: 4},
 		&Input{Seq: 9, Control: sim.Control{Steering: sim.Vec2{Y: 1}, Gas: -1, WeaponAngle: 2, Attack: true, Light: true}},
 		&Input{Seq: 10, Control: sim.Control{RotateWeapon: true, Pickup: true}},
 		&Welcome{PlayerID: 3, TickRate: 60, Tick: 1 << 40, Map: "dm1", MapHash: [32]byte{1, 31: 2}, Night: true, FragLimit: 10, TimeLimit: 600, Removed: []uint32{4, 5}, Bodies: []sim.BodyState{body}, Items: []sim.ItemState{item}},
@@ -32,6 +32,8 @@ func samples() []Message {
 		&RoundEnd{NextIn: 8},
 		&Chat{PlayerID: 3, Text: "привет"},
 		&Snapshot{},
+		&Challenge{Version: Version, Locked: true, Nonce: [16]byte{1, 15: 2}},
+		&MapRequest{Hash: [32]byte{3, 31: 4}},
 	}
 }
 
@@ -57,10 +59,48 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestMapMessage(t *testing.T) {
+	for _, packed := range []string{"", "some bytes"} {
+		m, err := Decode(Encode(&Map{Packed: []byte(packed)}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(m.(*Map).Packed); got != packed {
+			t.Errorf("got %q, want %q", got, packed)
+		}
+	}
+}
+
+func TestKey(t *testing.T) {
+	if k, err := NewKey(""); k != nil || err != nil {
+		t.Errorf("a key without a password: %v, %v", k, err)
+	}
+	key, err := NewKey("secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := NewKey("Secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce := [16]byte{1}
+	proof := key.Proof(nonce)
+	if !key.Check(nonce, proof) {
+		t.Error("the right password is refused")
+	}
+	if key.Check([16]byte{2}, proof) {
+		t.Error("a proof works for another connection")
+	}
+	if other.Check(nonce, proof) || key.Check(nonce, [32]byte{}) || key.Check(nonce, Key(nil).Proof(nonce)) {
+		t.Error("a wrong password is accepted")
+	}
+}
+
 func FuzzDecode(f *testing.F) {
 	for _, m := range samples() {
 		f.Add(Encode(m))
 	}
+	f.Add(Encode(&Map{Packed: []byte("map")}))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		m, err := Decode(data)
 		if err != nil {

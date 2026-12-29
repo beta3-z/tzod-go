@@ -230,7 +230,7 @@ func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 	speed := s.Pos.Sub(was).Len() / dt
 	v.last, v.lastDir = s.Pos, s.Dir
 
-	if hurt := s.Health / s.HealthMax; hurt < 0.4 {
+	if hurt := max(0, s.Health/s.HealthMax); hurt < 0.4 {
 		for v.smoke += dt; v.smoke > 0; v.smoke -= 1 / (60 * (1 - hurt*2)) {
 			g.effects.smoke(s.Pos.Add(rndVec(rnd(24))), smokeSpeed, 0.5+rnd(1))
 		}

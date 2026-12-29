@@ -33,7 +33,10 @@ click turns. F5 plays the map at once, F1 shows all keys.
 
 Your maps are kept apart from those of the game, in `tzod-go/maps` of the directory for settings
 (`~/Library/Application Support` on macOS, `%AppData%` on Windows, `~/.config` on Linux). They appear in the list of
-maps. To play your map with others, they need the same file there. The original game can open these maps too.
+maps. The original game can open these maps too.
+
+When you play your map with others, they receive it from you when they join: the whole file, with the names of the author
+and the link. It stays in their memory until they leave and is not saved. Scripts of the map run only on your computer.
 
 ## Server
 
@@ -42,6 +45,16 @@ To play over a local network:
 ```bash
 go run ./cmd/tzod-server -addr :8080 -maps dm2,dm3 -bots 3
 ```
+
+Anyone who knows the address can join. To let in only those who know a password, set it before the start:
+
+```bash
+TZOD_PASSWORD=secret go run ./cmd/tzod-server -addr :8080
+```
+
+The game asks for it on the page "Join a server", and "Host a server" has a field for it. The password itself is not sent
+and not saved, but the connection is not encrypted: others in the same network can read the chat. A short password can be
+guessed from what they record. For a public server put a proxy with HTTPS before it and join by `wss://`.
 
 Lua mods and scenarios: `-script mod.lua` and `-scenario "campaign/Battle City.lua"`.
 

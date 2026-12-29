@@ -4,6 +4,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -23,6 +24,7 @@ const (
 	helloTimeout     = 5 * time.Second
 	idleTimeout      = 15 * time.Second
 	writeTimeout     = 5 * time.Second
+	guessDelay       = time.Second // after a wrong password
 )
 
 // Handler serves the game over WebSocket at /ws.
@@ -54,6 +56,11 @@ func Handler(m *Match) http.Handler {
 
 // serve handles one connection. The error is shown to the client.
 func serve(ctx context.Context, m *Match, ws *websocket.Conn, joined func(), log *slog.Logger) error {
+	challenge := &protocol.Challenge{Version: protocol.Version, Locked: m.key != nil}
+	rand.Read(challenge.Nonce[:])
+	if err := write(ctx, ws, protocol.Encode(challenge)); err != nil {
+		return err
+	}
 	msg, err := read(ctx, ws, helloTimeout)
 	if err != nil {
 		return errors.New("hello expected")
@@ -64,6 +71,14 @@ func serve(ctx context.Context, m *Match, ws *websocket.Conn, joined func(), log
 	}
 	if hello.Version != protocol.Version {
 		return errors.New("client and server versions differ")
+	}
+	if m.key != nil && !m.key.Check(challenge.Nonce, hello.Proof) {
+		log.Warn("wrong password")
+		select { // the connection stays counted, so guessing is slow
+		case <-time.After(guessDelay):
+		case <-ctx.Done():
+		}
+		return errors.New(protocol.WrongPassword)
 	}
 	hello.Nick = cleanNick(hello.Nick)
 
@@ -119,6 +134,8 @@ func (c *client) handle(msg protocol.Message) bool {
 		if text := cleanText(msg.Text, maxChat); text != "" {
 			c.addChat(text)
 		}
+	case *protocol.MapRequest:
+		c.askMap(msg.Hash)
 	default:
 		return false
 	}

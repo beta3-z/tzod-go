@@ -189,8 +189,23 @@ func (p *Predictor) Remove(id uint32) {
 	}
 }
 
+// sane reports whether the physics can work with the state. Servers of
+// strangers may send anything.
+func (s *BodyState) sane() bool {
+	const most = 1 << 22
+	for _, x := range [...]float32{s.Pos.X, s.Pos.Y, s.Velocity.X, s.Velocity.Y, s.Rotation, s.Aim, s.AimSpeed} {
+		if !(abs(x) < most) { // or it is not a number
+			return false
+		}
+	}
+	return abs(s.Dir.X) < 2 && abs(s.Dir.Y) < 2
+}
+
 // Set moves a body to the state received from the server.
 func (p *Predictor) Set(s BodyState) {
+	if !s.sane() {
+		return
+	}
 	b := p.w.bodies[s.ID]
 	if b == nil {
 		if s.Kind == KindTank {
@@ -234,7 +249,10 @@ func (p *Predictor) Set(s BodyState) {
 // Own chooses the tank to predict and returns false if there is none.
 func (p *Predictor) Own(id uint32) bool {
 	p.own = p.w.bodies[id]
-	return p.own != nil && p.own.tank != nil
+	if p.own != nil && p.own.tank == nil {
+		p.own = nil
+	}
+	return p.own != nil
 }
 
 // Step moves the chosen tank for one tick.

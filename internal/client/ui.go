@@ -364,6 +364,15 @@ func (u *ui) typedStepper(id string, r rect, value *int, lo, hi int, shown strin
 
 // field is a line of text. It returns true when the text has changed.
 func (u *ui) field(id string, r rect, text *string, limit int) (changed bool) {
+	return u.textField(id, r, text, limit, false)
+}
+
+// secret is a field for a password.
+func (u *ui) secret(id string, r rect, text *string, limit int) (changed bool) {
+	return u.textField(id, r, text, limit, true)
+}
+
+func (u *ui) textField(id string, r rect, text *string, limit int, hidden bool) (changed bool) {
 	chosen, byKey := u.choose(r)
 	over := r.has(u.in.x, u.in.y) && !u.modal
 	if byKey || over && u.in.left.pressed {
@@ -394,6 +403,11 @@ func (u *ui) field(id string, r rect, text *string, limit int) (changed bool) {
 		}
 	}
 	shown := []rune(*text)
+	if hidden {
+		for i := range shown {
+			shown[i] = '*'
+		}
+	}
 	if focused {
 		shown = append(shown, '_')
 	}

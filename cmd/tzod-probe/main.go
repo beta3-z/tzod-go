@@ -39,7 +39,7 @@ func main() {
 
 func play(url string, n int, duration time.Duration) error {
 	ctx := context.Background()
-	c, err := netclient.Dial(ctx, url, protocol.Hello{Nick: fmt.Sprintf("probe-%d", n)})
+	c, err := netclient.Dial(ctx, url, os.Getenv("TZOD_PASSWORD"), protocol.Hello{Nick: fmt.Sprintf("probe-%d", n)})
 	if err != nil {
 		return fmt.Errorf("driver %d: %w", n, err)
 	}

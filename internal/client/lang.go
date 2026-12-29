@@ -255,7 +255,17 @@ var russian = map[string]string{
 	"the server runs at another speed":          "сервер работает с другой скоростью",
 	"bad map name %q":                           "недопустимое имя карты %q",
 	"no map %q":                                 "нет карты %q",
-	"map %q differs from the one on the server": "карта %q отличается от карты на сервере",
+	"the server sent impossible numbers":        "сервер прислал невозможные числа",
+	"the server sent another map":               "сервер прислал другую карту",
+	"the map is too large to send":              "карта слишком большая для отправки",
+	"the map has too many objects in one place": "на карте слишком много объектов в одном месте",
+	"Receiving the map":                         "Получаю карту",
+	"the server needs a password":               "на сервере нужен пароль",
+	"client and server versions differ":         "у клиента и сервера разные версии",
+	"wrong password":                            "неверный пароль",
+	"Password":                                  "Пароль",
+	"Leave it empty to let everyone in":         "Оставьте пустым, чтобы пускать всех",
+	"if there is one":                           "если он есть",
 
 	// Game.
 	"Map %s":                            "Карта %s",

@@ -103,6 +103,13 @@ func (s *shell) setup(public bool) {
 	if s.button(line(s.tr("Night")), s.tr(yesNo(set.Night)), set.Night, "") {
 		set.Night = !set.Night
 	}
+	if public {
+		place := line(s.tr("Password"))
+		if place.has(s.in.x, s.in.y) {
+			s.tip = s.tr("Leave it empty to let everyone in")
+		}
+		s.field("lock", place, &a.lock, maxPassword)
+	}
 	y += 8
 	s.caption(x, y+5, s.trf("Bots: %d", len(set.Roster)))
 	for i, name := range difficulties {
@@ -129,6 +136,8 @@ func (s *shell) setup(public bool) {
 		a.start(addr)
 	}
 }
+
+const maxPassword = 40
 
 var difficulties = [3]string{"easy", "medium", "hard"}
 
@@ -373,16 +382,28 @@ func (s *shell) joinPage() {
 		return
 	}
 	const w = 460
-	r := rect{(s.width - w) / 2, area.y + 60, w, 120 + float32(max(1, len(a.set.Recent)))*34}
+	r := rect{(s.width - w) / 2, area.y + 60, w, 160 + float32(max(1, len(a.set.Recent)))*34}
 	s.panel(r)
 	x, y := r.x+20, r.y+20
-	enter := s.focus == "address" && s.in.pressed(ebiten.KeyEnter)
+	enter := (s.focus == "address" || s.focus == "password") && s.in.pressed(ebiten.KeyEnter)
 	s.label(x, y+8, s.tr("Address"), alignLeft, opaque)
 	s.field("address", rect{x + 80, y, 210, 28}, &a.set.Address, 60)
 	to := ""
 	if s.bigButton(rect{x + 300, y, 120, 28}, s.tr("Join"), true, "") || enter {
 		to = strings.TrimSpace(a.set.Address)
 	}
+	y += 40
+	// Every server has its own password, so it is never shown to another one.
+	server := strings.TrimSpace(a.set.Address)
+	password := a.passwords[server]
+	s.label(x, y+8, s.tr("Password"), alignLeft, opaque)
+	if s.secret("password", rect{x + 80, y, 210, 28}, &password, maxPassword) {
+		if a.passwords == nil {
+			a.passwords = map[string]string{}
+		}
+		a.passwords[server] = password
+	}
+	s.label(x+300, y+8, s.tr("if there is one"), alignLeft, fade(0.6))
 	y += 48
 	if len(a.set.Recent) > 0 {
 		s.caption(x, y, s.tr("You have been here"))

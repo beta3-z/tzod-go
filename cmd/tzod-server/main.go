@@ -38,6 +38,7 @@ func main() {
 	scenario := flag.String("scenario", "", "play a scenario, e.g. \"campaign/Battle City.lua\", instead of maps")
 	flag.StringVar(&webDir, "web", "", "directory with the browser version, see tools/web.sh")
 	flag.Parse()
+	cfg.Password = os.Getenv("TZOD_PASSWORD") // arguments are seen by all users of the computer
 	cfg.Difficulty = sim.Difficulty(*difficulty)
 
 	err := addScripts(&cfg, *data, *mod, *scenario)
@@ -110,7 +111,7 @@ func run(addr, data, maps string, cfg server.Config) error {
 		defer cancel()
 		srv.Shutdown(ctx)
 	})
-	slog.Info("server started", "addr", addr, "maps", maps, "players", cfg.MaxPlayers, "bots", cfg.Bots)
+	slog.Info("server started", "addr", addr, "maps", maps, "players", cfg.MaxPlayers, "bots", cfg.Bots, "password", cfg.Password != "")
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

@@ -68,7 +68,7 @@ func (f *field) add(b *Body) {
 	f.each(f.area(b), func(c *fieldCell) {
 		if c != free {
 			c.bodies = append(c.bodies, b)
-			c.update()
+			c.flags |= b.Kind.obstacle()
 		}
 	})
 }

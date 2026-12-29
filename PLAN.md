@@ -10,7 +10,7 @@ stage, and update this file at the end.
 
 ## State
 
-All stages are done, and the menu is new. Next: sending maps to players who do not have them. Left: the small things from "What else can be done", and checks by a human: how the controls feel and how it sounds.
+All stages are done, the menu is new, maps are sent to players who do not have them, and a server may have a password. Left: the small things from "What else can be done", and checks by a human: how the controls feel and how it sounds.
 
 ## Decisions
 
@@ -59,7 +59,7 @@ Rules:
 - A server list (lobby): for now the address is typed by hand.
 - `ai_march`, `ai_attack`, `ai_pickup`, `ai_stop` in Lua: the last version of the original did not have them either.
 - `msgbox` dialogs in Lua: for now the text is shown and the first option is chosen.
-- Sending a map to players who do not have it. The editor in the browser, it needs a place for files.
+- The editor in the browser, it needs a place for files.
 - Gamepad, two players on one screen, speed of the game.
 
 ## How to check
@@ -72,6 +72,8 @@ Rules:
 - Live server: `go run ./cmd/tzod-server`, then `go run ./cmd/tzod-probe`.
 - Client: `go run ./cmd/tzod -play dm2 -demo -shot a.png -shot-at 10s` saves a frame (the display must be awake);
   `-lag 150ms` adds a delay, F3 shows the debug line.
+- Broken maps: `go test -run xxx -fuzz FuzzReceivedMap -fuzztime 30s -fuzzminimizetime 1x ./internal/sim`; without the last
+  option it spends all the time on making its examples shorter.
 - Feel of the controls: a human compares it with the original.
 
 ## Where things are in the original
@@ -157,3 +159,14 @@ Rules:
   (`server.Config.Roster`).
 - Pictures of maps are drawn by the game itself, one in a frame (`preview.go`).
 - Settings keep only the keys that differ from the usual ones.
+
+### 2026-12-29, maps over the network and passwords
+- Protocol version 4. The server speaks first: `Challenge` has its version and a nonce. A client answers with a proof
+  made of the password (`protocol/password.go`), so the password itself is never sent. An empty password lets everyone in.
+- A client without the map asks for it by its hash and skips everything until the second `Welcome`. The server sends a map
+  to a client once in a round.
+- Received maps are only in memory (`assets.received`) until the player leaves. They are never saved, edited or hosted,
+  and their scripts are not run. `mapfile.Unpack` checks everything before the use; its limits are in `transfer.go`.
+- `client/trust.go` refuses impossible numbers from a server. A bad server can still slow the client down or send
+  nonsense, but it must not crash it: `hostile_test.go` and `received_test.go` check that.
+- Passwords are not saved in the settings and not taken from arguments: other users of the computer see those.

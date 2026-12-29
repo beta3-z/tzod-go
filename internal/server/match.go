@@ -62,13 +62,16 @@ type Config struct {
 	// StartScenario replaces the maps, bots and limits. It may be nil.
 	StartScenario func() (Scenario, error)
 	MaxPlayers    int
-	Bots          int
-	Difficulty    sim.Difficulty
-	Roster        []Bot // replaces the two fields above, if it is not nil
-	FragLimit     int
-	TimeLimit     time.Duration
-	Night         bool
-	Seed          uint32
+	// Password is asked from everybody who comes over the network. It may be
+	// empty, then anyone can join.
+	Password   string
+	Bots       int
+	Difficulty sim.Difficulty
+	Roster     []Bot // replaces the two fields above, if it is not nil
+	FragLimit  int
+	TimeLimit  time.Duration
+	Night      bool
+	Seed       uint32
 	// Break is the time between rounds, 8 seconds by default.
 	Break time.Duration
 	// StartScripts runs the scripts of a new round. It may be nil.
@@ -103,9 +106,11 @@ type client struct {
 	last   uint32 // number of the last input received
 	chat   []string
 	talk   bucket
+	asked  [32]byte // hash of the map that the client does not have
 
 	player  *sim.Player // used by the match only
 	applied protocol.Input
+	mapSent bool // in this round
 }
 
 func newClient(hello protocol.Hello) *client {
@@ -156,10 +161,25 @@ func (c *client) takeChat() []string {
 	return chat
 }
 
+func (c *client) askMap(hash [32]byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.asked = hash
+}
+
+func (c *client) takeAsked() [32]byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	hash := c.asked
+	c.asked = [32]byte{}
+	return hash
+}
+
 // Match runs rounds one after another. Everything but join and SetPaused
 // happens in the Run goroutine.
 type Match struct {
 	cfg    Config
+	key    protocol.Key // nil if there is no password
 	hashes [][32]byte
 	mapNow int // index in cfg.Maps
 	paused atomic.Bool
@@ -181,6 +201,9 @@ type Match struct {
 	removed      []sim.Removed
 	events       []sim.Event
 	playersDirty bool
+
+	packed     []byte // the last map that has been sent, empty if it cannot be
+	packedHash [32]byte
 }
 
 type joinRequest struct {
@@ -200,7 +223,11 @@ func NewMatch(cfg Config) (*Match, error) {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
-	m := &Match{cfg: cfg, joins: make(chan joinRequest), ended: make(chan struct{})}
+	key, err := protocol.NewKey(cfg.Password)
+	if err != nil {
+		return nil, err
+	}
+	m := &Match{cfg: cfg, key: key, joins: make(chan joinRequest), ended: make(chan struct{})}
 	for _, f := range cfg.Maps {
 		if _, _, err := newWorld(f, 0); err != nil {
 			return nil, err
@@ -270,7 +297,7 @@ func (m *Match) enter(w *sim.World) {
 	m.lastBodies, m.lastItems = map[uint32]sim.BodyState{}, map[uint32]sim.ItemState{}
 	m.extraBodies = map[uint32]struct{}{}
 	for _, c := range m.clients {
-		c.player = nil
+		c.player, c.mapSent = nil, false
 	}
 	for _, c := range m.clients {
 		m.addPlayer(c)
@@ -373,6 +400,38 @@ func (m *Match) addClient(c *client) error {
 	return nil
 }
 
+// mapFile returns the map of the round and its hash.
+func (m *Match) mapFile() (MapFile, [32]byte) {
+	if m.scenario != nil {
+		name, data := m.scenario.Map()
+		return MapFile{Name: name, Data: data}, sha256.Sum256(data)
+	}
+	return m.cfg.Maps[m.mapNow], m.hashes[m.mapNow]
+}
+
+// sendMap gives the map to a client that has asked for it, once in a round.
+func (m *Match) sendMap(c *client) {
+	asked := c.takeAsked()
+	if asked == ([32]byte{}) || c.mapSent {
+		return
+	}
+	file, hash := m.mapFile()
+	if asked != hash {
+		return // it is the map of the previous round, the client will ask again
+	}
+	c.mapSent = true
+	if m.packedHash != hash {
+		packed, err := mapfile.Pack(file.Data)
+		if err != nil {
+			m.cfg.Log.Warn("the map cannot be sent to players", "map", file.Name, "err", err)
+		}
+		m.packed, m.packedHash = packed, hash
+	}
+	c.send(protocol.Encode(&protocol.Map{Packed: m.packed}))
+	m.sendWelcome(c) // the client has skipped everything since the first one
+	m.playersDirty = true
+}
+
 func (m *Match) sendWelcome(c *client) {
 	msg := &protocol.Welcome{
 		TickRate: sim.TickRate, Tick: m.world.Tick(), Night: m.cfg.Night,
@@ -380,11 +439,10 @@ func (m *Match) sendWelcome(c *client) {
 		TimeLimit: uint16(min(m.world.TimeLimit, math.MaxUint16)),
 		Removed:   m.goneForever,
 	}
+	file, hash := m.mapFile()
+	msg.Map, msg.MapHash = file.Name, hash
 	if m.scenario != nil {
-		name, data := m.scenario.Map()
-		msg.Map, msg.MapHash, msg.Night = name, sha256.Sum256(data), m.scenario.Night()
-	} else {
-		msg.Map, msg.MapHash = m.cfg.Maps[m.mapNow].Name, m.hashes[m.mapNow]
+		msg.Night = m.scenario.Night()
 	}
 	if c.player != nil {
 		msg.PlayerID = c.player.ID
@@ -413,6 +471,7 @@ func (m *Match) step() {
 		return
 	}
 	for _, c := range m.clients {
+		m.sendMap(c)
 		for _, text := range c.takeChat() {
 			if c.player == nil {
 				continue // a spectator, the scenario has no player for this client yet

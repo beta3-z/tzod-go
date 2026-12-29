@@ -1,11 +1,9 @@
 package client
 
 import (
-	"crypto/sha256"
 	"errors"
 	"io/fs"
 	"math"
-	"slices"
 	"strings"
 
 	"tzod/internal/mapfile"
@@ -117,24 +115,31 @@ type game struct {
 
 type lamp struct{ pos, dir sim.Vec2 }
 
+// welcomePath returns where the map of the round may be on this computer.
+func welcomePath(w *protocol.Welcome) string {
+	if strings.Contains(w.Map, "/") {
+		return w.Map // scenarios keep maps in their own directories
+	}
+	return mapPath(w.Map)
+}
+
+// hasMap reports whether the round can be started without asking for its map.
+func (a *assets) hasMap(w *protocol.Welcome) bool {
+	file := welcomePath(w)
+	return !fs.ValidPath(file) || a.sameMap(file, w.MapHash) != nil // newGame tells about the bad name
+}
+
 // newGame prepares the round described by the server.
 func newGame(a *assets, w *protocol.Welcome, clock float64) (*game, error) {
-	file := w.Map // scenarios keep maps in their own directories
-	if !strings.Contains(file, "/") {
-		file = mapPath(file)
-	}
+	file := welcomePath(w)
 	if !fs.ValidPath(file) {
 		return nil, errors.New(a.trf("bad map name %q", w.Map))
 	}
-	versions := a.mapVersions(file)
-	if len(versions) == 0 {
+	data := a.sameMap(file, w.MapHash)
+	if data == nil {
 		return nil, errors.New(a.trf("no map %q", w.Map))
 	}
-	same := slices.IndexFunc(versions, func(data []byte) bool { return sha256.Sum256(data) == w.MapHash })
-	if same < 0 {
-		return nil, errors.New(a.trf("map %q differs from the one on the server", w.Map))
-	}
-	m, err := mapfile.Parse(versions[same])
+	m, err := mapfile.Parse(data)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +180,9 @@ func newGame(a *assets, w *protocol.Welcome, clock float64) (*game, error) {
 				g.lamps = append(g.lamps, lamp{pos, sim.Direction(o.Float("dir", 0))})
 			}
 		}
+	}
+	if err := errors.Join(g.checkBodies(w.Bodies), g.checkItems(w.Items)); err != nil {
+		return nil, err
 	}
 	for _, id := range w.Removed {
 		g.removeBody(id)

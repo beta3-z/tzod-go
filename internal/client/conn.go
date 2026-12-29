@@ -49,6 +49,8 @@ func (r *remote) Send(ctx context.Context, m protocol.Message) error {
 		return r.SendInput(ctx, *m)
 	case *protocol.Chat:
 		return r.SendChat(ctx, m.Text)
+	case *protocol.MapRequest:
+		return r.AskMap(ctx, m.Hash)
 	}
 	return nil
 }
@@ -75,10 +77,10 @@ func normalizeAddress(s string) string {
 }
 
 // connect joins a remote server in the background.
-func connect(url string, hello protocol.Hello, lag time.Duration) *link {
+func connect(url, password string, hello protocol.Hello, lag time.Duration) *link {
 	ctx, cancel := context.WithCancel(context.Background())
 	return newLink(ctx, cancel, nil, lag, func(ctx context.Context) (transport, error) {
-		conn, err := netclient.Dial(ctx, url, hello)
+		conn, err := netclient.Dial(ctx, url, password, hello)
 		if err != nil {
 			return nil, err
 		}

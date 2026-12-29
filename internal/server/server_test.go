@@ -66,7 +66,7 @@ func testContext(t *testing.T) context.Context {
 
 func dial(t *testing.T, s testServer, nick string) *netclient.Conn {
 	t.Helper()
-	c, err := netclient.Dial(testContext(t), s.url, protocol.Hello{Nick: nick})
+	c, err := netclient.Dial(testContext(t), s.url, "", protocol.Hello{Nick: nick})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,14 +146,14 @@ func TestServerFull(t *testing.T) {
 	t.Parallel()
 	s := start(t, 1)
 	first := dial(t, s, "first")
-	_, err := netclient.Dial(testContext(t), s.url, protocol.Hello{Nick: "second"})
+	_, err := netclient.Dial(testContext(t), s.url, "", protocol.Hello{Nick: "second"})
 	if err == nil || !strings.Contains(err.Error(), errFull.Error()) {
 		t.Fatalf("got error %v, want %v", err, errFull)
 	}
 	// The place becomes free after the first player leaves.
 	first.Close()
 	for ctx := testContext(t); ; time.Sleep(20 * time.Millisecond) {
-		c, err := netclient.Dial(ctx, s.url, protocol.Hello{Nick: "third"})
+		c, err := netclient.Dial(ctx, s.url, "", protocol.Hello{Nick: "third"})
 		if err == nil {
 			c.Close()
 			return
@@ -177,6 +177,9 @@ func TestBadClientsAreRefused(t *testing.T) {
 		ctx := testContext(t)
 		ws, _, err := websocket.Dial(ctx, s.url, nil)
 		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := ws.Read(ctx); err != nil { // the challenge
 			t.Fatal(err)
 		}
 		if err := ws.Write(ctx, websocket.MessageBinary, first); err != nil {
