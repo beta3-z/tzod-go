@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -270,5 +272,26 @@ func TestSlowClientIsDropped(t *testing.T) {
 	}
 	if len(m.clients) != 0 || len(m.world.Players()) != 0 {
 		t.Errorf("stuck client is still in the match")
+	}
+}
+
+// TestTeamsAndRoster checks what a player and the owner of the server choose.
+func TestTeamsAndRoster(t *testing.T) {
+	m, err := NewMatch(Config{Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: 4, Bots: 9, Seed: 1, Roster: []Bot{
+		{Nick: "friend", Skin: "blue", Team: 2, Difficulty: sim.Hard}, {Nick: "enemy", Class: "heavy", Team: 9},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.addClient(newClient(protocol.Hello{Nick: "me", Team: 2})); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range m.world.Players() {
+		got = append(got, fmt.Sprintf("%s %d %v %s", p.Nick, p.Team, p.IsBot(), p.Class))
+	}
+	want := []string{"friend 2 true default", "enemy 5 true heavy", "me 2 false default"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

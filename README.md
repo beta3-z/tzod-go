@@ -9,7 +9,7 @@ Plan, state and decisions: [PLAN.md](PLAN.md). License: GPL v3.
 go run ./cmd/tzod
 ```
 
-| Action | Keys |
+| Action | Usual keys |
 |---|---|
 | Drive | WASD or arrows: W and S go forward and back, A and D turn |
 | Aim and shoot | mouse, left button or space |
@@ -18,8 +18,13 @@ go run ./cmd/tzod
 | Chat, scores, pause | T, Tab, Esc |
 | Full screen, debug line | F11, F3 |
 
+Keys can be changed in the settings. There you can also aim without the mouse, and drive where the key points on the
+screen. Menus work with the mouse and with arrows and Enter.
+
 A tank appears without a weapon: drive over one to take it.
-To drive where the key points on the screen, choose "Steering: by screen" in the settings.
+
+In the campaign a victory gives from one to three stars, depending on the difficulty. The next tier opens when all maps
+of the previous one are won.
 
 ## Map editor
 

@@ -13,7 +13,7 @@ import (
 )
 
 // Version changes with every incompatible change of the format.
-const Version = 2
+const Version = 3
 
 // Message is any of the types below.
 type Message interface {
@@ -38,6 +38,7 @@ type Hello struct {
 	Nick    string
 	Class   string
 	Skin    string
+	Team    uint8 // 0 is none
 }
 
 // Input is what the player does during one tick. The server applies inputs in
@@ -163,12 +164,12 @@ func (m *Hello) append(b []byte) []byte {
 	b = le.AppendUint16(b, m.Version)
 	b = appendString(b, m.Nick)
 	b = appendString(b, m.Class)
-	return appendString(b, m.Skin)
+	return append(appendString(b, m.Skin), m.Team)
 }
 
 func (m *Hello) read(r *reader) {
 	m.Version = r.uint16()
-	m.Nick, m.Class, m.Skin = r.string(), r.string(), r.string()
+	m.Nick, m.Class, m.Skin, m.Team = r.string(), r.string(), r.string(), r.byte()
 }
 
 const (

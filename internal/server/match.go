@@ -64,6 +64,7 @@ type Config struct {
 	MaxPlayers    int
 	Bots          int
 	Difficulty    sim.Difficulty
+	Roster        []Bot // replaces the two fields above, if it is not nil
 	FragLimit     int
 	TimeLimit     time.Duration
 	Night         bool
@@ -73,6 +74,22 @@ type Config struct {
 	// StartScripts runs the scripts of a new round. It may be nil.
 	StartScripts func(w *sim.World, m *mapfile.Map) (Scripts, error)
 	Log          *slog.Logger
+}
+
+// Bot describes a player driven by the computer.
+type Bot struct {
+	Nick, Class, Skin string
+	Team              int
+	Difficulty        sim.Difficulty
+}
+
+// UsualBots returns bots with different names and colors.
+func UsualBots(n int, d sim.Difficulty) []Bot {
+	list := make([]Bot, n)
+	for i := range list {
+		list[i] = Bot{Nick: botNames[i%len(botNames)], Class: sim.DefaultTankClass, Skin: botSkins[i%len(botSkins)], Difficulty: d}
+	}
+	return list
 }
 
 // client is the match side of a connection.
@@ -177,6 +194,9 @@ func NewMatch(cfg Config) (*Match, error) {
 		return nil, errors.New("no maps to play")
 	}
 	cfg.Break = cmp.Or(cfg.Break, 8*time.Second)
+	if cfg.Roster == nil {
+		cfg.Roster = UsualBots(cfg.Bots, cfg.Difficulty)
+	}
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
@@ -231,8 +251,8 @@ func (m *Match) startRound() error {
 		return err
 	}
 	w.FragLimit, w.TimeLimit = m.cfg.FragLimit, float32(m.cfg.TimeLimit.Seconds())
-	for i := range m.cfg.Bots {
-		w.AddBot(botNames[i%len(botNames)], sim.DefaultTankClass, botSkins[i%len(botSkins)], 0, m.cfg.Difficulty)
+	for _, b := range m.cfg.Roster {
+		w.AddBot(b.Nick, b.Class, b.Skin, b.Team, b.Difficulty)
 	}
 	if m.cfg.StartScripts != nil {
 		if m.scripts, err = m.cfg.StartScripts(w, data); err != nil {
@@ -269,7 +289,7 @@ func (m *Match) enter(w *sim.World) {
 // itself: the first client takes its player, the others get similar ones.
 func (m *Match) addPlayer(c *client) {
 	if m.scenario == nil {
-		c.player = m.world.AddPlayer(c.hello.Nick, c.hello.Class, c.hello.Skin, 0)
+		c.player = m.world.AddPlayer(c.hello.Nick, c.hello.Class, c.hello.Skin, int(c.hello.Team))
 		return
 	}
 	var sample *sim.Player

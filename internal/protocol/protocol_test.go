@@ -18,7 +18,7 @@ func samples() []Message {
 	}
 	item := sim.ItemState{ID: 9, Kind: sim.KindHealth, Pos: sim.Vec2{X: 5}, Dir: sim.Vec2{Y: 1}, Visible: true, Boosted: true}
 	return []Message{
-		&Hello{Version: Version, Nick: "Танкист", Class: "heavy", Skin: "red"},
+		&Hello{Version: Version, Nick: "Танкист", Class: "heavy", Skin: "red", Team: 4},
 		&Input{Seq: 9, Control: sim.Control{Steering: sim.Vec2{Y: 1}, Gas: -1, WeaponAngle: 2, Attack: true, Light: true}},
 		&Input{Seq: 10, Control: sim.Control{RotateWeapon: true, Pickup: true}},
 		&Welcome{PlayerID: 3, TickRate: 60, Tick: 1 << 40, Map: "dm1", MapHash: [32]byte{1, 31: 2}, Night: true, FragLimit: 10, TimeLimit: 600, Removed: []uint32{4, 5}, Bodies: []sim.BodyState{body}, Items: []sim.ItemState{item}},

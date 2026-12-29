@@ -10,8 +10,7 @@ stage, and update this file at the end.
 
 ## State
 
-All stages are done. Next: a more convenient menu (the user finds the current one very inconvenient; `ui.go` of the
-editor has buttons, lists and text fields for it). Left: the small things from "What else can be done", and checks by a human: how the controls feel and how it sounds.
+All stages are done, and the menu is new. Next: sending maps to players who do not have them. Left: the small things from "What else can be done", and checks by a human: how the controls feel and how it sounds.
 
 ## Decisions
 
@@ -60,9 +59,8 @@ Rules:
 - A server list (lobby): for now the address is typed by hand.
 - `ai_march`, `ai_attack`, `ai_pickup`, `ai_stop` in Lua: the last version of the original did not have them either.
 - `msgbox` dialogs in Lua: for now the text is shown and the first option is chosen.
-- The deathmatch campaign from `data/dmcampaign.cfg`.
 - Sending a map to players who do not have it. The editor in the browser, it needs a place for files.
-- Gamepad, key remapping, two players on one screen.
+- Gamepad, two players on one screen, speed of the game.
 
 ## How to check
 
@@ -149,3 +147,13 @@ Rules:
 - All 79 maps stay the same byte by byte after reading and writing. Unknown objects and properties are kept.
 - Maps of the player are in the directory of settings and never replace those of the game. A client looks for the
   version that the server has, so equal names are not a problem.
+
+### 2026-12-29, new menu
+- `pages.go` has the pages, `shell.go` what they share. A page is a function that is called every tick, `app.menu` is
+  the current one. Buttons register themselves, so arrows go to the nearest one (`ui.walk`).
+- The campaign (`campaign.go`) follows the rules of the original: stars are the difficulty of a victory, and a tier opens
+  after victories on all maps of the previous one. The server plays one round with a very long break after it.
+- A player chooses a team (protocol version 3), and every bot has its own name, tank, team and difficulty
+  (`server.Config.Roster`).
+- Pictures of maps are drawn by the game itself, one in a frame (`preview.go`).
+- Settings keep only the keys that differ from the usual ones.

@@ -80,6 +80,8 @@ func newHand(t *testing.T) (*hand, *app) {
 	if err := a.assets.findMaps(); err != nil {
 		t.Fatal(err)
 	}
+	a.shell = shell{ui: ui{assets: a.assets}, a: a}
+	a.tiers = must(loadCampaign(testData))
 	a.openEditor()
 	h := &hand{t: t, e: a.editor, screen: ebiten.NewImage(1024, viewHeight)}
 	h.tick(input{})
@@ -421,51 +423,5 @@ func TestDirectionIsTyped(t *testing.T) {
 	h.tick(input{left: mouseButton{down: true, pressed: true}})
 	if got := e.doc.objects[i].Float("dir", 0); math.Abs(float64(got)-112.5*math.Pi/180) > 1e-5 {
 		t.Errorf("the next direction is %v", got*180/math.Pi)
-	}
-}
-
-func TestMenuNumbersAreTyped(t *testing.T) {
-	bots, sound, calls := 3, 80, 0
-	m := &menu{rows: []row{
-		{label: "Bots", number: &bots, hi: 15},
-		{label: "Sound", number: &sound, hi: 100, after: func() { calls++ }},
-	}}
-	m.typeNumber(nil, false)
-	if bots != 3 || m.typing != 0 {
-		t.Error("the number changes by itself")
-	}
-	for _, c := range []struct {
-		typed     string
-		backspace bool
-		want      int
-	}{{"1", false, 1}, {"2", false, 12}, {"0", false, 15}, {"", true, 12}, {"x", false, 12}, {"", true, 1}, {"", true, 0}, {"7", false, 7}} {
-		if m.typeNumber([]rune(c.typed), c.backspace); bots != c.want {
-			t.Errorf("after %q the number is %d, want %d", c.typed, bots, c.want)
-		}
-	}
-	m.chosen = 1
-	m.typeNumber(nil, true)
-	if sound != 8 || calls != 1 {
-		t.Errorf("sound %d, %d calls", sound, calls)
-	}
-	m.chosen = 0
-	m.typeNumber([]rune("5"), false)
-	if bots != 5 {
-		t.Errorf("a new number begins with the old one: %d", bots)
-	}
-}
-
-// TestAllNumbersCanBeTyped looks at the menus of the game.
-func TestAllNumbersCanBeTyped(t *testing.T) {
-	_, a := newHand(t)
-	for _, m := range []*menu{a.gameMenu(false), a.gameMenu(true), a.settingsMenu(a.mainMenu)} {
-		for _, r := range m.rows {
-			if r.value == nil || r.number != nil {
-				continue
-			}
-			if v := strings.TrimSuffix(r.value(), "%"); v != "" && strings.Trim(v, "0123456789") == "" {
-				t.Errorf("%s cannot be typed", r.label)
-			}
-		}
 	}
 }

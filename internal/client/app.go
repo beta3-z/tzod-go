@@ -32,16 +32,18 @@ func itoa(n int) string { return strconv.Itoa(n) }
 
 // assets are loaded once.
 type assets struct {
-	lang    string // see languages
-	data    fs.FS
-	user    fs.FS // files of the player, may be nil
-	sprites sprites
-	sounds  *soundBank
-	lights  lights
-	maps    []string
-	ownMaps []string        // of the player
-	draft   *server.MapFile // is being tried from the editor
-	skins   []string
+	lang     string // see languages
+	data     fs.FS
+	user     fs.FS // files of the player, may be nil
+	sprites  sprites
+	sounds   *soundBank
+	lights   lights
+	maps     []string
+	ownMaps  []string        // of the player
+	draft    *server.MapFile // is being tried from the editor
+	previews previews
+	names    bool // over tanks
+	skins    []string
 }
 
 func loadAssets(data fs.FS) (*assets, error) {
@@ -89,7 +91,12 @@ type app struct {
 	assets    *assets
 	link      *link
 	game      *game
-	menu      *menu // nil while playing or editing
+	menu      page // nil while playing or editing
+	shell     shell
+	home      page // where to go after a game
+	tiers     []tier
+	mission   *campaignGame // nil if it is not the campaign
+	won       bool
 	editor    *editor
 	notice    string
 	size      [2]int
@@ -126,7 +133,11 @@ func Run(opt Options) error {
 	if err := a.assets.sounds.startMusic(opt.Data, float32(a.set.Music)/100); err != nil {
 		slog.Warn("no music", "err", err)
 	}
-	a.menu = a.mainMenu()
+	if a.tiers, err = loadCampaign(opt.Data); err != nil {
+		slog.Warn("no campaign", "err", err)
+	}
+	a.shell = shell{ui: ui{assets: a.assets}, a: a}
+	a.open((*shell).mainPage)
 	switch {
 	case opt.Connect != "":
 		a.join(opt.Connect)
@@ -135,7 +146,7 @@ func Run(opt Options) error {
 	case opt.Play != "":
 		a.set.Map, a.set.Night = opt.Play, opt.Night
 		if opt.Bots >= 0 {
-			a.set.Bots = opt.Bots
+			a.set.Roster = server.UsualBots(opt.Bots, sim.Difficulty(a.set.Difficulty))
 		}
 		a.start("")
 	}
@@ -151,8 +162,24 @@ func Run(opt Options) error {
 	return err
 }
 
+// remember puts an address before the others.
+func remember(list []string, address string) []string {
+	const most = 6
+	list = append([]string{address}, slices.DeleteFunc(slices.Clone(list), func(s string) bool { return s == address })...)
+	return list[:min(len(list), most)]
+}
+
+func (a *app) saveSettings() {
+	if a.opt.Shot != "" || a.opt.Demo {
+		return
+	}
+	if err := a.set.save(); err != nil {
+		slog.Warn("settings are not saved", "err", err)
+	}
+}
+
 func (a *app) applySettings() {
-	a.assets.lang = a.set.Lang
+	a.assets.lang, a.assets.names = a.set.Lang, a.set.Names
 	a.assets.sounds.volume = float32(a.set.Volume) / 100
 	a.assets.sounds.setMusicVolume(float32(a.set.Music) / 100)
 	if ebiten.IsFullscreen() != a.set.FullScreen {
@@ -161,15 +188,15 @@ func (a *app) applySettings() {
 }
 
 func (a *app) hello() protocol.Hello {
-	return protocol.Hello{Nick: a.set.Nick, Class: a.set.Class, Skin: a.set.Skin}
+	return protocol.Hello{Nick: a.set.Nick, Class: a.set.Class, Skin: a.set.Skin, Team: uint8(a.set.Team)}
 }
 
 func (a *app) join(address string) {
 	a.leave("")
+	a.open((*shell).waitPage)
 	a.server = address
 	a.notice = a.assets.trf("Connecting to %s", address)
 	a.link = connect(normalizeAddress(address), a.hello(), a.opt.Lag)
-	a.menu = a.waitMenu()
 }
 
 // start runs a server with the chosen settings and joins it. The chosen map
@@ -185,18 +212,22 @@ func (a *app) start(addr string) {
 }
 
 func (a *app) play(addr string, maps []server.MapFile) {
-	cfg := server.Config{
-		Maps: maps, MaxPlayers: 16, Bots: a.set.Bots, Difficulty: sim.Difficulty(a.set.Difficulty),
+	a.host(addr, a.hello(), server.Config{
+		Maps: maps, Roster: slices.Clip(append([]server.Bot{}, a.set.Roster...)),
 		FragLimit: a.set.Frags, TimeLimit: time.Duration(a.set.Minutes) * time.Minute, Night: a.set.Night,
-		Seed: rand.Uint32(), StartScripts: startScripts, Log: slog.Default(),
-	}
-	l, err := host(cfg, addr, a.hello(), a.opt.Lag)
+	})
+}
+
+// host runs a server in this process and joins it.
+func (a *app) host(addr string, hello protocol.Hello, cfg server.Config) {
+	cfg.MaxPlayers, cfg.Seed, cfg.StartScripts, cfg.Log = 16, rand.Uint32(), startScripts, slog.Default()
+	l, err := host(cfg, addr, hello, a.opt.Lag)
 	if err != nil {
 		a.fail(err)
 		return
 	}
+	a.open((*shell).waitPage)
 	a.link, a.notice = l, a.assets.tr("Starting the game")
-	a.menu = a.waitMenu()
 }
 
 func startScripts(w *sim.World, m *mapfile.Map) (server.Scripts, error) {
@@ -219,8 +250,8 @@ func (a *app) startScenario(file string) {
 		a.fail(err)
 		return
 	}
+	a.open((*shell).waitPage)
 	a.link, a.notice = l, a.assets.tr("Starting the scenario")
-	a.menu = a.waitMenu()
 }
 
 func (a *app) fail(err error) {
@@ -239,9 +270,14 @@ func (a *app) leave(notice string) {
 		a.link = nil
 	}
 	a.assets.sounds.stopAll()
-	a.game, a.chat, a.notice = nil, nil, notice
+	a.game, a.chat, a.mission = nil, nil, nil
 	a.server, a.retries = "", 0
-	if a.menu = a.mainMenu(); a.editor != nil {
+	if a.home == nil {
+		a.home = (*shell).mainPage
+	}
+	a.open(a.home)
+	a.notice = notice
+	if a.editor != nil {
 		a.menu = nil // go back to the map
 		if notice != "" {
 			a.editor.warn(notice)
@@ -272,18 +308,18 @@ func (a *app) Update() error {
 	case a.editing():
 		a.editor.update(readInput(), a.size[0], a.size[1])
 	case a.menu != nil:
-		a.menu.update(a.size[0], a.size[1], a.assets.sounds)
+		a.shell.update(readInput(), a.size[0], a.size[1])
 	case a.chat != nil:
 		a.typeChat()
 	default:
 		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-			a.menu = a.pauseMenu()
+			a.open((*shell).pausePage)
 			a.pause(true)
 		}
-		if inpututil.IsKeyJustPressed(ebiten.KeyF) {
+		if a.set.Keys.pressed(actLights) {
 			a.lightsOff = !a.lightsOff
 		}
-		if inpututil.IsKeyJustPressed(ebiten.KeyEnter) || inpututil.IsKeyJustPressed(ebiten.KeyT) {
+		if a.set.Keys.pressed(actChat) {
 			a.chat = new("")
 			ebiten.AppendInputChars(nil)
 		}
@@ -326,7 +362,9 @@ func (a *app) editing() bool { return a.editor != nil && a.link == nil && a.menu
 func (a *app) openEditor() {
 	a.editor = newEditor(a.assets, a.try, func() {
 		a.editor = nil
-		a.menu = a.mainMenu()
+		a.assets.previews.pictures = nil // maps may have changed
+		a.home = nil
+		a.open((*shell).mainPage)
 	})
 	a.menu = nil
 }
@@ -409,6 +447,10 @@ func (a *app) message(m protocol.Message) error {
 		a.game = g
 		if starting {
 			a.menu, a.notice, a.retries = nil, "", 0
+			if a.server != "" {
+				a.set.Recent = remember(a.set.Recent, a.server)
+				a.saveSettings()
+			}
 		}
 		return nil
 	}
@@ -422,8 +464,12 @@ func (a *app) message(m protocol.Message) error {
 	case *protocol.Players:
 		g.setPlayers(m.Players)
 	case *protocol.RoundEnd:
-		g.roundEnd, g.endedAt = int(m.NextIn), g.clock
 		a.assets.sounds.play("misc/limit", g.camera)
+		if a.mission != nil {
+			a.endMission()
+			break
+		}
+		g.roundEnd, g.endedAt = int(m.NextIn), g.clock
 	case *protocol.Chat:
 		if m.PlayerID == 0 {
 			g.banner = message{m.Text, g.clock}
@@ -446,8 +492,6 @@ func (a *app) typeChat() {
 		a.chat = nil
 	}
 }
-
-func anyKey(keys ...ebiten.Key) bool { return slices.ContainsFunc(keys, ebiten.IsKeyPressed) }
 
 func axis(minus, plus bool) (v float32) {
 	if minus {
@@ -472,8 +516,8 @@ func (a *app) controls() sim.Control {
 	if a.menu != nil || a.chat != nil || !g.alive {
 		return c
 	}
-	up, down := anyKey(ebiten.KeyW, ebiten.KeyArrowUp), anyKey(ebiten.KeyS, ebiten.KeyArrowDown)
-	left, right := anyKey(ebiten.KeyA, ebiten.KeyArrowLeft), anyKey(ebiten.KeyD, ebiten.KeyArrowRight)
+	keys := a.set.Keys
+	up, down, left, right := keys.held(actForward), keys.held(actBack), keys.held(actLeft), keys.held(actRight)
 	dir := g.own.Dir
 	if a.set.Arcade {
 		c.Steering = sim.Vec2{X: axis(left, right), Y: axis(up, down)}.Norm()
@@ -487,8 +531,14 @@ func (a *app) controls() sim.Control {
 			c.Steering = sim.Vec2{X: -dir.Y, Y: dir.X}.Mul(turn)
 		}
 	}
-	c.Attack = anyKey(ebiten.KeySpace) || ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
-	c.Pickup = anyKey(ebiten.KeyE) || ebiten.IsMouseButtonPressed(ebiten.MouseButtonRight)
+	c.Attack, c.Pickup = keys.held(actFire), keys.held(actPickup)
+	if a.set.AimKeys {
+		c.RotateWeapon, c.WeaponAngle = turnGun(keys.held(actGunL), keys.held(actGunC), keys.held(actGunR), g.own.Aim)
+		a.aim.step(g.ownNow(), keysAim)
+		return c
+	}
+	c.Attack = c.Attack || ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
+	c.Pickup = c.Pickup || ebiten.IsMouseButtonPressed(ebiten.MouseButtonRight)
 
 	x, y := ebiten.CursorPosition()
 	at := g.view(a.size[0], a.size[1]).Add(sim.Vec2{X: float32(x), Y: float32(y)})
@@ -498,6 +548,34 @@ func (a *app) controls() sim.Control {
 		c.WeaponAngle = way.Angle() - dir.Angle() - g.predictor.Spinup()
 	}
 	return c
+}
+
+// keysAim is how far from the tank the crosshair is without the mouse.
+const keysAim = 250
+
+// turnGun returns where to turn the gun, relative to the tank.
+func turnGun(left, center, right bool, now float32) (turn bool, angle float32) {
+	switch {
+	case center || left && right:
+		return true, 0
+	case left:
+		return true, now - math.Pi/2
+	case right:
+		return true, now + math.Pi/2
+	}
+	return false, 0
+}
+
+// aimPoint returns where the crosshair is on the picture.
+func (a *app) aimPoint() (x, y float64) {
+	if !a.set.AimKeys {
+		x, y := ebiten.CursorPosition()
+		return float64(x), float64(y)
+	}
+	g := a.game
+	at := g.own.Pos.Add(g.slip).Add(g.own.Dir.Rotate(sim.Direction(g.own.Aim)).Mul(keysAim))
+	p := at.Sub(g.view(a.size[0], a.size[1]))
+	return float64(p.X), float64(p.Y)
 }
 
 // demoControls drives at random and shoots at the nearest tank.
@@ -525,17 +603,23 @@ func (a *app) Draw(screen *ebiten.Image) {
 		a.editor.drawTo(screen)
 	case a.game != nil:
 		a.game.draw(screen)
-		a.game.drawHUD(screen, a.menu == nil && anyKey(ebiten.KeyTab))
+		a.game.drawHUD(screen, a.menu == nil && a.set.Keys.held(actScores))
 		if a.debug {
 			a.drawDebug(screen)
 		}
 	default:
 		splash := a.assets.sprites.get("gui_splash")
-		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
 		k := max(float64(size.X)/float64(splash.width), float64(size.Y)/float64(splash.height))
-		op.GeoM.Scale(k, k)
-		op.GeoM.Translate((float64(size.X)-float64(splash.width)*k)/2, (float64(size.Y)-float64(splash.height)*k)/2)
-		screen.DrawImage(splash.frames[0], op)
+		w, h := float64(splash.width)*k, float64(splash.height)*k
+		// The title is to the right of the menu, and the place before it is
+		// covered by the empty edge of the same picture.
+		const aside = 185
+		for _, x := range [2]float64{aside - w, aside} {
+			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+			op.GeoM.Scale(k, k)
+			op.GeoM.Translate((float64(size.X)-w)/2+x, (float64(size.Y)-h)/2)
+			screen.DrawImage(splash.frames[0], op)
+		}
 	}
 	font := a.assets.sprites.get("font_default")
 	if a.chat != nil {
@@ -543,9 +627,9 @@ func (a *app) Draw(screen *ebiten.Image) {
 		drawText(screen, font, "> "+*a.chat+"_", 16, float32(size.Y)-38, alignLeft, opaque)
 	}
 	if a.menu != nil {
-		a.menu.draw(screen, a.assets)
+		a.shell.show(screen)
 	}
-	if a.notice != "" {
+	if a.notice != "" && a.link == nil {
 		drawText(screen, a.assets.sprites.get("font_small"), a.notice, float32(size.X)/2, float32(size.Y)-30, alignCenter, tint{1, 0.9, 0.5, 1})
 	}
 	if a.opt.Shot != "" && !a.shot && a.ticks >= int(a.opt.ShotAt.Seconds()*sim.TickRate) {
@@ -570,8 +654,7 @@ func (a *app) DrawFinalScreen(screen ebiten.FinalScreen, picture *ebiten.Image, 
 	}
 	a.final.Clear()
 	ebiten.DefaultDrawFinalScreen(a.final, picture, place)
-	cx, cy := ebiten.CursorPosition()
-	x, y := place.Apply(float64(cx), float64(cy))
+	x, y := place.Apply(a.aimPoint())
 	a.aim.draw(a.final, float32(x), float32(y), float32(place.Element(0, 0)), a.game.alive && a.game.own.Weapon != 0)
 	screen.DrawImage(a.final, &ebiten.DrawImageOptions{Blend: ebiten.BlendCopy})
 }
@@ -591,70 +674,6 @@ func (a *app) drawDebug(screen *ebiten.Image) {
 	drawText(screen, a.assets.sprites.get("font_small"), text, 8, float32(screen.Bounds().Dy())-20, alignLeft, tint{1, 1, 0.4, 1})
 }
 
-// Menus.
-
-func (a *app) open(m *menu) { a.menu = m }
-
-func (a *app) mainMenu() *menu {
-	m := &menu{title: "TANK: ZONE OF DEATH", rows: []row{
-		{label: "Play with bots", act: func() { a.open(a.gameMenu(false)) }},
-		{label: "Campaign", act: func() { a.open(a.campaignMenu()) }},
-		{label: "Join a server", act: func() { a.open(a.joinMenu()) }},
-		{label: "Settings", act: func() { a.open(a.settingsMenu(a.mainMenu)) }},
-	}}
-	if canHost { // not in a browser
-		m.rows = append(m.rows,
-			row{label: "Host a server", act: func() { a.open(a.gameMenu(true)) }},
-			row{label: "Map editor", act: a.openEditor},
-			row{label: "Quit", act: func() { a.quit = true }})
-	}
-	return m
-}
-
-func (a *app) campaignMenu() *menu {
-	m := &menu{title: "Campaign", back: func() { a.open(a.mainMenu()) }}
-	files, _ := fs.Glob(a.assets.data, "campaign/*.lua") // the pattern is correct
-	for _, f := range files {
-		m.rows = append(m.rows, row{label: strings.TrimSuffix(path.Base(f), ".lua"), act: func() { a.startScenario(f) }})
-	}
-	m.rows = append(m.rows, row{label: "Back", act: m.back})
-	return m
-}
-
-func (a *app) gameMenu(public bool) *menu {
-	s, tr := &a.set, a.assets.tr
-	number := func(p *int) func() string {
-		return func() string {
-			if *p == 0 {
-				return tr("none")
-			}
-			return itoa(*p)
-		}
-	}
-	m := &menu{title: "Play with bots", back: func() { a.open(a.mainMenu()) }, rows: []row{
-		{label: "Map", value: func() string { return shorten(s.Map, 20) }, change: choice(&s.Map, a.assets.maps)},
-		{label: "Bots", value: number(&s.Bots), change: clampStep(&s.Bots, 0, 15, 1), number: &s.Bots, lo: 0, hi: 15},
-		{label: "Difficulty", value: func() string {
-			return [3]string{tr("easy"), tr("medium"), tr("hard")}[min(2, max(0, s.Difficulty))]
-		}, change: clampStep(&s.Difficulty, 0, 2, 1)},
-		{label: "Frag limit", value: number(&s.Frags), change: clampStep(&s.Frags, 0, 100, 5), number: &s.Frags, lo: 0, hi: 100},
-		{label: "Time limit, min", value: number(&s.Minutes), change: clampStep(&s.Minutes, 0, 60, 5), number: &s.Minutes, lo: 0, hi: 60},
-		{label: "Night", value: func() string { return tr(yesNo(s.Night)) }, change: func(int) { s.Night = !s.Night }},
-	}}
-	addr, action := "", "Start"
-	if public {
-		addr, action = ":8080", "Host"
-		m.title = "New server"
-		if ips := localAddresses(); len(ips) > 0 {
-			a.notice = a.assets.trf("Address for other players: %s (port 8080)", strings.Join(ips, ", "))
-			m.back = func() { a.notice = ""; a.open(a.mainMenu()) }
-		}
-	}
-	m.rows = append(m.rows, row{label: action, act: func() { a.start(addr) }})
-	m.chosen = len(m.rows) - 1
-	return m
-}
-
 // localAddresses returns addresses of this computer in local networks.
 func localAddresses() []string {
 	addrs, err := net.InterfaceAddrs()
@@ -668,60 +687,4 @@ func localAddresses() []string {
 		}
 	}
 	return list
-}
-
-func (a *app) joinMenu() *menu {
-	return &menu{title: "Join a server", back: func() { a.open(a.mainMenu()) }, rows: []row{
-		{label: "Address", edit: &a.set.Address, act: func() { a.join(a.set.Address) }},
-		{label: "Join a server", act: func() { a.join(a.set.Address) }},
-	}}
-}
-
-func (a *app) waitMenu() *menu {
-	cancel := func() { a.leave("") }
-	return &menu{title: "Connecting...", back: cancel, rows: []row{{label: "Cancel", act: cancel}}}
-}
-
-func (a *app) settingsMenu(back func() *menu) *menu {
-	s, tr := &a.set, a.assets.tr
-	percent := func(p *int) func() string { return func() string { return itoa(*p) + "%" } }
-	volume := func(p *int) func(int) {
-		return func(k int) { clampStep(p, 0, 100, 10)(k); a.applySettings() }
-	}
-	leave := func() {
-		if err := a.set.save(); err != nil {
-			slog.Warn("settings are not saved", "err", err)
-		}
-		a.open(back())
-	}
-	return &menu{title: "Settings", back: leave, rows: []row{
-		{label: "Language", value: func() string { return languageNames[s.Lang] }, change: func(k int) { choice(&s.Lang, languages)(k); a.applySettings() }},
-		{label: "Name", edit: &s.Nick},
-		{label: "Tank", value: func() string { return s.Skin }, change: choice(&s.Skin, a.assets.skins)},
-		{label: "Class", value: func() string {
-			if s.Class == "heavy" {
-				return tr("heavy")
-			}
-			return tr("normal")
-		}, change: choice(&s.Class, []string{"default", "heavy"})},
-		{label: "Steering", value: func() string {
-			if s.Arcade {
-				return tr("by screen")
-			}
-			return tr("by tank")
-		}, change: func(int) { s.Arcade = !s.Arcade }},
-		{label: "Sound", value: percent(&s.Volume), change: volume(&s.Volume), number: &s.Volume, hi: 100, after: a.applySettings},
-		{label: "Music", value: percent(&s.Music), change: volume(&s.Music), number: &s.Music, hi: 100, after: a.applySettings},
-		{label: "Full screen", value: func() string { return tr(yesNo(s.FullScreen)) }, change: func(int) { s.FullScreen = !s.FullScreen; a.applySettings() }},
-		{label: "Back", act: leave},
-	}}
-}
-
-func (a *app) pauseMenu() *menu {
-	resume := func() { a.pause(false); a.menu = nil }
-	return &menu{title: "Pause", back: resume, rows: []row{
-		{label: "Resume", act: resume},
-		{label: "Settings", act: func() { a.open(a.settingsMenu(a.pauseMenu)) }},
-		{label: "Leave the game", act: func() { a.leave("") }},
-	}}
 }

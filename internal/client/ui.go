@@ -2,6 +2,7 @@ package client
 
 import (
 	"image/color"
+	"math"
 	"strconv"
 	"unicode"
 
@@ -20,6 +21,7 @@ type input struct {
 	wheelX, wheelY      float32
 	held, pressed       func(ebiten.Key) bool
 	typed               []rune
+	keys                []ebiten.Key // pressed right now
 }
 
 func readInput() input {
@@ -31,7 +33,7 @@ func readInput() input {
 	return input{
 		x: float32(x), y: float32(y), wheelX: float32(wx), wheelY: float32(wy),
 		left: read(ebiten.MouseButtonLeft), right: read(ebiten.MouseButtonRight), middle: read(ebiten.MouseButtonMiddle),
-		held: ebiten.IsKeyPressed, pressed: repeated, typed: ebiten.AppendInputChars(nil),
+		held: ebiten.IsKeyPressed, pressed: repeated, typed: ebiten.AppendInputChars(nil), keys: inpututil.AppendJustPressedKeys(nil),
 	}
 }
 
@@ -57,13 +59,92 @@ type ui struct {
 	whole   bool   // the next digit replaces the number
 	tip     string
 	modal   bool // only the last window works
+	clicked bool // a button has been pressed
+	sliding string
+
+	// Buttons can be chosen by arrows, if nav is set.
+	nav    bool
+	byKeys bool   // the keyboard was used after the mouse
+	spot   int    // the chosen one
+	spots  []rect // all of them on this and on the previous tick
+	before []rect
 }
 
 func (u *ui) begin(in input) {
+	if in.x != u.in.x || in.y != u.in.y || in.left.pressed {
+		u.byKeys = false
+	}
 	u.in, u.picture, u.over, u.tip = in, u.picture[:0], false, ""
+	u.before, u.spots = u.spots, u.before[:0]
+	if u.nav && u.focus == "" {
+		u.walk()
+	}
 	if in.left.pressed || in.right.pressed || in.middle.pressed {
 		u.grabbed = false
 	}
+}
+
+// walk goes to the nearest button in the direction of an arrow.
+func (u *ui) walk() {
+	var dx, dy float32
+	switch {
+	case u.in.pressed(ebiten.KeyArrowUp):
+		dy = -1
+	case u.in.pressed(ebiten.KeyArrowDown):
+		dy = 1
+	case u.in.pressed(ebiten.KeyArrowLeft):
+		dx = -1
+	case u.in.pressed(ebiten.KeyArrowRight):
+		dx = 1
+	case u.in.pressed(ebiten.KeyTab):
+		if u.byKeys && len(u.before) > 0 {
+			u.spot = (u.spot + 1) % len(u.before)
+		}
+		u.byKeys = true
+		return
+	default:
+		return
+	}
+	if u.spot >= len(u.before) {
+		u.spot = 0
+	}
+	if !u.byKeys || len(u.before) == 0 {
+		u.byKeys = true // the first press only shows where we are
+		return
+	}
+	from := u.before[u.spot]
+	best := float32(math.MaxFloat32)
+	for i, r := range u.before {
+		x, y := r.x+r.w/2-from.x-from.w/2, r.y+r.h/2-from.y-from.h/2
+		along, across := x*dx+y*dy, abs(x*dy)+abs(y*dx)
+		if dy != 0 && r.x < from.x+from.w && from.x < r.x+r.w {
+			across = 0 // straight above or below
+		}
+		if along < 1 {
+			continue
+		}
+		if way := along + 3*across; way < best {
+			best, u.spot = way, i
+		}
+	}
+}
+
+// choose registers a button and reports whether the keyboard has chosen it,
+// and whether it is pressed by the keyboard.
+func (u *ui) choose(r rect) (chosen, pressed bool) {
+	if !u.nav {
+		return false, false
+	}
+	i := len(u.spots)
+	u.spots = append(u.spots, r)
+	if u.byKeys && i == u.spot && u.focus == "" {
+		if u.in.pressed(ebiten.KeyEnter) || u.in.pressed(ebiten.KeySpace) {
+			u.in.pressed = func(ebiten.Key) bool { return false } // the key is used
+			return true, true
+		}
+		return true, false
+	}
+	return false, false
 }
 
 func (u *ui) draw(f func(dst *ebiten.Image)) { u.picture = append(u.picture, f) }
@@ -81,6 +162,7 @@ var (
 	uiHover  = color.RGBA{64, 86, 71, 255}
 	uiActive = color.RGBA{36, 118, 128, 255}
 	uiField  = color.RGBA{8, 11, 9, 255}
+	uiChosen = color.RGBA{120, 235, 245, 255}
 )
 
 func fillRect(dst *ebiten.Image, r rect, c color.Color) {
@@ -118,7 +200,8 @@ func (u *ui) fit(text string, width float32) string {
 
 // press is the common part of all buttons.
 func (u *ui) press(r rect, on bool, tip string) (pressed bool) {
-	over := r.has(u.in.x, u.in.y) && !u.modal
+	chosen, byKey := u.choose(r)
+	over := r.has(u.in.x, u.in.y) && !u.modal && !u.byKeys
 	if over && tip != "" {
 		u.tip = tip
 	}
@@ -127,15 +210,55 @@ func (u *ui) press(r rect, on bool, tip string) (pressed bool) {
 		switch {
 		case on:
 			c = uiActive
-		case over:
+		case over || chosen:
 			c = uiHover
 		}
 		fillRect(dst, r, c)
-		if over {
+		if chosen {
+			strokeRect(dst, r, uiChosen)
+			strokeRect(dst, r.shrink(1), uiChosen)
+		} else if over {
 			strokeRect(dst, r, uiEdge)
 		}
 	})
-	return over && u.in.left.pressed
+	if byKey || over && u.in.left.pressed {
+		u.clicked = true
+		return true
+	}
+	return false
+}
+
+// bigButton has large letters.
+func (u *ui) bigButton(r rect, text string, on bool, tip string) bool {
+	pressed := u.press(r, on, tip)
+	font := u.sprites.get("font_default")
+	text = shorten(text, max(3, int(r.w/(font.width-1))))
+	u.draw(func(dst *ebiten.Image) {
+		drawText(dst, font, text, r.x+r.w/2, r.y+(r.h-font.height)/2, alignCenter, opaque)
+	})
+	return pressed
+}
+
+// slider sets a number by the mouse.
+func (u *ui) slider(id string, r rect, value *int, most int) (changed bool) {
+	if r.has(u.in.x, u.in.y) && u.in.left.pressed {
+		u.sliding = id
+	}
+	if !u.in.left.down {
+		u.sliding = ""
+	}
+	before := *value
+	if u.sliding == id {
+		*value = max(0, min(most, int((u.in.x-r.x)/r.w*float32(most)+0.5)))
+	}
+	part := float32(*value) / float32(most)
+	u.draw(func(dst *ebiten.Image) {
+		line := rect{r.x, r.y + r.h/2 - 4, r.w, 8}
+		fillRect(dst, line, uiField)
+		fillRect(dst, rect{line.x, line.y, line.w * part, line.h}, uiActive)
+		fillRect(dst, rect{r.x + r.w*part - 5, r.y + 3, 10, r.h - 6}, uiChosen)
+	})
+	return *value != before
 }
 
 func (u *ui) button(r rect, text string, on bool, tip string) bool {
@@ -187,8 +310,9 @@ func (u *ui) number(id string, r rect, value *int, lo, hi int, shown string) (ch
 func (u *ui) typedStepper(id string, r rect, value *int, lo, hi int, shown string) (typed bool, k int) {
 	before := *value
 	middle := rect{r.x + r.h + 2, r.y, r.w - 2*r.h - 4, r.h}
-	over := middle.has(u.in.x, u.in.y) && !u.modal
-	if over && u.in.left.pressed {
+	chosen, byKey := u.choose(middle)
+	over := middle.has(u.in.x, u.in.y) && !u.modal && !u.byKeys
+	if byKey || over && u.in.left.pressed {
 		u.focus, u.digits, u.whole = id, strconv.Itoa(*value), true
 	}
 	focused := u.focus == id && !u.modal
@@ -221,6 +345,8 @@ func (u *ui) typedStepper(id string, r rect, value *int, lo, hi int, shown strin
 	u.draw(func(dst *ebiten.Image) {
 		fillRect(dst, middle, uiField)
 		switch {
+		case chosen:
+			strokeRect(dst, middle, uiChosen)
 		case focused:
 			strokeRect(dst, middle, uiActive)
 		case over:
@@ -238,8 +364,9 @@ func (u *ui) typedStepper(id string, r rect, value *int, lo, hi int, shown strin
 
 // field is a line of text. It returns true when the text has changed.
 func (u *ui) field(id string, r rect, text *string, limit int) (changed bool) {
+	chosen, byKey := u.choose(r)
 	over := r.has(u.in.x, u.in.y) && !u.modal
-	if over && u.in.left.pressed {
+	if byKey || over && u.in.left.pressed {
 		u.focus = id
 	}
 	focused := u.focus == id && !u.modal
@@ -278,6 +405,8 @@ func (u *ui) field(id string, r rect, text *string, limit int) (changed bool) {
 		edge := uiEdge
 		if focused {
 			edge = uiActive
+		} else if chosen {
+			edge = uiChosen
 		}
 		strokeRect(dst, r, edge)
 	})

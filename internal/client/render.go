@@ -427,7 +427,7 @@ func (g *game) drawLabels(c *canvas, s sim.BodyState) {
 	case s.Weapon == sim.KindAutoCannon && s.Flags&sim.FlagBooster == 0:
 		c.indicator("indicator_ammo", s.Pos.Add(sim.Vec2{Y: radius}), s.Charge)
 	}
-	if s.Kind == sim.KindTank {
+	if s.Kind == sim.KindTank && g.assets.names {
 		c.text("font_small", g.nick(s.PlayerID), s.Pos.Add(sim.Vec2{Y: radius + 4}), alignCenter, fade(0.5))
 	}
 }
