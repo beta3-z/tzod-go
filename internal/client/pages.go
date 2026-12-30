@@ -615,14 +615,16 @@ func (s *shell) screenTab(r rect) {
 		}
 		y += 44
 	}
-	yes := func(label string, value *bool) {
+	yes := func(label string, value bool, change func()) {
 		s.label(r.x, y+8, label, alignLeft, opaque)
-		if s.button(rect{x, y, 110, 28}, s.tr(yesNo(*value)), *value, "") {
-			*value = !*value
-			s.a.applySettings()
+		if s.button(rect{x, y, 110, 28}, s.tr(yesNo(value)), value, "") {
+			change()
 		}
 		y += 44
 	}
-	yes(s.tr("Full screen"), &set.FullScreen)
-	yes(s.tr("Names over tanks"), &set.Names)
+	yes(s.tr("Full screen"), ebiten.IsFullscreen(), func() { s.a.stepFullScreen(true) })
+	yes(s.tr("Names over tanks"), set.Names, func() {
+		set.Names = !set.Names
+		s.a.applySettings()
+	})
 }

@@ -16,7 +16,10 @@ go run ./cmd/tzod
 | Swap your weapon for another one | E or right button |
 | Headlights at night | F |
 | Chat, scores, pause | T, Tab, Esc |
-| Full screen, debug line | F11, F3 |
+| Full screen | F11, or Ctrl+Cmd+F on macOS |
+| Debug line | F3 |
+
+To start in full screen this time only, without changing the settings: `go run ./cmd/tzod -fullscreen`.
 
 Keys can be changed in the settings. There you can also aim without the mouse, and drive where the key points on the
 screen. Menus work with the mouse and with arrows and Enter.

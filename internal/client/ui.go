@@ -3,6 +3,7 @@ package client
 import (
 	"image/color"
 	"math"
+	"slices"
 	"strconv"
 	"unicode"
 
@@ -33,6 +34,15 @@ func readInput() input {
 		left: read(ebiten.MouseButtonLeft), right: read(ebiten.MouseButtonRight), middle: read(ebiten.MouseButtonMiddle),
 		held: ebiten.IsKeyPressed, pressed: repeated, typed: ebiten.AppendInputChars(nil), keys: inpututil.AppendJustPressedKeys(nil),
 	}
+}
+
+func (in input) without(key ebiten.Key) input {
+	held, pressed := in.held, in.pressed
+	in.held = func(k ebiten.Key) bool { return k != key && held(k) }
+	in.pressed = func(k ebiten.Key) bool { return k != key && pressed(k) }
+	in.keys = slices.DeleteFunc(slices.Clone(in.keys), func(k ebiten.Key) bool { return k == key })
+	in.typed = nil
+	return in
 }
 
 func (in *input) command() bool { return in.held(ebiten.KeyControl) || in.held(ebiten.KeyMeta) }

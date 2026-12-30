@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -72,23 +73,26 @@ func loadAssets(data fs.FS) (*assets, error) {
 }
 
 type Options struct {
-	Data     fs.FS
-	Server   string
-	Connect  string
-	Password string
-	Play     string
-	Scenario string
-	Bots     int
-	Night    bool
-	Demo     bool
-	Lag      time.Duration
-	Shot     string
-	ShotAt   time.Duration
+	Data       fs.FS
+	Server     string
+	Connect    string
+	Password   string
+	Play       string
+	Scenario   string
+	Bots       int
+	Night      bool
+	Demo       bool
+	FullScreen bool
+	Lag        time.Duration
+	Shot       string
+	ShotAt     time.Duration
 }
 
 type app struct {
 	opt       Options
 	set       settings
+	full      fullScreen
+	screenKey screenKey
 	assets    *assets
 	link      *link
 	game      *game
@@ -134,6 +138,7 @@ func Run(opt Options) error {
 		return err
 	}
 	a.applySettings()
+	a.startFullScreen()
 	if err := a.assets.sounds.startMusic(opt.Data, float32(a.set.Music)/100); err != nil {
 		slog.Warn("no music", "err", err)
 	}
@@ -186,9 +191,34 @@ func (a *app) applySettings() {
 	a.assets.lang, a.assets.names = a.set.Lang, a.set.Names
 	a.assets.sounds.volume = float32(a.set.Volume) / 100
 	a.assets.sounds.setMusicVolume(float32(a.set.Music) / 100)
-	if ebiten.IsFullscreen() != a.set.FullScreen {
-		ebiten.SetFullscreen(a.set.FullScreen)
+}
+
+func (a *app) startFullScreen() {
+	a.full.wanted = a.opt.FullScreen || a.set.FullScreen
+	ebiten.SetFullscreen(a.full.wanted)
+}
+
+func (a *app) stepFullScreen(toggle bool) {
+	if !a.full.step(ebiten.IsFullscreen(), toggle) {
+		return
 	}
+	a.set.FullScreen = a.full.wanted
+	ebiten.SetFullscreen(a.full.wanted)
+	a.saveSettings()
+}
+
+func (a *app) keys() bindings {
+	if a.screenKey.taken {
+		return a.set.Keys.without(ebiten.KeyF)
+	}
+	return a.set.Keys
+}
+
+func (a *app) readInput() input {
+	if a.screenKey.taken {
+		return readInput().without(ebiten.KeyF)
+	}
+	return readInput()
 }
 
 func (a *app) hello() protocol.Hello {
@@ -303,26 +333,25 @@ func (a *app) Update() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyF3) {
 		a.debug = !a.debug
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeyF11) {
-		a.set.FullScreen = !a.set.FullScreen
-		a.applySettings()
-	}
+	a.stepFullScreen(a.screenKey.step(runtime.GOOS, ebiten.IsKeyPressed, inpututil.IsKeyJustPressed))
 	switch {
 	case a.editing():
-		a.editor.update(readInput(), a.size[0], a.size[1])
+		a.editor.update(a.readInput(), a.size[0], a.size[1])
 	case a.menu != nil:
-		a.shell.update(readInput(), a.size[0], a.size[1])
+		a.shell.update(a.readInput(), a.size[0], a.size[1])
 	case a.chat != nil:
-		a.typeChat()
+		if !a.screenKey.taken {
+			a.typeChat()
+		}
 	default:
 		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 			a.open((*shell).pausePage)
 			a.pause(true)
 		}
-		if a.set.Keys.pressed(actLights) {
+		if a.keys().pressed(actLights) {
 			a.lightsOff = !a.lightsOff
 		}
-		if a.set.Keys.pressed(actChat) {
+		if a.keys().pressed(actChat) {
 			a.chat = new("")
 			ebiten.AppendInputChars(nil)
 		}
@@ -561,7 +590,7 @@ func (a *app) controls() sim.Control {
 	if a.menu != nil || a.chat != nil || !g.alive {
 		return c
 	}
-	keys := a.set.Keys
+	keys := a.keys()
 	up, down, left, right := keys.held(actForward), keys.held(actBack), keys.held(actLeft), keys.held(actRight)
 	dir := g.own.Dir
 	if a.set.Arcade {
@@ -644,7 +673,7 @@ func (a *app) Draw(screen *ebiten.Image) {
 		a.editor.drawTo(screen)
 	case a.game != nil:
 		a.game.draw(screen)
-		a.game.drawHUD(screen, a.menu == nil && a.set.Keys.held(actScores))
+		a.game.drawHUD(screen, a.menu == nil && a.keys().held(actScores))
 		if a.debug {
 			a.drawDebug(screen)
 		}
