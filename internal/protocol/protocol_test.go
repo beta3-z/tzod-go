@@ -21,10 +21,10 @@ func samples() []Message {
 	item := sim.ItemState{ID: 9, Kind: sim.KindHealth, Pos: sim.Vec2{X: 5}, Dir: sim.Vec2{Y: 1}, Visible: true, Boosted: true}
 	return []Message{
 		&Hello{Version: Version, Proof: [32]byte{5, 31: 6}, Nick: "Танкист", Class: "heavy", Skin: "red", Team: 4},
-		&Input{Seq: 9, Control: sim.Control{Steering: sim.Vec2{Y: 1}, Gas: -1, WeaponAngle: 2, Attack: true, Light: true}},
+		&Input{Seq: 9, Ping: 300, Control: sim.Control{Steering: sim.Vec2{Y: 1}, Gas: -1, WeaponAngle: 2, Attack: true, Light: true}},
 		&Input{Seq: 10, Control: sim.Control{RotateWeapon: true, Pickup: true}},
 		&Welcome{PlayerID: 3, TickRate: 60, Tick: 1 << 40, Map: "dm1", MapHash: [32]byte{1, 31: 2}, Night: true, FragLimit: 10, TimeLimit: 600, Removed: []uint32{4, 5}, Bodies: []sim.BodyState{body}, Items: []sim.ItemState{item}},
-		&Players{Players: []Player{{ID: 3, Nick: "a", Class: "default", Skin: "blue", Team: 2, Bot: true, Score: -3, Deaths: 8}}},
+		&Players{Players: []Player{{ID: 3, Nick: "a", Class: "default", Skin: "blue", Team: 2, Bot: true, Score: -3, Deaths: 8, Ping: 400}}},
 		&Snapshot{Tick: 5, InputSeq: 6, Bodies: []sim.BodyState{body, body}, Items: []sim.ItemState{item},
 			Projectiles: []Projectile{{ID: 1, Owner: 3, Serial: 4, Kind: sim.KindDisk, Boosted: true, Pos: sim.Vec2{X: 1}, Velocity: sim.Vec2{Y: 2}, KindState: 2.5}},
 			Removed:     []sim.Removed{{ID: 1, By: 2, Kind: sim.KindBrick, Pos: sim.Vec2{X: 3, Y: 4}, Destroyed: true}},

@@ -143,6 +143,8 @@ func (p *ping) add(ticks uint32) {
 
 func (p *ping) milliseconds() int { return int(p.shown) * 1000 / sim.TickRate }
 
+func (p *ping) reported() uint16 { return uint16(min(p.milliseconds(), math.MaxUint16)) }
+
 type trailEnd struct {
 	pos, dir sim.Vec2
 	tick     uint64
@@ -409,7 +411,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 func (g *game) control(c sim.Control) protocol.Input {
 	const maxPending = 120
 	g.seq++
-	in := protocol.Input{Seq: g.seq, Control: c}
+	in := protocol.Input{Seq: g.seq, Ping: g.ping.reported(), Control: c}
 	g.pending = append(g.pending, in)
 	if extra := len(g.pending) - maxPending; extra > 0 {
 		g.pending = g.pending[extra:]

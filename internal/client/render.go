@@ -541,16 +541,17 @@ func (g *game) drawScores(screen *ebiten.Image) {
 	list := slices.Clone(g.order)
 	slices.SortStableFunc(list, func(a, b protocol.Player) int { return int(b.Score - a.Score) })
 	size := screen.Bounds().Size()
-	const width, row = 460, 18
+	const width, row = 540, 18
 	height := float32(row*(len(list)+2) + 20)
 	x, y := (float32(size.X)-width)/2, (float32(size.Y)-height)/2
 	panel(screen, x, y, width, height)
 	x, y = x+16, y+12
-	columns := func(tone tint, name, team, score, deaths string) {
+	columns := func(tone tint, name, team, score, deaths, ping string) {
 		drawText(screen, font, name, x, y, alignLeft, tone)
 		drawText(screen, font, team, x+250, y, alignLeft, tone)
 		drawText(screen, font, score, x+350, y, alignRight, tone)
 		drawText(screen, font, deaths, x+428, y, alignRight, tone)
+		drawText(screen, font, ping, x+508, y, alignRight, tone)
 		y += row
 	}
 	tr := g.assets.tr
@@ -558,15 +559,18 @@ func (g *game) drawScores(screen *ebiten.Image) {
 	if g.welcome.FragLimit > 0 {
 		title = g.assets.trf("Player (up to %d)", g.welcome.FragLimit)
 	}
-	columns(fade(0.6), title, tr("Team"), tr("Score"), tr("Deaths"))
+	columns(fade(0.6), title, tr("Team"), tr("Score"), tr("Deaths"), tr("Ping"))
 	for _, p := range list {
-		tone, team := opaque, "-"
+		tone, team, ping := opaque, "-", "-"
 		if p.ID == g.me {
 			tone = tint{1, 0.9, 0.3, 1}
 		}
 		if p.Team > 0 {
 			team = fmt.Sprint(p.Team)
 		}
-		columns(tone, p.Nick, team, fmt.Sprint(p.Score), fmt.Sprint(p.Deaths))
+		if !p.Bot {
+			ping = fmt.Sprint(p.Ping)
+		}
+		columns(tone, p.Nick, team, fmt.Sprint(p.Score), fmt.Sprint(p.Deaths), ping)
 	}
 }

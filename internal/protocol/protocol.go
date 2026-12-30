@@ -11,7 +11,7 @@ import (
 	"tzod/internal/sim"
 )
 
-const Version = 10
+const Version = 11
 
 type Message interface {
 	kind() byte
@@ -49,6 +49,7 @@ type Hello struct {
 
 type Input struct {
 	Seq     uint32
+	Ping    uint16
 	Control sim.Control
 }
 
@@ -87,6 +88,7 @@ type Player struct {
 	Bot    bool
 	Score  int32
 	Deaths uint32
+	Ping   uint16
 }
 
 type Snapshot struct {
@@ -263,6 +265,7 @@ const (
 func (m *Input) append(b []byte) []byte {
 	c := m.Control
 	b = le.AppendUint32(b, m.Seq)
+	b = le.AppendUint16(b, m.Ping)
 	b = appendVec(b, c.Steering)
 	b = appendFloat(b, c.Gas)
 	b = appendFloat(b, c.WeaponAngle)
@@ -280,6 +283,7 @@ func (m *Input) append(b []byte) []byte {
 
 func (m *Input) read(r *reader) {
 	m.Seq = r.uint32()
+	m.Ping = r.uint16()
 	m.Control.Steering = r.vec()
 	m.Control.Gas = r.float()
 	m.Control.WeaponAngle = r.float()
@@ -326,7 +330,8 @@ func (m *Players) append(b []byte) []byte {
 		b = append(b, p.Team)
 		b = appendBool(b, p.Bot)
 		b = le.AppendUint32(b, uint32(p.Score))
-		return le.AppendUint32(b, p.Deaths)
+		b = le.AppendUint32(b, p.Deaths)
+		return le.AppendUint16(b, p.Ping)
 	})
 }
 
@@ -335,6 +340,7 @@ func (m *Players) read(r *reader) {
 		return Player{
 			ID: r.uint32(), Nick: r.string(), Class: r.string(), Skin: r.string(),
 			Team: r.byte(), Bot: r.bool(), Score: int32(r.uint32()), Deaths: r.uint32(),
+			Ping: r.uint16(),
 		}
 	})
 }

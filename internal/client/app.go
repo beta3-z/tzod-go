@@ -357,7 +357,7 @@ func (a *app) Update() error {
 		}
 	}
 	if a.paused() && a.ticks%sim.TickRate == 0 {
-		a.link.send(&protocol.Input{Seq: a.game.seq})
+		a.link.send(&protocol.Input{Seq: a.game.seq, Ping: a.game.ping.reported()})
 	}
 	if g := a.game; g != nil && !a.paused() {
 		in := g.control(a.controls())
@@ -463,16 +463,17 @@ func (a *app) message(m protocol.Message) error {
 		}
 		var clock float64
 		var seq uint32
+		var known ping
 		starting := a.game == nil
 		if !starting {
-			clock, seq = a.game.clock, a.game.seq
+			clock, seq, known = a.game.clock, a.game.seq, a.game.ping
 		}
 		a.assets.sounds.stopAll()
 		g, err := newGame(a.assets, w, clock)
 		if err != nil {
 			return err
 		}
-		g.seq = seq
+		g.seq, g.ping = seq, known
 		if starting || a.game.welcome.Map != w.Map {
 			g.say(a.assets.trf("Map %s", strings.TrimSuffix(path.Base(w.Map), path.Ext(w.Map))))
 		}

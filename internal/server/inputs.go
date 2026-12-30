@@ -64,6 +64,14 @@ func (q *InputQueue) Next() protocol.Input {
 	return next.input()
 }
 
+func (q *InputQueue) DropControls() {
+	if n := len(q.waiting); n > 0 {
+		q.applied = q.waiting[n-1].newest
+	}
+	q.applied.Control = sim.Control{}
+	q.waiting, q.unneeded = nil, 0
+}
+
 func (q *InputQueue) mergeOldest() {
 	q.waiting[1] = q.waiting[0].merge(q.waiting[1])
 	q.waiting = slices.Delete(q.waiting, 0, 1)

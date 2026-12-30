@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -22,6 +23,8 @@ const (
 	snapshotEvery = 2
 	maxCatchUp    = 6
 	sendQueue     = 128
+	pingsEvery    = sim.TickRate
+	mostPing      = 999
 )
 
 var (
@@ -113,6 +116,12 @@ func (c *client) nextInput() protocol.Input {
 	return c.applied
 }
 
+func (c *client) dropControls() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.inputs.DropControls()
+}
+
 func (c *client) addChat(text string) {
 	const maxWaiting = 3
 	c.mu.Lock()
@@ -168,6 +177,7 @@ type Match struct {
 	removed      []sim.Removed
 	events       []sim.Event
 	playersDirty bool
+	sentPings    map[uint32]uint16
 
 	packed     []byte
 	packedHash [32]byte
@@ -262,6 +272,7 @@ func (m *Match) enter(w *sim.World) {
 	m.extraBodies = map[uint32]struct{}{}
 	for _, c := range m.clients {
 		c.player, c.mapSent = nil, false
+		c.dropControls()
 	}
 	for _, c := range m.clients {
 		m.addPlayer(c)
@@ -486,6 +497,9 @@ func (m *Match) step() {
 	if ended || m.world.Tick()%snapshotEvery == 0 {
 		m.sendSnapshot()
 	}
+	if m.world.Tick()%pingsEvery == 0 && !maps.Equal(m.pings(), m.sentPings) {
+		m.playersDirty = true
+	}
 	if m.playersDirty || ended {
 		m.sendPlayers()
 	}
@@ -557,13 +571,24 @@ func (m *Match) broadcast(msg protocol.Message) {
 	}
 }
 
+func (m *Match) pings() map[uint32]uint16 {
+	pings := map[uint32]uint16{}
+	for _, c := range m.clients {
+		if c.player != nil {
+			pings[c.player.ID] = min(c.applied.Ping, mostPing)
+		}
+	}
+	return pings
+}
+
 func (m *Match) sendPlayers() {
-	m.playersDirty = false
+	m.playersDirty, m.sentPings = false, m.pings()
 	list := &protocol.Players{}
 	for _, p := range m.world.Players() {
 		list.Players = append(list.Players, protocol.Player{
 			ID: p.ID, Nick: p.Nick, Class: p.Class, Skin: p.Skin, Team: uint8(p.Team),
 			Bot: p.IsBot(), Score: int32(p.Score), Deaths: uint32(p.Deaths),
+			Ping: m.sentPings[p.ID],
 		})
 	}
 	m.broadcast(list)

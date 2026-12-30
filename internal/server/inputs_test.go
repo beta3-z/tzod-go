@@ -158,6 +158,94 @@ func TestMergedPressIsNotHeldWithoutInputs(t *testing.T) {
 	}
 }
 
+func TestReserveOfTheBreakDoesNotReachTheNextRound(t *testing.T) {
+	const reserve, ticks = 3, 10
+	m, err := NewMatch(Config{Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: 4, Seed: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newClient(protocol.Hello{Nick: "tester"})
+	if err := m.addClient(c); err != nil {
+		t.Fatal(err)
+	}
+	pressed := sim.Control{Attack: true, Pickup: true, Gas: 1}
+	seq := uint32(0)
+	for range reserve {
+		seq++
+		c.addInput(protocol.Input{Seq: seq, Control: pressed})
+	}
+	m.breakLeft = ticks
+	for range ticks {
+		seq++
+		c.addInput(protocol.Input{Seq: seq, Control: pressed})
+		m.step()
+	}
+	if m.breakLeft > 0 {
+		t.Fatal("the break is not over")
+	}
+	if got, want := c.nextInput(), (protocol.Input{Seq: seq}); got != want {
+		t.Errorf("the round starts with %+v, want %+v", got, want)
+	}
+	c.addInput(protocol.Input{Seq: seq + 1, Control: pressed})
+	if got := c.nextInput(); got.Seq != seq+1 || got.Control != pressed {
+		t.Errorf("an input of the new round is applied as %+v", got)
+	}
+}
+
+func TestPlayersSeeThePingOfEachOther(t *testing.T) {
+	m, err := NewMatch(Config{Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: 4, Bots: 1, Seed: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	near, far := newClient(protocol.Hello{Nick: "near"}), newClient(protocol.Hello{Nick: "far"})
+	for _, c := range []*client{near, far} {
+		if err := m.addClient(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lists := 0
+	var last *protocol.Players
+	play := func(seconds int, first uint32, farPing uint16) {
+		lists = 0
+		for tick := range uint32(seconds * sim.TickRate) {
+			near.addInput(protocol.Input{Seq: first + tick, Ping: 16})
+			far.addInput(protocol.Input{Seq: first + tick, Ping: farPing})
+			m.step()
+			for len(far.out) > 0 {
+				<-far.out
+			}
+			for len(near.out) > 0 {
+				msg, err := protocol.Decode(<-near.out)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if list, ok := msg.(*protocol.Players); ok {
+					last = list
+					lists++
+				}
+			}
+		}
+	}
+	check := func(want map[string]uint16) {
+		t.Helper()
+		for _, p := range last.Players {
+			if !p.Bot && p.Ping != want[p.Nick] || p.Bot && p.Ping != 0 {
+				t.Errorf("%s has ping %d, want %d", p.Nick, p.Ping, want[p.Nick])
+			}
+		}
+	}
+	play(2, 1, 150)
+	check(map[string]uint16{"near": 16, "far": 150})
+	play(1, 1000, 60000)
+	check(map[string]uint16{"near": 16, "far": mostPing})
+	if lists != 1 {
+		t.Errorf("a changed ping is sent %d times in a second", lists)
+	}
+	if play(1, 2000, 60000); lists != 0 {
+		t.Errorf("the same pings are sent %d times", lists)
+	}
+}
+
 func TestPressInTheBreakDoesNotReachTheNextRound(t *testing.T) {
 	m, err := NewMatch(Config{Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: 4, Seed: 1})
 	if err != nil {
