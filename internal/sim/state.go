@@ -153,6 +153,8 @@ type Predictor struct {
 	own     *Body
 	player  *Player
 	classes map[uint32]string
+	crates  map[uint32]dynamics
+	sent    map[uint32]BodyState
 
 	notify   []Event
 	reported map[shotKey]uint64
@@ -165,7 +167,9 @@ func NewPredictor(m *mapfile.Map) (*Predictor, error) {
 		return nil, err
 	}
 	w.ghost = true
+	crates := map[uint32]dynamics{}
 	for _, b := range w.movable {
+		crates[b.ID] = *b.dyn
 		w.remove(b, false, nil)
 	}
 	for _, p := range w.pickups {
@@ -173,7 +177,9 @@ func NewPredictor(m *mapfile.Map) (*Predictor, error) {
 	}
 	w.dropGone()
 	w.actors = nil
-	return &Predictor{w: w, classes: map[uint32]string{}, reported: map[shotKey]uint64{}}, nil
+	return &Predictor{
+		w: w, classes: map[uint32]string{}, crates: crates, sent: map[uint32]BodyState{}, reported: map[shotKey]uint64{},
+	}, nil
 }
 
 func (p *Predictor) SetClass(player uint32, class string) { p.classes[player] = class }
@@ -186,6 +192,7 @@ func (p *Predictor) Remove(id uint32) {
 		b.tank = nil
 		p.w.remove(b, false, nil)
 		p.w.dropGone()
+		delete(p.sent, id)
 	}
 }
 
@@ -213,17 +220,18 @@ func (p *Predictor) Set(s BodyState) {
 			b.Corner = int(s.Corner) % 5
 			if s.Kind == KindCrate {
 				b.dyn = &dynamics{invMass: 5, invInertia: 5.0 * 3 / 512, percussion: 1, fragility: 1, dryX: 400, dryY: 400, dryW: 40}
+				if d, ok := p.crates[s.ID]; ok {
+					b.dyn = &d
+				}
 			}
 		}
 		b.ID = s.ID
 		p.w.add(b)
 	}
-	p.w.moveTo(b, s.Pos)
-	b.Dir, b.Health, b.HealthMax = s.Dir, s.Health, s.HealthMax
+	b.Health, b.HealthMax = s.Health, s.HealthMax
+	p.place(b, s)
 	if b.dyn != nil {
-		b.dyn.lv, b.dyn.av = s.Velocity, s.Rotation
-		b.dyn.force, b.dyn.torque = Vec2{}, 0
-		b.dyn.impulse, b.dyn.momentum = Vec2{}, 0
+		p.sent[b.ID] = s
 	}
 	if t := b.tank; t != nil {
 		t.shotSerial, t.player.projSerial = s.ShotSerial, s.ProjSerial
