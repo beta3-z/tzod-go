@@ -11,7 +11,7 @@ import (
 	"tzod/internal/sim"
 )
 
-const Version = 9
+const Version = 10
 
 type Message interface {
 	kind() byte
