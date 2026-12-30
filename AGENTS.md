@@ -1,8 +1,37 @@
 # Agent instructions: tzod-go
 
-Applies to every coding agent. Read `PLAN.md` before you change code.
+Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". The original in C++ is expected in
+`../tzod`, commit `80b827ec`: it is a reference, do not change it.
 
 ## Code style
 - MUST NOT write comments in code. Names and structure say what the code does; the reason for a change goes in the
-  commit message. Decisions and formats that names cannot show go in `PLAN.md`.
+  commit message. Rules that names cannot show go in this file.
 - The only exception is a comment that a tool reads: `//go:` directives and `#!` lines.
+- Code and documents are in English. New texts of the interface go in `internal/client/lang.go` with a translation.
+
+## Rules
+- Only the server decides. A single player game runs the same server inside the client.
+- `sim` does not import graphics or network. It gives events, the client makes particles, tracks, light and sound.
+- No global mutable state: many matches live in one process.
+- Randomness in `sim` comes only from the generator of the world. The spread of a shot depends on the tank and the number
+  of the shot (`World.seeded`), so the server and the prediction get the same one. `World.oneSeed` keeps the single
+  generator of the original for the tests that compare with it.
+- The server moves the newest objects first, as the original does. This order decides matches.
+- Any change of the wire format changes `protocol.Version`.
+- What only the owner of a tank needs is left out for other players in `Snapshot.For` and `BodiesFor`.
+- Numbers from a server are checked in `client/trust.go`: a bad server must not crash or hang the client.
+- Always compile scripts with `Engine.load`, call `Engine.charge` in functions that take much memory, and never give
+  scripts a part of a longer string: it keeps the whole in memory. A search with a pattern such as `.-.-.-x` cannot be
+  interrupted, so mods of strangers need a separate process.
+- Received maps stay in memory, are never saved or hosted, and their scripts are not run.
+- Never draw to another image between two draws to the final screen: Ebitengine then clears the screen on macOS.
+
+## How to check
+- `go test -race ./...` and `GOOS=js GOARCH=wasm go build -o /dev/null ./cmd/tzod`.
+- Tests of the prediction run the server and the client by ticks (`tickSession`), not by a real clock.
+- `internal/sim/original_test.go` compares with records of the C++ original. `tools/original/record.sh` makes them:
+  `build` once, then `collisions`, `drive <map> <tanks> <seed> <default|heavy>`,
+  `range <weapon or turret class> <boosted: 0, 1> <seed>` or
+  `match <map> <players> <bot: 0 none, 1 medium, 2 hard> <seed> <ticks>`.
+- A frame of the game: `go run ./cmd/tzod -play dm2 -demo -shot a.png -shot-at 10s`. `-lag 150ms` adds a delay.
+- Broken maps: `go test -run xxx -fuzz FuzzReceivedMap -fuzztime 30s -fuzzminimizetime 1x ./internal/sim`.

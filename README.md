@@ -1,7 +1,7 @@
 # tzod-go
 
 A port of [Tank: Zone of Death](https://github.com/les-sosna/tzod) by Andrey Aristarkhov to Go, with network play.
-Plan, state and decisions: [PLAN.md](PLAN.md). License: GPL v3.
+Rules for changes: [AGENTS.md](AGENTS.md). License: GPL v3.
 
 ## Play
 
