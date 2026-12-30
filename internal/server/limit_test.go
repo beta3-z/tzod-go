@@ -164,7 +164,7 @@ func TestStoppedScenarioIsRestarted(t *testing.T) {
 		runs++
 		code := `loadmap("maps/dm1.tzod"); service("player_local", {nick="p"})`
 		if runs == 1 {
-			code += `; pushcmd(function() hog = {}; while true do hog[#hog + 1] = ("x"):rep(2e5) .. #hog end end, 0.1)`
+			code += `; hog = {}; function grow() pushcmd(grow, 0); while true do hog[#hog + 1] = ("x"):rep(2e5) .. #hog end end; pushcmd(grow, 0.1)`
 		}
 		return script.StartScenario(code, os.DirFS("../../data"), 1, slog.New(slog.DiscardHandler))
 	}})
