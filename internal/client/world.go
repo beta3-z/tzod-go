@@ -105,6 +105,7 @@ type game struct {
 	drift     map[uint32]sim.Vec2
 	ping      ping
 	slip      sim.Vec2
+	swing     float32
 	applied   sim.Control
 	ownIDs    map[uint32]bool
 
@@ -343,7 +344,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 	for _, r := range s.Removed {
 		g.predictor.Remove(r.ID)
 	}
-	shownAt := g.own.Pos.Add(g.slip)
+	shownAt, shownDir := g.own.Pos.Add(g.slip), g.own.Dir.Rotate(sim.Direction(g.swing))
 	wasAlive := g.alive
 	g.alive = false
 	var reload float64
@@ -359,7 +360,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 	}
 	if wasAlive && mine != g.own.ID {
 		fallen := g.own
-		fallen.Pos = shownAt
+		fallen.Pos, fallen.Dir = shownAt, shownDir
 		g.fallen[fallen.ID] = fallen
 	}
 	for len(g.pending) > 0 && g.pending[0].Seq <= s.InputSeq {
@@ -399,8 +400,9 @@ func (g *game) receive(s *protocol.Snapshot) {
 	g.own, _ = g.predictor.State()
 	const teleport = 64
 	g.slip = shownAt.Sub(g.own.Pos)
+	g.swing = mixAngle(0, shownDir.Angle()-g.own.Dir.Angle(), 1)
 	if !wasAlive || g.slip.Len() > teleport {
-		g.slip = sim.Vec2{}
+		g.slip, g.swing = sim.Vec2{}, 0
 	}
 }
 
@@ -421,7 +423,7 @@ func (g *game) control(c sim.Control) protocol.Input {
 		}
 	}
 	const settle, settleShot = 0.85, 0.92
-	g.slip = g.slip.Mul(settle)
+	g.slip, g.swing = g.slip.Mul(settle), g.swing*settle
 	for id, d := range g.drift {
 		g.drift[id] = d.Mul(settleShot)
 	}
@@ -534,7 +536,7 @@ func mixAngle(a, b, k float32) float32 {
 func (g *game) bodyNow(s sim.BodyState) sim.BodyState {
 	if s.Kind == sim.KindTank && s.PlayerID == g.me && g.alive && g.own.ID == s.ID {
 		own := g.own
-		own.Pos = own.Pos.Add(g.slip)
+		own.Pos, own.Dir = own.Pos.Add(g.slip), own.Dir.Rotate(sim.Direction(g.swing))
 		own.Health, own.HealthMax, own.Flags, own.Charge = s.Health, s.HealthMax, s.Flags, s.Charge
 		return own
 	}
