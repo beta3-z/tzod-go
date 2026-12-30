@@ -200,6 +200,115 @@ func TestServerHitFinishesTheTrail(t *testing.T) {
 	}
 }
 
+func TestShardsDrawNoFalseLines(t *testing.T) {
+	const shard = 1<<30 | 7<<8 | 3
+	predicted := trailEnd{pos: sim.Vec2{X: 340, Y: 200}, dir: sim.Vec2{X: 1}}
+	for _, c := range []struct {
+		name string
+		hit  sim.Vec2
+		want int
+	}{
+		{"the same way", sim.Vec2{X: 380, Y: 200}, 8},
+		{"another random way", sim.Vec2{X: 340, Y: 280}, 0},
+		{"a little aside", sim.Vec2{X: 380, Y: 220}, 0},
+		{"back", sim.Vec2{X: 300, Y: 200}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g, _ := predictedGame(t)
+			g.fired[9000] = ownShot{id: sim.ShotID(shard), last: sim.Vec2{X: 300, Y: 200}}
+			g.ended[sim.ShotID(shard)] = predicted
+			g.finishOwnTrail(sim.Event{Type: sim.EventHit, Kind: sim.KindBullet, ID: 9000, Pos: c.hit})
+			if n := len(g.effects.particles); n != c.want {
+				t.Errorf("%d particles, want %d", n, c.want)
+			}
+		})
+	}
+}
+
+func TestDiskTrailAfterBounces(t *testing.T) {
+	bounce, last := sim.Vec2{X: 300, Y: 200}, sim.Vec2{X: 300, Y: 260}
+	hits := []sim.Event{
+		{Type: sim.EventHit, Kind: sim.KindDisk, ID: 9000, Pos: bounce, Value: 1},
+		{Type: sim.EventHit, Kind: sim.KindDisk, ID: 9000, Pos: last},
+	}
+	for name, want := range map[string]int{"not predicted": 28, "broken prediction": 0} {
+		t.Run(name, func(t *testing.T) {
+			g, _ := predictedGame(t)
+			g.fired[9000] = ownShot{id: sim.ShotID(1), last: sim.Vec2{X: 220, Y: 200}}
+			if want == 0 {
+				g.ended[sim.ShotID(1)] = trailEnd{pos: sim.Vec2{X: 260, Y: 200}, dir: sim.Vec2{X: 1}}
+			}
+			for _, e := range hits {
+				g.finishOwnTrail(e)
+			}
+			if n := len(g.effects.particles); n != want {
+				t.Errorf("%d particles, want %d", n, want)
+			}
+		})
+	}
+}
+
+func TestTrailTakesTheKindOfTheServer(t *testing.T) {
+	g, _ := predictedGame(t)
+	s := sim.ShotState{ID: sim.ShotID(1), Kind: sim.KindPlasmaClod, Pos: sim.Vec2{X: 220, Y: 200}, Start: sim.Vec2{X: 200, Y: 200}, Velocity: sim.Vec2{X: 800}}
+	g.trailOwn(s)
+	s.Kind = sim.KindTankBullet
+	g.trailOwn(s)
+	if got := g.pred[s.ID].kind; got != sim.KindTankBullet {
+		t.Errorf("the trail is of kind %d", got)
+	}
+}
+
+type changeWeapons struct {
+	w     *sim.World
+	ticks *int
+	shots *atomic.Uint32
+}
+
+func (s changeWeapons) Step() {
+	tank := s.w.Players()[0].Tank()
+	if tank == nil {
+		return
+	}
+	tank.Health, tank.HealthMax = 1e6, 1e6
+	*s.ticks++
+	if *s.ticks%90 == 60 {
+		class := []string{"weap_cannon", "weap_plazma"}[*s.ticks/90%2]
+		if gun, err := s.w.Create(class, tank.Pos); err == nil {
+			s.w.Equip(tank, gun.(*sim.Pickup))
+		}
+	}
+	s.shots.Store(tank.State().ShotSerial)
+}
+func (changeWeapons) TakeMessages() []string { return nil }
+func (changeWeapons) Close()                 {}
+
+func TestEveryShotIsHeardOnce(t *testing.T) {
+	for _, lag := range []time.Duration{0, 150 * time.Millisecond} {
+		t.Run(lag.String(), func(t *testing.T) {
+			t.Parallel()
+			ticks := 0
+			var shots atomic.Uint32
+			cfg := server.Config{Seed: 4, StartScripts: func(w *sim.World, _ *mapfile.Map) (server.Scripts, error) {
+				return changeWeapons{w, &ticks, &shots}, nil
+			}}
+			const length, quiet = 10 * time.Second, 2 * time.Second
+			begin := time.Now()
+			heard, last := 0, math.Inf(-1)
+			playSession(t, cfg, lag, length, func(g *game, c *sim.Control) {
+				c.Attack = time.Since(begin) < length-quiet
+				if v := g.tanks[g.own.ID]; v != nil && v.shotAt != last {
+					heard++
+					last = v.shotAt
+				}
+			})
+			if want := int(shots.Load()); heard != want || want < 10 {
+				t.Errorf("%d shots are heard, the server has fired %d", heard, want)
+			}
+		})
+	}
+}
+
 type killShooter struct {
 	w     *sim.World
 	armed *int

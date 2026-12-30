@@ -121,13 +121,22 @@ const (
 	eventSerial
 )
 
-func (m *Snapshot) For(player uint32) *Snapshot {
-	s := *m
-	s.Bodies = slices.Clone(m.Bodies)
-	for i := range s.Bodies {
-		if b := &s.Bodies[i]; player == 0 || b.PlayerID != player {
+func BodiesFor(bodies []sim.BodyState, player uint32) []sim.BodyState {
+	own := slices.Clone(bodies)
+	for i := range own {
+		if b := &own[i]; player == 0 || b.PlayerID != player {
 			b.Shots, b.Reload, b.ShotSerial, b.ProjSerial = 0, 0, 0, 0
 		}
+	}
+	return own
+}
+
+func (m *Snapshot) For(player uint32) *Snapshot {
+	s := *m
+	s.Bodies = BodiesFor(m.Bodies, player)
+	strangers := map[uint32]bool{}
+	for _, b := range m.Bodies {
+		strangers[b.ID] = player == 0 || b.PlayerID != player
 	}
 	s.Projectiles = slices.Clone(m.Projectiles)
 	for i := range s.Projectiles {
@@ -137,8 +146,11 @@ func (m *Snapshot) For(player uint32) *Snapshot {
 	}
 	s.Events = slices.Clone(m.Events)
 	for i := range s.Events {
-		if e := &s.Events[i]; e.Type == sim.EventLaunch && (player == 0 || e.Ref != player) {
+		switch e := &s.Events[i]; {
+		case e.Type == sim.EventLaunch && (player == 0 || e.Ref != player):
 			e.Ref, e.Serial = 0, 0
+		case e.Type == sim.EventShoot && strangers[e.ID]:
+			e.Ref = 0
 		}
 	}
 	return &s

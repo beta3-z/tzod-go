@@ -561,3 +561,16 @@ func TestKindStateSurvivesTheNetwork(t *testing.T) {
 		}
 	}
 }
+
+func TestFireLeavesNoTraces(t *testing.T) {
+	p, _ := predictTank(t, KindAutoCannon)
+	p.Sync(1, nil, true, 0)
+	seed, now := p.w.seed, p.w.time
+	p.fire(p.own.tank.weapon, now+0.01)
+	if len(p.w.projectiles) != 1 || len(p.TakeEvents()) != 1 {
+		t.Fatal("no shot")
+	}
+	if p.w.seed != seed || p.w.time != now || len(p.w.events) != 0 {
+		t.Errorf("seed %d, time %v, %d events are left", p.w.seed, p.w.time, len(p.w.events))
+	}
+}

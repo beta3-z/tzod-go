@@ -17,11 +17,7 @@ const (
 	maxShotsPerStep = 4
 )
 
-type shotKey struct {
-	id     uint32
-	kind   Kind
-	serial uint32
-}
+type shotKey struct{ id, serial uint32 }
 
 func (p *Predictor) Sync(tick uint64, shots []ShotState, trigger bool, reload float32) {
 	p.w.tick = tick
@@ -195,6 +191,7 @@ func (p *Predictor) fire(gun *Pickup, now float64) {
 			p.note(e)
 		}
 	}
+	w.events = w.events[:before]
 }
 
 func shotSeed(tank, serial uint32) uint32 {
@@ -206,7 +203,7 @@ func shotSeed(tank, serial uint32) uint32 {
 }
 
 func (p *Predictor) Reported(e Event) bool {
-	_, ok := p.seenKey[shotKey{id: e.ID, kind: e.Kind, serial: e.Ref}]
+	_, ok := p.seenKey[shotKey{id: e.ID, serial: e.Ref}]
 	return ok
 }
 
@@ -214,7 +211,7 @@ func (p *Predictor) note(e Event) {
 	if p.Reported(e) {
 		return
 	}
-	p.seenKey[shotKey{id: e.ID, kind: e.Kind, serial: e.Ref}] = p.w.tick
+	p.seenKey[shotKey{id: e.ID, serial: e.Ref}] = p.w.tick
 	p.notify = append(p.notify, e)
 	if len(p.seenKey) > 512 {
 		for k, tick := range p.seenKey {

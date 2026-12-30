@@ -427,6 +427,7 @@ func (m *Match) sendWelcome(c *client) {
 			msg.Bodies = append(msg.Bodies, m.world.State(b))
 		}
 	}
+	msg.Bodies = protocol.BodiesFor(msg.Bodies, msg.PlayerID)
 	for _, p := range m.world.Pickups() {
 		msg.Items = append(msg.Items, p.State())
 	}

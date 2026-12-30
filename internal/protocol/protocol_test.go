@@ -178,3 +178,16 @@ func TestLaunchHidesItsOwner(t *testing.T) {
 		t.Error("the common snapshot has changed")
 	}
 }
+
+func TestShotNumberIsHiddenFromOthers(t *testing.T) {
+	s := &Snapshot{
+		Bodies: []sim.BodyState{{ID: 1, PlayerID: 3}, {ID: 2, PlayerID: 4}},
+		Events: []sim.Event{{Type: sim.EventShoot, ID: 1, Ref: 8}, {Type: sim.EventShoot, ID: 2, Ref: 9}, {Type: sim.EventShoot, ID: 77, Ref: 10}},
+	}
+	for player, want := range map[uint32][3]uint32{3: {8, 0, 10}, 4: {0, 9, 10}, 0: {0, 0, 10}} {
+		got := s.For(player).Events
+		if refs := [3]uint32{got[0].Ref, got[1].Ref, got[2].Ref}; refs != want {
+			t.Errorf("player %d gets %v, want %v", player, refs, want)
+		}
+	}
+}

@@ -211,6 +211,10 @@ func (g *game) animateShots() {
 func (g *game) trailOwn(p sim.ShotState) {
 	speed := p.Velocity.Len()
 	v := g.pred[p.ID]
+	if v != nil && v.kind != p.Kind {
+		v.voice.stop()
+		v = nil
+	}
 	if v == nil {
 		v = &shot{pos: p.Start, kind: p.Kind, boost: p.Boosted}
 		if _, done := g.ended[p.ID]; done {

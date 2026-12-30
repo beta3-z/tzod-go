@@ -12,6 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"tzod/internal/mapfile"
 	"tzod/internal/netclient"
 	"tzod/internal/protocol"
 	"tzod/internal/sim"
@@ -290,5 +291,49 @@ func TestTeamsAndRoster(t *testing.T) {
 	want := []string{"friend 2 true default", "enemy 5 true heavy", "me 2 false default"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+type armFirst struct{ w *sim.World }
+
+func (s armFirst) Step() {
+	tank := s.w.Players()[0].Tank()
+	if tank == nil || tank.State().Weapon != 0 {
+		return
+	}
+	if gun, err := s.w.Create("weap_plazma", tank.Pos); err == nil {
+		s.w.Equip(tank, gun.(*sim.Pickup))
+	}
+}
+func (armFirst) TakeMessages() []string { return nil }
+func (armFirst) Close()                 {}
+
+func TestWelcomeHidesPredictionOfOthers(t *testing.T) {
+	s := startConfig(t, Config{
+		Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: 2, Seed: 1,
+		StartScripts: func(w *sim.World, _ *mapfile.Map) (Scripts, error) { return armFirst{w}, nil },
+	})
+	first := dial(t, s, "first")
+	if err := first.SendInput(testContext(t), protocol.Input{Seq: 1, Control: sim.Control{Attack: true}}); err != nil {
+		t.Fatal(err)
+	}
+	me := first.Welcome.PlayerID
+	waitFor(t, first, "own shot", func(s *protocol.Snapshot) bool {
+		tank := tankOf(s, me)
+		return tank != nil && tank.ShotSerial > 0 && tank.ProjSerial > 0
+	})
+	second := dial(t, s, "second")
+	found := false
+	for _, b := range second.Welcome.Bodies {
+		if b.PlayerID != me {
+			continue
+		}
+		found = true
+		if b.Weapon == 0 || b.Shots != 0 || b.Reload != 0 || b.ShotSerial != 0 || b.ProjSerial != 0 {
+			t.Errorf("another player gets %+v", b)
+		}
+	}
+	if !found {
+		t.Error("the tank of the first player is not in the welcome")
 	}
 }
