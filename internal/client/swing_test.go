@@ -21,7 +21,7 @@ func TestTurnOfTheTankIsCorrectedSmoothly(t *testing.T) {
 			g.step()
 		}
 	}
-	drawn := func() float32 { return g.bodyNow(g.bodies[tank.ID]).Dir.Angle() }
+	drawn := func() float32 { return mixAngle(0, g.bodyNow(g.bodies[tank.ID]).Dir.Angle(), 1) }
 	before := drawn()
 
 	tank.Dir = sim.Direction(pushed)
