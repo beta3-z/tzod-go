@@ -14,7 +14,7 @@ import (
 )
 
 // Version changes with every incompatible change of the format.
-const Version = 7
+const Version = 8
 
 // Message is any of the types below.
 type Message interface {
@@ -136,6 +136,11 @@ type Projectile struct {
 const (
 	projectileBoosted = 1 << iota
 	projectileOwn
+)
+
+const (
+	eventFlag = 1 << iota
+	eventSerial
 )
 
 // For returns the snapshot for a player: what only the owner of a tank needs
@@ -371,11 +376,21 @@ func (m *Snapshot) append(b []byte) []byte {
 	})
 	return appendList(b, m.Events, func(b []byte, x sim.Event) []byte {
 		b = append(b, byte(x.Type), byte(x.Kind))
-		b = appendBool(b, x.Flag)
+		var flags byte
+		if x.Flag {
+			flags |= eventFlag
+		}
+		if x.Serial != 0 {
+			flags |= eventSerial
+		}
+		b = append(b, flags)
 		b = le.AppendUint32(b, x.ID)
 		b = le.AppendUint32(b, x.Ref)
-		b = appendVec(appendVec(b, x.Pos), x.Dir)
-		return appendFloat(b, x.Value)
+		b = appendFloat(appendVec(appendVec(b, x.Pos), x.Dir), x.Value)
+		if x.Serial != 0 {
+			b = le.AppendUint32(b, x.Serial)
+		}
+		return b
 	})
 }
 
@@ -398,10 +413,14 @@ func (m *Snapshot) read(r *reader) {
 		return sim.Removed{ID: r.uint32(), By: r.uint32(), Kind: sim.Kind(r.byte()), Pos: r.vec(), Destroyed: r.bool()}
 	})
 	m.Events = readList(r, func() sim.Event {
-		return sim.Event{
-			Type: sim.EventType(r.byte()), Kind: sim.Kind(r.byte()), Flag: r.bool(),
-			ID: r.uint32(), Ref: r.uint32(), Pos: r.vec(), Dir: r.vec(), Value: r.float(),
+		x := sim.Event{Type: sim.EventType(r.byte()), Kind: sim.Kind(r.byte())}
+		flags := r.byte()
+		x.Flag = flags&eventFlag != 0
+		x.ID, x.Ref, x.Pos, x.Dir, x.Value = r.uint32(), r.uint32(), r.vec(), r.vec(), r.float()
+		if flags&eventSerial != 0 {
+			x.Serial = r.uint32()
 		}
+		return x
 	})
 }
 

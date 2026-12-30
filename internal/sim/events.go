@@ -50,6 +50,8 @@ type Event struct {
 	Pos   Vec2
 	Dir   Vec2
 	Value float32
+
+	Serial uint32
 }
 
 func (w *World) emit(e Event) { w.events = append(w.events, e) }

@@ -10,7 +10,7 @@ stage, and update this file at the end.
 
 ## State
 
-All stages are done, the menu is new, maps are sent to players who do not have them, and a server may have a password. The client predicts its own shots and corrects them with each snapshot; the wire format is version 7. Left: the small things from "What else can be done", and checks by a human: how the controls feel and how it sounds.
+All stages are done, the menu is new, maps are sent to players who do not have them, and a server may have a password. The client predicts its own shots and corrects them with each snapshot; the wire format is version 8. Left: the small things from "What else can be done", and checks by a human: how the controls feel and how it sounds.
 
 ## Decisions
 
@@ -173,10 +173,12 @@ Rules:
 - Passwords are not saved in the settings and not taken from arguments: other users of the computer see those.
 
 ### 2026-12-30, prediction of the own shots
-- Protocol version 7. `sim/predict.go` repeats the weapon and the projectiles of the own tank, also after its death.
+- Protocol version 8. `sim/predict.go` repeats the weapon and the projectiles of the own tank, also after its death.
   Copies from the server are never drawn. Hits, damage and explosions still come from the server.
 - Shots and projectiles are matched by serial numbers, not by ticks. Shards of a disk get theirs from the disk
   (`shardSerial`), so nobody has to count them.
+- A shot of the server is hidden only if the client has predicted a shot with the same number. `EventLaunch` and
+  `EventHit` complete the trails of the shots that were predicted wrong or not at all.
 - `Snapshot.For` leaves out what only the owner of a tank needs, so the reload of others is not sent to a player.
 - Random things (spread, shards, sparks) differ from the server until it confirms them. The shake of a hot minigun is not
   predicted at all.

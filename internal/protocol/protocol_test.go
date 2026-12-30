@@ -30,6 +30,7 @@ func samples() []Message {
 			Removed:     []sim.Removed{{ID: 1, By: 2, Kind: sim.KindBrick, Pos: sim.Vec2{X: 3, Y: 4}, Destroyed: true}},
 			Events: []sim.Event{
 				{Type: sim.EventHit, Kind: sim.KindRocket, Flag: true, ID: 1, Ref: 2, Pos: sim.Vec2{X: 1}, Dir: sim.Vec2{Y: 1}, Value: 3},
+				{Type: sim.EventLaunch, Kind: sim.KindRocket, ID: 1, Ref: 3, Serial: 5},
 			}},
 		&RoundEnd{NextIn: 8},
 		&Chat{PlayerID: 3, Text: "привет"},

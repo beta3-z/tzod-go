@@ -1,6 +1,8 @@
 package client
 
 import (
+	"crypto/sha256"
+	"io/fs"
 	"math"
 	"sync/atomic"
 	"testing"
@@ -124,18 +126,82 @@ func TestRocketPredictionStable(t *testing.T) {
 	}
 }
 
-// TestOwnShotEventsAfterDeath checks that delayed events of a shot that the
-// client has already predicted are not played again when the tank is dead.
-func TestOwnShotEventsAfterDeath(t *testing.T) {
-	g := &game{me: 3, ownIDs: map[uint32]bool{7: true}, alive: false}
-	if !g.ownShotEvent(sim.Event{Type: sim.EventShoot, ID: 7}) {
-		t.Error("the shoot event of the own tank is played again after death")
+func predictedGame(t *testing.T) (*game, sim.BodyState) {
+	t.Helper()
+	a := silent()
+	data := must(fs.ReadFile(testData, "maps/dm1.tzod"))
+	tank := sim.BodyState{
+		ID: 7000, Kind: sim.KindTank, PlayerID: 3, Pos: sim.Vec2{X: 200, Y: 200}, Dir: sim.Vec2{X: 1},
+		Health: 1, HealthMax: 1, Weapon: sim.KindPlasma,
 	}
-	if !g.ownShotEvent(sim.Event{Type: sim.EventLaunch, Ref: 3}) {
-		t.Error("the launch event of the own shot is played again after death")
+	g, err := newGame(a, &protocol.Welcome{PlayerID: 3, TickRate: sim.TickRate, Tick: 100, Map: "dm1", MapHash: sha256.Sum256(data)}, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if g.ownShotEvent(sim.Event{Type: sim.EventShoot, ID: 8}) {
-		t.Error("the shoot event of another tank is hidden")
+	return g, tank
+}
+
+func TestOnlyReportedShotsAreHidden(t *testing.T) {
+	g, tank := predictedGame(t)
+	g.receive(&protocol.Snapshot{Tick: 102, Bodies: []sim.BodyState{tank}})
+	g.control(sim.Control{Attack: true})
+	predicted := sim.Event{Type: sim.EventShoot, Kind: sim.KindPlasma, ID: tank.ID, Ref: 1}
+	missed := predicted
+	missed.Ref = 2
+	for _, alive := range []bool{true, false} {
+		g.alive = alive
+		if !g.ownShotEvent(predicted) {
+			t.Errorf("alive %v: a predicted shot is heard twice", alive)
+		}
+		if g.ownShotEvent(missed) {
+			t.Errorf("alive %v: a shot without a prediction is not heard", alive)
+		}
+		if !g.ownShotEvent(sim.Event{Type: sim.EventLaunch, Ref: g.me}) {
+			t.Errorf("alive %v: the server copy of an own projectile is shown", alive)
+		}
+	}
+}
+
+func TestUnpredictedTrailStartsAtTheMuzzle(t *testing.T) {
+	g, tank := predictedGame(t)
+	muzzle, now := sim.Vec2{X: 215, Y: 200}, sim.Vec2{X: 265, Y: 200}
+	velocity := sim.Vec2{X: 800}
+	g.receive(&protocol.Snapshot{
+		Tick: 102, Bodies: []sim.BodyState{tank},
+		Events:      []sim.Event{{Type: sim.EventLaunch, Kind: sim.KindPlasmaClod, ID: 9000, Ref: g.me, Serial: 1, Pos: muzzle, Dir: velocity}},
+		Projectiles: []protocol.Projectile{{ID: 9000, Owner: g.me, Serial: 1, Kind: sim.KindPlasmaClod, Pos: now, Velocity: velocity}},
+	})
+	g.animatePredictedShots()
+	if n := len(g.effects.particles); n < 12 || n > 14 {
+		t.Errorf("%d particles for a trail of 50 pixels, want 13", n)
+	}
+}
+
+func TestServerHitFinishesTheTrail(t *testing.T) {
+	at := func(x float32) sim.Vec2 { return sim.Vec2{X: x, Y: 200} }
+	id := sim.ShotID(1)
+	for _, c := range []struct {
+		name  string
+		drawn *trailEnd
+		hit   sim.Vec2
+		want  int
+	}{
+		{"not predicted", nil, at(300), 20},
+		{"predicted too short", &trailEnd{pos: at(260), dir: sim.Vec2{X: 1}}, at(300), 10},
+		{"predicted too long", &trailEnd{pos: at(400), dir: sim.Vec2{X: 1}}, at(300), 0},
+		{"predicted elsewhere", &trailEnd{pos: at(260), dir: sim.Vec2{X: 1}}, sim.Vec2{X: 300, Y: 260}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g, _ := predictedGame(t)
+			g.fired[9000] = ownShot{id: id, last: at(220)}
+			if c.drawn != nil {
+				g.ended[id] = *c.drawn
+			}
+			g.finishOwnTrail(sim.Event{Type: sim.EventHit, Kind: sim.KindPlasmaClod, ID: 9000, Pos: c.hit})
+			if n := len(g.effects.particles); n != c.want {
+				t.Errorf("%d particles, want %d", n, c.want)
+			}
+		})
 	}
 }
 
@@ -202,7 +268,7 @@ func TestShotsFlyOnAfterDeath(t *testing.T) {
 func TestOwnTrails(t *testing.T) {
 	g := &game{
 		assets: silent(), me: 3, latest: 100,
-		pred: map[uint32]*shot{}, ended: map[uint32]uint64{},
+		pred: map[uint32]*shot{}, ended: map[uint32]trailEnd{},
 	}
 	drawn := func() int { return len(g.effects.particles) }
 	s := sim.ShotState{ID: 1, Kind: sim.KindGaussRay, Pos: sim.Vec2{X: 160}, Velocity: sim.Vec2{X: 10000}}
@@ -216,7 +282,7 @@ func TestOwnTrails(t *testing.T) {
 		t.Errorf("a correction has drawn %d particles", n-10)
 	}
 	delete(g.pred, s.ID)
-	g.ended[s.ID] = g.latest
+	g.ended[s.ID] = trailEnd{pos: s.Pos, tick: g.latest}
 	g.trailOwn(s)
 	if n := drawn(); n != 10 {
 		t.Errorf("a finished trail is drawn again: %d particles", n-10)

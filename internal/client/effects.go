@@ -228,8 +228,32 @@ func (g *game) trailOwn(p sim.ShotState) {
 	} else if p.Pos.Sub(v.pos).Len() > 2*speed*sim.Step+block {
 		v.pos, v.left = p.Pos, 0 // a correction, nothing has flown there
 	}
+	v.dir = p.Velocity.Norm()
 	g.extend(v, p.Pos, speed)
 	v.voice.move(p.Pos, 1, 1)
+}
+
+func (g *game) finishOwnTrail(e sim.Event) {
+	f, own := g.fired[e.ID]
+	if !own {
+		return
+	}
+	from := f.last
+	f.last = e.Pos
+	g.fired[e.ID] = f
+	if g.pred[f.id] != nil {
+		return
+	}
+	if end, drawn := g.ended[f.id]; drawn {
+		const sameLine = block / 2
+		rest := e.Pos.Sub(end.pos)
+		if e.Value != 0 || rest.Dot(end.dir) <= 0 || abs(rest.Cross(end.dir)) > sameLine {
+			return
+		}
+		from = end.pos
+		g.ended[f.id] = trailEnd{pos: e.Pos, dir: end.dir, tick: g.latest}
+	}
+	g.extend(&shot{pos: from, kind: e.Kind, boost: e.Flag}, e.Pos, 0)
 }
 
 // animatePredictedShots moves the trails of the own shots that are predicted
@@ -244,10 +268,14 @@ func (g *game) animatePredictedShots() {
 		if !seen[id] {
 			v.voice.stop()
 			delete(g.pred, id)
+			if _, done := g.ended[id]; !done {
+				g.ended[id] = trailEnd{pos: v.pos, dir: v.dir, tick: g.latest}
+			}
 		}
 	}
-	const memory = 10 * sim.TickRate // no correction goes so far back
-	maps.DeleteFunc(g.ended, func(_ uint32, at uint64) bool { return at+memory < g.latest })
+	const longestFlight = 60 * sim.TickRate
+	maps.DeleteFunc(g.ended, func(_ uint32, e trailEnd) bool { return e.tick+longestFlight < g.latest })
+	maps.DeleteFunc(g.fired, func(_ uint32, f ownShot) bool { return f.tick+longestFlight < g.latest })
 }
 
 func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
@@ -508,6 +536,7 @@ func (g *game) shoot(e sim.Event) {
 
 func (g *game) hit(e sim.Event) {
 	f, sounds := &g.effects, g.assets.sounds
+	g.finishOwnTrail(e)
 	if v := g.shots[e.ID]; v != nil {
 		g.extend(v, e.Pos, 0)
 		if e.Value == 0 {

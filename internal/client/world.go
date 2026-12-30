@@ -48,7 +48,8 @@ type tankView struct {
 
 type shot struct {
 	pos   sim.Vec2 // the end of its trail
-	left  float32  // way until the next trail particle
+	dir   sim.Vec2
+	left  float32 // way until the next trail particle
 	kind  sim.Kind
 	boost bool
 	voice *voice
@@ -87,8 +88,9 @@ type game struct {
 	bodies map[uint32]sim.BodyState // tanks, turrets and crates now
 	tanks  map[uint32]*tankView
 	shots  map[uint32]*shot
-	pred   map[uint32]*shot  // own shots predicted on this computer
-	ended  map[uint32]uint64 // own shots with a finished trail, and when it was
+	pred   map[uint32]*shot    // own shots predicted on this computer
+	ended  map[uint32]trailEnd // own shots with a finished trail
+	fired  map[uint32]ownShot  // own shots by the ID that the server gave them
 
 	queue  []*protocol.Snapshot // not shown yet
 	shown  *protocol.Snapshot
@@ -118,6 +120,17 @@ type game struct {
 }
 
 type lamp struct{ pos, dir sim.Vec2 }
+
+type trailEnd struct {
+	pos, dir sim.Vec2
+	tick     uint64
+}
+
+type ownShot struct {
+	id   uint32
+	last sim.Vec2
+	tick uint64
+}
 
 // welcomePath returns where the map of the round may be on this computer.
 func welcomePath(w *protocol.Welcome) string {
@@ -164,7 +177,7 @@ func newGame(a *assets, w *protocol.Welcome, clock float64) (*game, error) {
 		players: map[uint32]protocol.Player{}, walls: map[uint32]*wall{}, grid: map[[2]int][]uint32{},
 		water: map[[2]int]bool{}, wood: map[[2]int]bool{}, items: map[uint32]sim.ItemState{},
 		bodies: map[uint32]sim.BodyState{}, tanks: map[uint32]*tankView{}, shots: map[uint32]*shot{},
-		pred: map[uint32]*shot{}, ended: map[uint32]uint64{}, ownIDs: map[uint32]bool{},
+		pred: map[uint32]*shot{}, ended: map[uint32]trailEnd{}, fired: map[uint32]ownShot{}, ownIDs: map[uint32]bool{},
 		tick: float64(w.Tick), latest: w.Tick, shown: &protocol.Snapshot{Tick: w.Tick},
 	}
 	g.left, g.top, g.right, g.bottom = world.Bounds()
@@ -326,12 +339,21 @@ func (g *game) receive(s *protocol.Snapshot) {
 	if !g.alive {
 		g.predictor.Own(0) // the shots of the dead tank fly on
 	}
+	for _, e := range s.Events {
+		if e.Type == sim.EventLaunch && g.mine(e.Ref) {
+			g.fired[e.ID] = ownShot{id: sim.ShotID(e.Serial), last: e.Pos, tick: s.Tick}
+		}
+	}
 	var shots []sim.ShotState
 	for _, p := range s.Projectiles {
 		if g.mine(p.Owner) {
+			start := p.Pos
+			if f, ok := g.fired[p.ID]; ok && f.tick == s.Tick {
+				start = f.last
+			}
 			shots = append(shots, sim.ShotState{
 				ID: p.ID, Serial: p.Serial, Kind: p.Kind, Boosted: p.Boosted,
-				Pos: p.Pos, Start: p.Pos, Velocity: p.Velocity, Aux: p.Aux,
+				Pos: p.Pos, Start: start, Velocity: p.Velocity, Aux: p.Aux,
 			})
 		}
 	}
@@ -537,7 +559,7 @@ func (g *game) mine(owner uint32) bool { return owner != 0 && owner == g.me }
 func (g *game) ownShotEvent(e sim.Event) bool {
 	switch e.Type {
 	case sim.EventShoot:
-		return g.ownIDs[e.ID]
+		return g.ownIDs[e.ID] && g.predictor.Reported(e)
 	case sim.EventLaunch:
 		return g.mine(e.Ref)
 	}
@@ -554,7 +576,7 @@ func (g *game) takePredicted() {
 		if g.pred[s.ID] != nil || !done { // every correction ends the same shot again
 			g.trailOwn(g.shifted(s))
 		}
-		g.ended[s.ID] = g.latest
+		g.ended[s.ID] = trailEnd{pos: s.Pos, dir: s.Velocity.Norm(), tick: g.latest}
 	}
 }
 

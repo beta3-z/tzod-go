@@ -130,24 +130,25 @@ func shardSerial(disk uint32, turn, shard int) uint32 {
 	return shardBit | (disk<<8|uint32(turn&15)<<4|uint32(shard&15))&serialMask
 }
 
-// number gives a projectile its serial. A client uses it as the ID too, so that
-// the ID stays the same when the server confirms the projectile.
-func (w *World) number(p *Projectile, serial uint32) {
-	p.serial = serial
-	if w.ghost {
-		p.ID = localShot | serial
-	}
-}
+func ShotID(serial uint32) uint32 { return localShot | serial }
 
 func (w *World) launch(kind Kind, pos, velocity Vec2, shooter *Body, owner *Player, boosted bool) *Projectile {
+	var serial uint32
+	if shooter != nil && shooter.tank != nil {
+		player := shooter.tank.player
+		player.projSerial = (player.projSerial + 1) & serialMask
+		serial = player.projSerial
+	}
+	return w.launchNumbered(serial, kind, pos, velocity, shooter, owner, boosted)
+}
+
+func (w *World) launchNumbered(serial uint32, kind Kind, pos, velocity Vec2, shooter *Body, owner *Player, boosted bool) *Projectile {
 	p := &Projectile{
 		ID: w.newID(), Kind: kind, Pos: pos, Dir: velocity.Norm(), Speed: velocity.Len(), start: pos,
-		Boosted: boosted, owner: owner, ignore: shooter, life: 1, power: damageGauss,
+		Boosted: boosted, owner: owner, ignore: shooter, serial: serial, life: 1, power: damageGauss,
 	}
-	if shooter != nil && shooter.tank != nil {
-		n := &shooter.tank.player.projSerial
-		*n = (*n + 1) & serialMask
-		w.number(p, *n)
+	if w.ghost && serial != 0 {
+		p.ID = ShotID(serial)
 	}
 	w.projectiles = append(w.projectiles, p)
 	if !w.ghost {
@@ -158,7 +159,7 @@ func (w *World) launch(kind Kind, pos, velocity Vec2, shooter *Body, owner *Play
 		p.target = w.findBFGTarget(p)
 	}
 	if kind != KindFireSpark { // there are too many of them, snapshots are enough
-		w.emit(Event{Type: EventLaunch, Kind: kind, Flag: boosted, ID: p.ID, Ref: p.OwnerID(), Pos: pos, Dir: velocity})
+		w.emit(Event{Type: EventLaunch, Kind: kind, Flag: boosted, ID: p.ID, Ref: p.OwnerID(), Pos: pos, Dir: velocity, Serial: serial})
 	}
 	return p
 }
@@ -327,10 +328,11 @@ func (w *World) turnDisk(p *Projectile, hit, normal Vec2) {
 	from := normal.Angle() - angle
 	for i := range shards {
 		dir := Direction(from + w.randomFloat(2*angle))
-		shard := w.launch(KindBullet, p.Pos, dir.Mul(w.randomFloat(2000)+3000), nil, p.owner, p.Boosted)
+		var serial uint32
 		if p.serial != 0 {
-			w.number(shard, shardSerial(p.serial, p.turns, i))
+			serial = shardSerial(p.serial, p.turns, i)
 		}
+		w.launchNumbered(serial, KindBullet, p.Pos, dir.Mul(w.randomFloat(2000)+3000), nil, p.owner, p.Boosted)
 	}
 	if !last {
 		p.bounces--

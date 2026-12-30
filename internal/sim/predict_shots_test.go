@@ -443,3 +443,33 @@ func TestRocketFollowsOnlyItsTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestShardsOfOneDiskHaveUniqueSerials(t *testing.T) {
+	w, err := NewWorld(loadPredictorMap(t), 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := w.AddPlayer("tester", DefaultTankClass, "", 0)
+	w.respawn(pl)
+	const mostBounces = 15
+	disk := w.launch(KindDisk, Vec2{200, 200}, Vec2{X: speedDisk}, pl.Tank(), pl, true)
+	disk.bounces = mostBounces
+	w.TakeEvents()
+	for range mostBounces + 1 {
+		w.turnDisk(disk, Vec2{200, 200}, Vec2{X: -1})
+	}
+	if disk.turns != mostBounces {
+		t.Errorf("%d turns", disk.turns)
+	}
+	seen := map[uint32]bool{disk.Serial(): true}
+	shards := w.TakeEvents()
+	for _, e := range shards {
+		if seen[e.Serial] {
+			t.Errorf("serial %#x is used twice", e.Serial)
+		}
+		seen[e.Serial] = true
+	}
+	if want := 11*mostBounces + 14; len(shards) != want {
+		t.Errorf("%d shards, want %d", len(shards), want)
+	}
+}

@@ -192,7 +192,7 @@ func (p *Predictor) addShot(s ShotState) *Projectile {
 		Boosted: s.Boosted, owner: p.player, ignore: p.own, life: 1, power: damageGauss,
 	}
 	if s.Serial != 0 {
-		q.ID = localShot | s.Serial // the same ID as the prediction had before
+		q.ID = ShotID(s.Serial)
 	}
 	q.setAux(p.w, s.Aux)
 	if q.turns > 0 {
@@ -253,12 +253,16 @@ func shotSeed(tank, serial uint32) uint32 {
 	return seed
 }
 
+func (p *Predictor) Reported(e Event) bool {
+	_, ok := p.seenKey[shotKey{id: e.ID, kind: e.Kind, serial: e.Ref}]
+	return ok
+}
+
 func (p *Predictor) note(e Event) {
-	key := shotKey{id: e.ID, kind: e.Kind, serial: e.Ref}
-	if _, ok := p.seenKey[key]; ok {
+	if p.Reported(e) {
 		return
 	}
-	p.seenKey[key] = p.w.tick
+	p.seenKey[shotKey{id: e.ID, kind: e.Kind, serial: e.Ref}] = p.w.tick
 	p.notify = append(p.notify, e)
 	if len(p.seenKey) > 512 {
 		for k, tick := range p.seenKey {
