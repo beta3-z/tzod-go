@@ -153,7 +153,7 @@ type Predictor struct {
 	classes map[uint32]string
 
 	notify   []Event
-	reported map[shotKey]struct{}
+	reported map[shotKey]uint64
 	ends     []ShotState
 }
 
@@ -171,7 +171,7 @@ func NewPredictor(m *mapfile.Map) (*Predictor, error) {
 	}
 	w.dropGone()
 	w.actors = nil
-	return &Predictor{w: w, classes: map[uint32]string{}, reported: map[shotKey]struct{}{}}, nil
+	return &Predictor{w: w, classes: map[uint32]string{}, reported: map[shotKey]uint64{}}, nil
 }
 
 func (p *Predictor) SetClass(player uint32, class string) { p.classes[player] = class }

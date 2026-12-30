@@ -1,5 +1,7 @@
 package sim
 
+import "maps"
+
 type ShotState struct {
 	ID        uint32
 	Serial    uint32
@@ -15,6 +17,7 @@ const (
 	localShot = 1 << 31
 
 	maxShotsPerStep = 4
+	sameShotTicks   = 6
 )
 
 type shotKey struct{ id, serial uint32 }
@@ -202,19 +205,19 @@ func shotSeed(tank, serial uint32) uint32 {
 	return seed
 }
 
-func (p *Predictor) Reported(e Event) bool {
-	_, ok := p.reported[shotKey{id: e.ID, serial: e.Ref}]
-	return ok
+func (p *Predictor) Reported(e Event, tick uint64) bool {
+	at, ok := p.reported[shotKey{id: e.ID, serial: e.Ref}]
+	return ok && max(at, tick)-min(at, tick) <= sameShotTicks
 }
 
 func (p *Predictor) note(e Event) {
-	if p.Reported(e) {
-		return
+	known := p.Reported(e, p.w.tick)
+	p.reported[shotKey{id: e.ID, serial: e.Ref}] = p.w.tick
+	if !known {
+		p.notify = append(p.notify, e)
 	}
-	p.reported[shotKey{id: e.ID, serial: e.Ref}] = struct{}{}
-	p.notify = append(p.notify, e)
 }
 
-func (p *Predictor) Forget(e Event) {
-	delete(p.reported, shotKey{id: e.ID, serial: e.Ref})
+func (p *Predictor) ForgetBefore(tick uint64) {
+	maps.DeleteFunc(p.reported, func(_ shotKey, at uint64) bool { return at+2*sameShotTicks < tick })
 }

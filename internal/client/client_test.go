@@ -70,11 +70,6 @@ func TestAddress(t *testing.T) {
 
 func playSession(t *testing.T, cfg server.Config, lag, duration time.Duration, tick func(g *game, c *sim.Control)) *game {
 	t.Helper()
-	return playJitterySession(t, cfg, lag, duration, func() bool { return true }, tick)
-}
-
-func playJitterySession(t *testing.T, cfg server.Config, lag, duration time.Duration, arrives func() bool, tick func(g *game, c *sim.Control)) *game {
-	t.Helper()
 	for _, name := range []string{"dm2", "dm1"} {
 		data, err := fs.ReadFile(testData, "maps/"+name+".tzod")
 		if err != nil {
@@ -92,9 +87,7 @@ func playJitterySession(t *testing.T, cfg server.Config, lag, duration time.Dura
 	ticker := time.NewTicker(time.Second / sim.TickRate)
 	defer ticker.Stop()
 	for start := time.Now(); time.Since(start) < duration; <-ticker.C {
-		if arrives() {
-			a.receive()
-		}
+		a.receive()
 		if a.link == nil {
 			t.Fatalf("the connection is lost: %s", a.notice)
 		}

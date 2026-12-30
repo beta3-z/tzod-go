@@ -428,14 +428,12 @@ func (g *game) show(s *protocol.Snapshot) {
 		g.items[i.ID] = i
 	}
 	for _, e := range s.Events {
-		hidden := g.ownShotEvent(e)
-		if e.Type == sim.EventShoot {
-			g.predictor.Forget(e)
+		if g.ownShotEvent(e, s.Tick) {
+			continue
 		}
-		if !hidden {
-			g.event(e)
-		}
+		g.event(e)
 	}
+	g.predictor.ForgetBefore(s.Tick)
 	for _, r := range s.Removed {
 		g.bodyGone(r)
 		g.removeBody(r.ID)
@@ -537,10 +535,10 @@ func (g *game) flying(visit func(p protocol.Projectile)) {
 
 func (g *game) mine(owner uint32) bool { return owner != 0 && owner == g.me }
 
-func (g *game) ownShotEvent(e sim.Event) bool {
+func (g *game) ownShotEvent(e sim.Event, tick uint64) bool {
 	switch e.Type {
 	case sim.EventShoot:
-		return g.ownIDs[e.ID] && g.predictor.Reported(e)
+		return g.ownIDs[e.ID] && g.predictor.Reported(e, tick)
 	case sim.EventLaunch:
 		return g.mine(e.Ref)
 	}

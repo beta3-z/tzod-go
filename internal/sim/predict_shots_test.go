@@ -575,7 +575,7 @@ func TestFireLeavesNoTraces(t *testing.T) {
 	}
 }
 
-func TestShotThatServerRefusedIsNotRepeated(t *testing.T) {
+func TestRefusedShotDoesNotHideTheNext(t *testing.T) {
 	p, s := predictTank(t, KindPlasma)
 	fire := func(tick uint64) int {
 		p.Set(s)
@@ -592,8 +592,11 @@ func TestShotThatServerRefusedIsNotRepeated(t *testing.T) {
 	if n := len(p.Shots()); n != 0 {
 		t.Errorf("%d projectiles that the server does not have", n)
 	}
-	if n := fire(20); n != 0 {
-		t.Errorf("the same number is reported %d times more", n)
+	if n := fire(4); n != 0 {
+		t.Errorf("a shifted shot is reported %d times more", n)
+	}
+	if n := fire(20); n != 1 {
+		t.Errorf("a real shot after a refused one is reported %d times", n)
 	}
 	s.ShotSerial = 1
 	if n := fire(40); n != 1 {

@@ -182,8 +182,9 @@ Rules:
   Copies from the server are never drawn. Hits, damage and explosions still come from the server.
 - Shots and projectiles are matched by serial numbers, not by ticks. Shards of a disk get theirs from the disk
   (`shardSerial`), so nobody has to count them.
-- A shot of the server is hidden only if the client has predicted a shot with the same number, even
-  from another weapon: it is one shot, the client did not know yet that the weapon had changed. `EventLaunch` and
+- A shot of the server is hidden only if the client has predicted a shot with the same number at about the same time
+  (`sameShotTicks`). The number alone is not enough: the server may refuse a shot, and the next real one gets its number.
+  Until the client learns about a new weapon it shows a few shots of the old one. `EventLaunch` and
   `EventHit` complete the trails of the shots that were predicted wrong or not at all.
 - `Snapshot.For` and `BodiesFor` leave out what only the owner of a tank needs, so the reload of others is not sent to a
   player. `Event.Owner` is for this filter only and is not sent.

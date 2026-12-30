@@ -3,6 +3,7 @@ package client
 import (
 	"crypto/sha256"
 	"io/fs"
+	"math"
 	"math/rand/v2"
 	"sync/atomic"
 	"testing"
@@ -145,13 +146,13 @@ func TestOnlyReportedShotsAreHidden(t *testing.T) {
 	missed.Ref = 2
 	for _, alive := range []bool{true, false} {
 		g.alive = alive
-		if !g.ownShotEvent(predicted) {
+		if !g.ownShotEvent(predicted, 104) {
 			t.Errorf("alive %v: a predicted shot is heard twice", alive)
 		}
-		if g.ownShotEvent(missed) {
+		if g.ownShotEvent(missed, 104) {
 			t.Errorf("alive %v: a shot without a prediction is not heard", alive)
 		}
-		if !g.ownShotEvent(sim.Event{Type: sim.EventLaunch, Ref: g.me}) {
+		if !g.ownShotEvent(sim.Event{Type: sim.EventLaunch, Ref: g.me}, 104) {
 			t.Errorf("alive %v: the server copy of an own projectile is shown", alive)
 		}
 	}
@@ -270,100 +271,302 @@ func TestTrailTakesTheKindOfTheServer(t *testing.T) {
 	}
 }
 
-func TestShotIsKnownAfterLongPause(t *testing.T) {
+func TestReportedShotsAreForgottenInTime(t *testing.T) {
 	g, tank := predictedGame(t)
-	tick := uint64(102)
-	shoot := func(serial uint32) sim.Event {
-		return sim.Event{Type: sim.EventShoot, Kind: tank.Weapon, ID: tank.ID, Ref: serial}
+	const first, step, shots = 102, 20, 700
+	shoot := func(serial uint32) (sim.Event, uint64) {
+		return sim.Event{Type: sim.EventShoot, Kind: tank.Weapon, ID: tank.ID, Ref: serial}, first + step*uint64(serial-1) + 2
 	}
-	const shots = 700
 	for serial := range uint32(shots) {
 		tank.ShotSerial = serial
-		g.receive(&protocol.Snapshot{Tick: tick, InputSeq: g.seq, Bodies: []sim.BodyState{tank}})
+		g.receive(&protocol.Snapshot{Tick: first + step*uint64(serial), InputSeq: g.seq, Bodies: []sim.BodyState{tank}})
 		g.control(sim.Control{Attack: true})
-		tick += 20
 	}
 	for serial := uint32(1); serial <= shots; serial++ {
 		if !g.ownShotEvent(shoot(serial)) {
 			t.Fatalf("shot %d is forgotten before the server has confirmed it", serial)
 		}
 	}
-	g.show(&protocol.Snapshot{Tick: tick, Events: []sim.Event{shoot(1)}})
-	if g.predictor.Reported(shoot(1)) || !g.predictor.Reported(shoot(2)) {
-		t.Error("only the confirmed shot must be forgotten")
+	_, middle := shoot(shots / 2)
+	g.show(&protocol.Snapshot{Tick: middle})
+	if g.ownShotEvent(shoot(shots/2 - 2)) {
+		t.Error("an old shot is still remembered")
+	}
+	if !g.ownShotEvent(shoot(shots / 2)) {
+		t.Error("a shot is forgotten too early")
 	}
 }
 
-type changeWeapons struct {
-	w       *sim.World
-	classes []string
-	ticks   *int
-	shots   *atomic.Uint32
+func TestShotAfterCancelledOneIsSeen(t *testing.T) {
+	g, tank := predictedGame(t)
+	tick := uint64(102)
+	flashes := func(frames int, attack bool) int {
+		n := 0
+		for range frames {
+			g.receive(&protocol.Snapshot{Tick: tick, InputSeq: g.seq, Bodies: []sim.BodyState{tank}})
+			tick += 2
+			g.control(sim.Control{Attack: attack})
+			g.step()
+			n += tankFlashes(g)
+		}
+		return n
+	}
+	flashes(20, false)
+	for _, what := range []string{"cancelled", "next"} {
+		if n := flashes(1, true); n != 1 {
+			t.Errorf("the %s shot has %d flashes", what, n)
+		}
+		if n := flashes(30, false); n != 0 {
+			t.Errorf("%d flashes after the %s shot", n, what)
+		}
+	}
 }
 
-func (s changeWeapons) Step() {
+type delayed[T any] struct {
+	items []T
+	due   []int
+}
+
+func (d *delayed[T]) put(x T, at int) {
+	if n := len(d.due); n > 0 {
+		at = max(at, d.due[n-1])
+	}
+	d.items, d.due = append(d.items, x), append(d.due, at)
+}
+
+func (d *delayed[T]) take(now int) (x T, ok bool) {
+	if len(d.due) == 0 || d.due[0] > now {
+		return x, false
+	}
+	x = d.items[0]
+	d.items, d.due = d.items[1:], d.due[1:]
+	return x, true
+}
+
+type tickSession struct {
+	classes  []string
+	down, up func() int
+	attack   func(tick int) bool
+}
+
+func (c tickSession) play(t *testing.T, ticks int) (fired, seen int) {
+	t.Helper()
+	data := must(fs.ReadFile(testData, "maps/dm2.tzod"))
+	w := must(sim.NewWorld(must(mapfile.Parse(data)), 4))
+	pl := w.AddPlayer("tester", sim.DefaultTankClass, "", 0)
+	g, err := newGame(silent(), &protocol.Welcome{PlayerID: pl.ID, TickRate: sim.TickRate, Map: "dm2", MapHash: sha256.Sum256(data)}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshots delayed[*protocol.Snapshot]
+	var inputs delayed[protocol.Input]
+	var applied protocol.Input
+	var events []sim.Event
+	var removed []sim.Removed
+	for now := range ticks {
+		if in, ok := inputs.take(now); ok {
+			applied = in
+		}
+		w.SetControl(pl, applied.Control)
+		w.Step()
+		if tank := pl.Tank(); tank != nil {
+			tank.Health, tank.HealthMax = 1e6, 1e6
+			if tank.State().Weapon == 0 || len(c.classes) > 1 && now%90 == 60 {
+				gun := must(w.Create(c.classes[now/90%len(c.classes)], tank.Pos))
+				if err := w.Equip(tank, gun.(*sim.Pickup)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		for _, e := range w.TakeEvents() {
+			if e.Type == sim.EventShoot && e.Owner == pl.ID {
+				fired++
+			}
+			events = append(events, e)
+		}
+		removed = append(removed, w.TakeRemoved()...)
+		if w.Tick()%2 == 0 {
+			s := &protocol.Snapshot{Tick: w.Tick(), InputSeq: applied.Seq, Events: events, Removed: removed}
+			for _, b := range w.Movable() {
+				s.Bodies = append(s.Bodies, w.State(b))
+			}
+			for _, p := range w.Projectiles() {
+				s.Projectiles = append(s.Projectiles, protocol.Projectile{
+					ID: p.ID, Owner: p.OwnerID(), Serial: p.Serial(), Kind: p.Kind, Boosted: p.Boosted,
+					Pos: p.Pos, Velocity: p.Dir.Mul(p.Speed), KindState: p.KindState(),
+				})
+			}
+			events, removed = nil, nil
+			snapshots.put(s, now+c.down())
+		}
+
+		for s, ok := snapshots.take(now); ok; s, ok = snapshots.take(now) {
+			g.receive(s)
+		}
+		in := g.control(sim.Control{Attack: c.attack(now)})
+		inputs.put(in, now+1+c.up())
+		g.step()
+		seen += tankFlashes(g)
+	}
+	return fired, seen
+}
+
+func tankFlashes(g *game) int {
+	const radius, life = 200, 0.15
+	n := 0
+	for _, x := range g.effects.glows {
+		if x.radius == radius && x.life == life {
+			n++
+		}
+	}
+	g.effects.glows = nil
+	return n
+}
+
+func constant(n int) func() int { return func() int { return n } }
+
+func jitter(seed uint64, least, most int) func() int {
+	rnd := rand.New(rand.NewPCG(seed, 1))
+	return func() int { return least + rnd.IntN(most-least+1) }
+}
+
+func shootInBursts(tick int) bool { return tick > 200 && tick < 900 && tick/40%4 != 3 }
+
+func TestEveryShotIsSeenOnce(t *testing.T) {
+	for _, class := range []string{"weap_minigun", "weap_autocannon", "weap_plazma", "weap_cannon"} {
+		for seed := range uint64(10) {
+			for name, c := range map[string]tickSession{
+				"no lag":         {down: constant(0), up: constant(0)},
+				"lag":            {down: constant(5), up: constant(4)},
+				"late snapshots": {down: jitter(seed, 0, 12), up: constant(4)},
+				"late inputs":    {down: constant(4), up: jitter(seed, 0, 12)},
+				"both late":      {down: jitter(seed+100, 0, 12), up: jitter(seed, 0, 12)},
+			} {
+				c.classes, c.attack = []string{class}, shootInBursts
+				if fired, seen := c.play(t, 1000); seen != fired || fired < 5 {
+					t.Errorf("%s, %s, seed %d: %d shots are seen, the server has fired %d", class, name, seed, seen, fired)
+				}
+			}
+		}
+	}
+}
+
+func TestNewWeaponHidesNoShots(t *testing.T) {
+	const changes, unawareTicks, fastestReload = 8, 12, 2
+	for _, classes := range [][]string{{"weap_cannon", "weap_plazma"}, {"weap_minigun", "weap_autocannon"}} {
+		c := tickSession{classes: classes, down: constant(5), up: constant(4), attack: shootInBursts}
+		fired, seen := c.play(t, 1000)
+		if fired < 5 || seen < fired || seen > fired+changes*unawareTicks/fastestReload {
+			t.Errorf("%v: %d shots are seen, the server has fired %d", classes, seen, fired)
+		}
+	}
+}
+
+type killShooter struct {
+	w     *sim.World
+	armed *int
+}
+
+func (s killShooter) Step() {
 	tank := s.w.Players()[0].Tank()
 	if tank == nil {
 		return
 	}
-	tank.Health, tank.HealthMax = 1e6, 1e6
-	*s.ticks++
-	if *s.ticks%90 == 60 {
-		class := s.classes[*s.ticks/90%len(s.classes)]
-		if gun, err := s.w.Create(class, tank.Pos); err == nil {
+	if tank.State().Weapon == 0 {
+		if gun, err := s.w.Create("weap_plazma", tank.Pos); err == nil {
 			s.w.Equip(tank, gun.(*sim.Pickup))
 		}
+		*s.armed = 0
+		return
 	}
-	s.shots.Store(tank.State().ShotSerial)
+	if *s.armed++; *s.armed == 92 {
+		s.w.Damage(tank, 1e9)
+	}
 }
-func (changeWeapons) TakeMessages() []string { return nil }
-func (changeWeapons) Close()                 {}
+func (killShooter) TakeMessages() []string { return nil }
+func (killShooter) Close()                 {}
 
-func TestEveryShotIsSeenOnce(t *testing.T) {
-	const flash = 200
-	for _, c := range []struct {
-		name    string
-		classes []string
-		lag     time.Duration
-		jitter  int
-	}{
-		{"slow guns", []string{"weap_cannon", "weap_plazma"}, 0, 0},
-		{"slow guns, lag", []string{"weap_cannon", "weap_plazma"}, 150 * time.Millisecond, 0},
-		{"fast guns", []string{"weap_minigun", "weap_autocannon"}, 0, 0},
-		{"fast guns, lag", []string{"weap_minigun", "weap_autocannon"}, 150 * time.Millisecond, 0},
-		{"fast guns, lag and jitter", []string{"weap_minigun", "weap_autocannon"}, 100 * time.Millisecond, 8},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			ticks := 0
-			var shots atomic.Uint32
-			cfg := server.Config{Seed: 4, StartScripts: func(w *sim.World, _ *mapfile.Map) (server.Scripts, error) {
-				return changeWeapons{w, c.classes, &ticks, &shots}, nil
-			}}
-			const length, quiet = 10 * time.Second, 2 * time.Second
-			begin := time.Now()
-			rnd := rand.New(rand.NewPCG(1, 2))
-			wait, frame, seen := 0, 0, 0
-			arrives := func() bool {
-				if wait--; wait > 0 {
-					return false
-				}
-				wait = rnd.IntN(c.jitter + 1)
-				return true
+func TestShotsFlyOnAfterDeath(t *testing.T) {
+	t.Parallel()
+	armed := 0
+	cfg := server.Config{Seed: 4, StartScripts: func(w *sim.World, _ *mapfile.Map) (server.Scripts, error) {
+		return killShooter{w, &armed}, nil
+	}}
+	last := map[uint32]sim.Vec2{}
+	wasAlive, dead, flying := false, false, 0
+	playSession(t, cfg, 150*time.Millisecond, 6*time.Second, func(g *game, c *sim.Control) {
+		c.Attack = true
+		dead = dead || wasAlive && !g.alive
+		wasAlive = g.alive
+		if dead && g.alive {
+			return
+		}
+		now := map[uint32]sim.Vec2{}
+		g.eachProjectile(func(p protocol.Projectile) {
+			now[p.ID] = p.Pos
+			if !dead {
+				return
 			}
-			playJitterySession(t, cfg, c.lag, length, arrives, func(g *game, control *sim.Control) {
-				frame++
-				control.Attack = time.Since(begin) < length-quiet && frame/40%4 != 3
-				for _, x := range g.effects.glows {
-					if x.radius == flash {
-						seen++
-					}
-				}
-				g.effects.glows = nil
-			})
-			if want := int(shots.Load()); seen != want || want < 5 {
-				t.Errorf("%d shots are seen, the server has fired %d", seen, want)
+			flying++
+			if was, ok := last[p.ID]; !ok || p.Pos.Sub(was).Len() > 60 {
+				t.Errorf("shot %#x appears at %v after the death, it was at %v", p.ID, p.Pos, was)
 			}
 		})
+		last = now
+	})
+	if !dead || flying == 0 {
+		t.Fatalf("dead %v, flying %d", dead, flying)
+	}
+}
+
+func TestOwnTrails(t *testing.T) {
+	g := &game{
+		assets: silent(), me: 3, latest: 100,
+		pred: map[uint32]*shot{}, ended: map[uint32]trailEnd{},
+	}
+	drawn := func() int { return len(g.effects.particles) }
+	s := sim.ShotState{ID: 1, Kind: sim.KindGaussRay, Pos: sim.Vec2{X: 160}, Velocity: sim.Vec2{X: 10000}}
+	g.trailOwn(s)
+	if n := drawn(); n != 10 {
+		t.Errorf("%d particles from the muzzle, want 10", n)
+	}
+	s.Pos.X = 5000
+	g.trailOwn(s)
+	if n := drawn(); n != 10 {
+		t.Errorf("a correction has drawn %d particles", n-10)
+	}
+	delete(g.pred, s.ID)
+	g.ended[s.ID] = trailEnd{pos: s.Pos, tick: g.latest}
+	g.trailOwn(s)
+	if n := drawn(); n != 10 {
+		t.Errorf("a finished trail is drawn again: %d particles", n-10)
+	}
+}
+
+func TestSpectatorSeesTurrets(t *testing.T) {
+	g := &game{}
+	if g.mine(0) || g.ownShotEvent(sim.Event{Type: sim.EventLaunch}, 1) {
+		t.Error("a spectator owns the shots of turrets")
+	}
+}
+
+func TestImpossiblePredictionData(t *testing.T) {
+	g := &game{right: 100, bottom: 100}
+	nan, inf := float32(math.NaN()), float32(math.Inf(1))
+	for _, x := range []float32{nan, inf, -1, 1e30} {
+		for name, s := range map[string]*protocol.Snapshot{
+			"reload":     {Bodies: []sim.BodyState{{Reload: x}}},
+			"kind state": {Projectiles: []protocol.Projectile{{KindState: x}}},
+		} {
+			if g.check(s) == nil {
+				t.Errorf("%s %v is accepted", name, x)
+			}
+		}
+	}
+	if g.check(&protocol.Snapshot{Tick: 1 << 60}) == nil {
+		t.Error("a huge tick is accepted")
+	}
+	if err := g.check(&protocol.Snapshot{Tick: 1 << 30, Bodies: []sim.BodyState{{Reload: 3.7}}, Projectiles: []protocol.Projectile{{KindState: 60}}}); err != nil {
+		t.Error(err)
 	}
 }
