@@ -19,10 +19,10 @@ import (
 )
 
 const (
-	snapshotEvery = 2   // ticks
-	maxCatchUp    = 6   // ticks to simulate at once after a stall
-	sendQueue     = 128 // messages, about four seconds
-	maxInputs     = 4   // inputs waiting for their ticks, more only add latency
+	snapshotEvery = 2
+	maxCatchUp    = 6
+	sendQueue     = 128
+	maxInputs     = 4
 )
 
 var (
@@ -30,63 +30,49 @@ var (
 	errEnded = errors.New("the match is over")
 )
 
-// MapFile is a map with its name.
 type MapFile struct {
 	Name string
 	Data []byte
 }
 
-// Scripts are the scripts of one round.
 type Scripts interface {
-	// Step is called after every tick of the world.
 	Step()
-	// TakeMessages returns texts to show to the players.
 	TakeMessages() []string
 	Close()
 }
 
-// Scenario is a script that chooses maps, creates players and decides when the
-// game goes further.
 type Scenario interface {
 	Scripts
-	World() *sim.World // changes when another map is loaded
+	World() *sim.World
 	Map() (name string, data []byte)
 	Night() bool
-	Frozen() bool  // the world stands still
-	Stopped() bool // the script does not run any more
+	Frozen() bool
+	Stopped() bool
 }
 
-// Config describes a match.
 type Config struct {
-	Maps []MapFile // are played one after another
-	// StartScenario replaces the maps, bots and limits. It may be nil.
+	Maps          []MapFile
 	StartScenario func() (Scenario, error)
 	MaxPlayers    int
-	// Password is asked from everybody who comes over the network. It may be
-	// empty, then anyone can join.
-	Password   string
-	Bots       int
-	Difficulty sim.Difficulty
-	Roster     []Bot // replaces the two fields above, if it is not nil
-	FragLimit  int
-	TimeLimit  time.Duration
-	Night      bool
-	Seed       uint32
-	// Break is the time between rounds, 8 seconds by default.
-	Break time.Duration
-	// StartScripts runs the scripts of a new round. It may be nil.
-	StartScripts func(w *sim.World, m *mapfile.Map) (Scripts, error)
-	Log          *slog.Logger
+	Password      string
+	Bots          int
+	Difficulty    sim.Difficulty
+	Roster        []Bot
+	FragLimit     int
+	TimeLimit     time.Duration
+	Night         bool
+	Seed          uint32
+	Break         time.Duration
+	StartScripts  func(w *sim.World, m *mapfile.Map) (Scripts, error)
+	Log           *slog.Logger
 }
 
-// Bot describes a player driven by the computer.
 type Bot struct {
 	Nick, Class, Skin string
 	Team              int
 	Difficulty        sim.Difficulty
 }
 
-// UsualBots returns bots with different names and colors.
 func UsualBots(n int, d sim.Difficulty) []Bot {
 	list := make([]Bot, n)
 	for i := range list {
@@ -95,29 +81,27 @@ func UsualBots(n int, d sim.Difficulty) []Bot {
 	return list
 }
 
-// client is the match side of a connection.
 type client struct {
 	hello protocol.Hello
-	out   chan []byte   // closed by the match when the client is dropped
-	quit  chan struct{} // closed by the connection when it ends
+	out   chan []byte
+	quit  chan struct{}
 
 	mu     sync.Mutex
 	inputs []protocol.Input
-	last   uint32 // number of the last input received
+	last   uint32
 	chat   []string
 	talk   bucket
-	asked  [32]byte // hash of the map that the client does not have
+	asked  [32]byte
 
-	player  *sim.Player // used by the match only
+	player  *sim.Player
 	applied protocol.Input
-	mapSent bool // in this round
+	mapSent bool
 }
 
 func newClient(hello protocol.Hello) *client {
 	return &client{hello: hello, out: make(chan []byte, sendQueue), quit: make(chan struct{}), talk: bucket{rate: chatRate, burst: chatBurst}}
 }
 
-// addInput queues an input. Extra inputs are dropped, so a flood does no harm.
 func (c *client) addInput(in protocol.Input) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -131,8 +115,6 @@ func (c *client) addInput(in protocol.Input) {
 	}
 }
 
-// nextInput returns the input for the next tick. If it is late, the player
-// keeps doing the same.
 func (c *client) nextInput() protocol.Input {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -143,7 +125,6 @@ func (c *client) nextInput() protocol.Input {
 	return c.applied
 }
 
-// addChat queues a text. If there are too many of them, the rest are dropped.
 func (c *client) addChat(text string) {
 	const maxWaiting = 3
 	c.mu.Lock()
@@ -175,13 +156,11 @@ func (c *client) takeAsked() [32]byte {
 	return hash
 }
 
-// Match runs rounds one after another. Everything but join and SetPaused
-// happens in the Run goroutine.
 type Match struct {
 	cfg    Config
-	key    protocol.Key // nil if there is no password
+	key    protocol.Key
 	hashes [][32]byte
-	mapNow int // index in cfg.Maps
+	mapNow int
 	paused atomic.Bool
 
 	clients []*client
@@ -190,19 +169,19 @@ type Match struct {
 
 	round     int
 	world     *sim.World
-	scripts   Scripts  // nil if there are none
-	scenario  Scenario // the same as scripts, or nil
-	breakLeft int      // ticks before the next round, 0 while playing
+	scripts   Scripts
+	scenario  Scenario
+	breakLeft int
 
 	goneForever  []uint32
 	lastBodies   map[uint32]sim.BodyState
 	lastItems    map[uint32]sim.ItemState
-	extraBodies  map[uint32]struct{} // static bodies that differ from the map
+	extraBodies  map[uint32]struct{}
 	removed      []sim.Removed
 	events       []sim.Event
 	playersDirty bool
 
-	packed     []byte // the last map that has been sent, empty if it cannot be
+	packed     []byte
 	packedHash [32]byte
 }
 
@@ -211,7 +190,6 @@ type joinRequest struct {
 	result chan error
 }
 
-// NewMatch prepares the first round. It returns an error if any map is broken.
 func NewMatch(cfg Config) (*Match, error) {
 	if len(cfg.Maps) == 0 && cfg.StartScenario == nil {
 		return nil, errors.New("no maps to play")
@@ -256,7 +234,6 @@ var botNames = [...]string{"Insert", "Sulik", "Frank", "Zorg", "Mimo", "Dexter",
 
 var botSkins = [...]string{"red", "yellow", "blue", "neutral"}
 
-// startRound creates a new world and invites everybody to it.
 func (m *Match) startRound() error {
 	if m.scripts != nil {
 		m.scripts.Close()
@@ -290,7 +267,6 @@ func (m *Match) startRound() error {
 	return nil
 }
 
-// enter moves all clients to a new world.
 func (m *Match) enter(w *sim.World) {
 	m.world, m.breakLeft = w, 0
 	m.goneForever, m.removed, m.events = nil, nil, nil
@@ -312,8 +288,6 @@ func (m *Match) enter(w *sim.World) {
 	m.playersDirty = true
 }
 
-// addPlayer gives a client someone to play for. A scenario creates players by
-// itself: the first client takes its player, the others get similar ones.
 func (m *Match) addPlayer(c *client) {
 	if m.scenario == nil {
 		c.player = m.world.AddPlayer(c.hello.Nick, c.hello.Class, c.hello.Skin, int(c.hello.Team))
@@ -337,10 +311,8 @@ func (m *Match) addPlayer(c *client) {
 	}
 }
 
-// SetPaused stops or resumes the world. It is meant for a single player game.
 func (m *Match) SetPaused(paused bool) { m.paused.Store(paused) }
 
-// Run plays the match in real time until ctx is canceled.
 func (m *Match) Run(ctx context.Context) {
 	defer func() {
 		close(m.ended)
@@ -370,13 +342,12 @@ func (m *Match) Run(ctx context.Context) {
 				next = next.Add(tick)
 			}
 			if time.Since(next) > 0 {
-				next = time.Now().Add(tick) // too far behind, slow down instead
+				next = time.Now().Add(tick)
 			}
 		}
 	}
 }
 
-// join adds a client to the match.
 func (m *Match) join(ctx context.Context, c *client) error {
 	r := joinRequest{client: c, result: make(chan error, 1)}
 	select {
@@ -400,7 +371,6 @@ func (m *Match) addClient(c *client) error {
 	return nil
 }
 
-// mapFile returns the map of the round and its hash.
 func (m *Match) mapFile() (MapFile, [32]byte) {
 	if m.scenario != nil {
 		name, data := m.scenario.Map()
@@ -409,7 +379,6 @@ func (m *Match) mapFile() (MapFile, [32]byte) {
 	return m.cfg.Maps[m.mapNow], m.hashes[m.mapNow]
 }
 
-// sendMap gives the map to a client that has asked for it, once in a round.
 func (m *Match) sendMap(c *client) {
 	asked := c.takeAsked()
 	if asked == ([32]byte{}) || c.mapSent {
@@ -417,7 +386,7 @@ func (m *Match) sendMap(c *client) {
 	}
 	file, hash := m.mapFile()
 	if asked != hash {
-		return // it is the map of the previous round, the client will ask again
+		return
 	}
 	c.mapSent = true
 	if m.packedHash != hash {
@@ -428,7 +397,7 @@ func (m *Match) sendMap(c *client) {
 		m.packed, m.packedHash = packed, hash
 	}
 	c.send(protocol.Encode(&protocol.Map{Packed: m.packed}))
-	m.sendWelcome(c) // the client has skipped everything since the first one
+	m.sendWelcome(c)
 	m.playersDirty = true
 }
 
@@ -464,7 +433,6 @@ func (m *Match) sendWelcome(c *client) {
 	c.send(protocol.Encode(msg))
 }
 
-// step advances the world and sends the results.
 func (m *Match) step() {
 	m.dropClients()
 	if len(m.clients) == 0 || m.paused.Load() {
@@ -474,7 +442,7 @@ func (m *Match) step() {
 		m.sendMap(c)
 		for _, text := range c.takeChat() {
 			if c.player == nil {
-				continue // a spectator, the scenario has no player for this client yet
+				continue
 			}
 			m.broadcast(&protocol.Chat{PlayerID: c.player.ID, Text: text})
 		}
@@ -482,7 +450,7 @@ func (m *Match) step() {
 	if m.breakLeft > 0 {
 		if m.breakLeft--; m.breakLeft == 0 {
 			m.round++
-			if err := m.startRound(); err != nil { // the maps have been checked
+			if err := m.startRound(); err != nil {
 				m.cfg.Log.Error("cannot start a round", "err", err)
 				m.breakLeft = m.breakTicks()
 			}
@@ -507,7 +475,6 @@ func (m *Match) step() {
 	}
 	if m.scenario != nil {
 		if m.scenario.Stopped() {
-			// Nobody controls the game any more, so start from the beginning.
 			m.cfg.Log.Warn("the scenario is restarted")
 			m.endRound()
 			return
@@ -540,7 +507,6 @@ func (m *Match) endRound() {
 	m.broadcast(&protocol.RoundEnd{NextIn: uint16(m.cfg.Break.Seconds())})
 }
 
-// seatSpectators finds players for clients if the scenario has added some.
 func (m *Match) seatSpectators() {
 	for _, c := range m.clients {
 		if c.player == nil {
@@ -554,7 +520,6 @@ func (m *Match) seatSpectators() {
 
 func (m *Match) breakTicks() int { return max(1, int(m.cfg.Break.Seconds()*sim.TickRate)) }
 
-// collect remembers what has happened for the next snapshot.
 func (m *Match) collect() {
 	for _, r := range m.world.TakeRemoved() {
 		m.removed = append(m.removed, r)
@@ -573,14 +538,13 @@ func (m *Match) collect() {
 	}
 }
 
-// dropClients removes players whose connection has ended.
 func (m *Match) dropClients() {
 	kept := m.clients[:0]
 	for _, c := range m.clients {
 		select {
 		case <-c.quit:
 			if p := c.player; p != nil && p.Local {
-				m.world.SetControl(p, sim.Control{}) // the scenario needs this player
+				m.world.SetControl(p, sim.Control{})
 			} else if p != nil {
 				m.world.RemovePlayer(p)
 			}
@@ -634,7 +598,6 @@ func (m *Match) sendSnapshot() {
 	}
 	for id, p := range m.world.Pickups() {
 		if state := p.State(); m.lastItems[id] != state {
-			// Items that are carried move all the time, but nobody sees them.
 			if !state.Visible {
 				state.Pos, state.Dir = sim.Vec2{}, sim.Vec2{}
 			}
@@ -662,8 +625,6 @@ func (m *Match) sendSnapshot() {
 	m.removed, m.events = nil, nil
 }
 
-// send queues a message. A client that does not keep up is disconnected:
-// losing a message would leave it with a wrong world.
 func (c *client) send(data []byte) {
 	select {
 	case c.out <- data:
@@ -672,7 +633,6 @@ func (c *client) send(data []byte) {
 	}
 }
 
-// leave asks the match to drop the client.
 func (c *client) leave() {
 	c.mu.Lock()
 	defer c.mu.Unlock()

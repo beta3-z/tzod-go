@@ -5,14 +5,9 @@ import (
 	"slices"
 )
 
-// Difficulty of a bot.
 type Difficulty int
 
 const (
-	// Easy bots do not aim ahead of a moving target and only look for an item
-	// when they have no weapon. They also shoot in short bursts. The
-	// last version of the original made them harmless, and before 2019 they
-	// were almost as dangerous as the others.
 	Easy Difficulty = iota
 	Medium
 	Hard
@@ -20,12 +15,12 @@ const (
 
 const (
 	botSight      = 40 * BlockSize
-	botPathLimit  = 256 // blocks
-	botAimSpeed   = 0.4 // how fast a mistake in aiming changes
+	botPathLimit  = 256
+	botAimSpeed   = 0.4
 	botMinTurnCos = 0.6967067
 
-	easyBurst = 0.5 // seconds of shooting at a tank
-	easyRest  = 3   // seconds before every burst, the first one too
+	easyBurst = 0.5
+	easyRest  = 3
 )
 
 type botGoal uint8
@@ -46,27 +41,23 @@ type bot struct {
 	path          []Vec2
 	progress      int
 	progressAt    float64
-	obstacles     []*Body // on the path, the nearest first
-	backing       float32 // seconds to drive back
+	obstacles     []*Body
+	backing       float32
 	stayAwayFrom  Vec2
 	stayAwayRange float32
 
-	offset, wantedOffset float32 // mistake in aiming
-	burstAt              float64 // when an easy bot starts to shoot
+	offset, wantedOffset float32
+	burstAt              float64
 }
 
-// AddBot adds a player driven by the computer.
 func (w *World) AddBot(nick, class, skin string, team int, difficulty Difficulty) *Player {
 	p := w.AddPlayer(nick, class, skin, team)
 	p.bot = &bot{difficulty: min(max(difficulty, Easy), Hard), progress: -1}
 	return p
 }
 
-// IsBot reports whether the player is driven by the computer.
 func (p *Player) IsBot() bool { return p.bot != nil }
 
-// driveBots makes decisions for all bots. One of them per tick may also think
-// over what to do next, because that takes a long path search.
 func (w *World) driveBots() {
 	alive := 0
 	for _, p := range w.players {
@@ -136,7 +127,7 @@ func (a *bot) think(w *World, b *Body, plan bool) (c Control) {
 
 func (a *bot) canHit(w *World, b, target *Body) bool {
 	if a.difficulty == Hard && b.tank.weapon.Kind == KindGauss {
-		return true // it goes through walls
+		return true
 	}
 	seen, _, _ := w.traceNearest(b, b.Pos, target.Pos.Sub(b.Pos))
 	return seen == nil || seen == target
@@ -171,13 +162,12 @@ func (a *bot) goTo(w *World, b *Body, to Vec2) bool {
 	slices.Reverse(a.obstacles)
 	a.path = path
 	if length == 0 {
-		return false // already there
+		return false
 	}
 	a.path = smoothPath(path)
 	return true
 }
 
-// plan chooses between an enemy, an item and a random place.
 func (a *bot) plan(w *World, b *Body) {
 	var item *Pickup
 	var itemRank float32
@@ -239,7 +229,6 @@ func (a *bot) chooseTarget(w *World, b *Body) (*Body, float32) {
 	return best, bestRank
 }
 
-// chooseItem compares the current goal with one random item around.
 func (a *bot) chooseItem(w *World, b *Body) (*Pickup, float32) {
 	var items []*Pickup
 	reach := float32(botSight)
@@ -278,7 +267,6 @@ func (a *bot) chooseItem(w *World, b *Body) (*Pickup, float32) {
 	return best, bestRank
 }
 
-// itemRank tells how much the tank needs an item.
 func (w *World) itemRank(p *Pickup, b *Body) float32 {
 	gun := b.tank.weapon
 	switch p.Kind {
@@ -369,7 +357,6 @@ func (a *bot) shoot(w *World, b, target *Body, c *Control) {
 	c.WeaponAngle = relative.Angle() - b.dyn.spinup()
 }
 
-// drive follows the path and avoids obstacles.
 func (a *bot) drive(w *World, b *Body, c *Control) {
 	const dt = Step
 	a.obstacles = slices.DeleteFunc(a.obstacles, func(o *Body) bool { return o.dead })
@@ -454,6 +441,6 @@ func (a *bot) drive(w *World, b *Body, c *Control) {
 	}
 	a.backing -= dt
 	if a.backing <= 0 && w.time-a.progressAt > 0.6 {
-		a.backing = w.randomFloat(0.5) // stuck
+		a.backing = w.randomFloat(0.5)
 	}
 }

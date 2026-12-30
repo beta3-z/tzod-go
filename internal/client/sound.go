@@ -20,19 +20,18 @@ import (
 const (
 	sampleRate   = 44100
 	maxVoices    = 48
-	fullVolume   = 70   // distance at which a sound is as loud as it can be
-	silentBeyond = 1600 // distance at which a sound is not played
+	fullVolume   = 70
+	silentBeyond = 1600
 )
 
-// soundBank plays sounds of the world around the listener.
 type soundBank struct {
 	ctx      *audio.Context
-	sounds   map[string][]int16 // mono
+	sounds   map[string][]int16
 	listener sim.Vec2
 	volume   float32
 
 	voices []*voice
-	recent map[string]int // how many copies have started on this tick
+	recent map[string]int
 	music  *audio.Player
 }
 
@@ -50,7 +49,7 @@ func loadSounds(data fs.FS) (*soundBank, error) {
 		if err != nil {
 			return err
 		}
-		pcm, err := io.ReadAll(stream) // 16 bit stereo
+		pcm, err := io.ReadAll(stream)
 		if err != nil {
 			return err
 		}
@@ -89,7 +88,6 @@ func (b *soundBank) setMusicVolume(volume float32) {
 	}
 }
 
-// voice is one playing sound. Its methods do nothing on nil.
 type voice struct {
 	bank   *soundBank
 	player *audio.Player
@@ -102,7 +100,6 @@ type voice struct {
 	loop, done  bool
 }
 
-// Read mixes the sound with the current pitch, volume and direction.
 func (v *voice) Read(out []byte) (int, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -127,7 +124,6 @@ func (v *voice) Read(out []byte) (int, error) {
 	return n * 4, nil
 }
 
-// gain returns the loudness of a point for both ears.
 func (b *soundBank) gain(pos sim.Vec2, volume float32) (left, right float32) {
 	d := pos.Sub(b.listener)
 	dist := d.Len()
@@ -157,7 +153,6 @@ func (b *soundBank) start(name string, pos sim.Vec2, volume float32, loop bool) 
 	return v
 }
 
-// play starts a sound that ends by itself.
 func (b *soundBank) play(name string, pos sim.Vec2) {
 	const maxCopies = 3
 	if pos.Sub(b.listener).Len() > silentBeyond || b.recent[name] >= maxCopies {
@@ -167,10 +162,8 @@ func (b *soundBank) play(name string, pos sim.Vec2) {
 	b.start(name, pos, 1, false)
 }
 
-// loop starts a silent endless sound. It must be moved and stopped.
 func (b *soundBank) loop(name string) *voice { return b.start(name, sim.Vec2{}, 0, true) }
 
-// keep starts or stops an endless sound when needed.
 func (b *soundBank) keep(v **voice, on bool, name string, pos sim.Vec2, volume, pitch float32) {
 	if !on {
 		(*v).stop()
@@ -203,7 +196,6 @@ func (v *voice) stop() {
 	v.at = float64(len(v.samples))
 }
 
-// step forgets the sounds that have ended.
 func (b *soundBank) step() {
 	clear(b.recent)
 	kept := b.voices[:0]

@@ -5,19 +5,18 @@ import (
 	"slices"
 )
 
-// dynamics is the state of a movable body.
 type dynamics struct {
-	lv Vec2    // linear velocity
-	av float32 // angular velocity
+	lv Vec2
+	av float32
 
 	invMass    float32
 	invInertia float32
 
-	dryX, dryY, dryW          float32 // dry friction: along, across, angular
-	viscousX, viscousY, viscW float32 // viscous friction: along, across, angular
+	dryX, dryY, dryW          float32
+	viscousX, viscousY, viscW float32
 
-	percussion float32 // how hard it hits others
-	fragility  float32 // how much it suffers itself
+	percussion float32
+	fragility  float32
 
 	force    Vec2
 	torque   float32
@@ -25,14 +24,12 @@ type dynamics struct {
 	momentum float32
 }
 
-// contact is a collision found in the current step.
 type contact struct {
-	a, b    *Body // a is always movable
+	a, b    *Body
 	overlap overlap
 	impulse float32
 }
 
-// moveBody integrates one step of motion and collects collisions.
 func (w *World) moveBody(b *Body, dt float32) {
 	d := b.dyn
 
@@ -44,7 +41,6 @@ func (w *World) moveBody(b *Body, dt float32) {
 	d.av += (d.torque*dt + d.momentum) * d.invInertia
 	d.force, d.torque, d.impulse, d.momentum = Vec2{}, 0, Vec2{}, 0
 
-	// Linear friction is applied separately along and across the body.
 	side := dir.Perp()
 	vx, vy := d.lv.Dot(dir), d.lv.Dot(side)
 	n := d.lv.Norm()
@@ -72,7 +68,6 @@ func (w *World) moveBody(b *Body, dt float32) {
 	}
 }
 
-// friction moves v towards zero by amount and never past it.
 func friction(v, amount float32) float32 {
 	if v > 0 {
 		return max(0, v-amount)
@@ -80,15 +75,14 @@ func friction(v, amount float32) float32 {
 	return min(0, v+amount)
 }
 
-// resolveContacts pushes colliding bodies apart and deals impact damage.
 func (w *World) resolveContacts() {
 	const (
 		iterations = 128
 		elasticity = 0.65
-		perDamage  = 60 // impulse per one point of damage
-		safeImpact = 3  // total impact that does no harm
+		perDamage  = 60
+		safeImpact = 3
 	)
-	const loudImpact = 0.3 // worth a sound
+	const loudImpact = 0.3
 	for i := range iterations {
 		active := false
 		for j := range w.contacts {
@@ -116,7 +110,7 @@ func (w *World) resolveContacts() {
 			c.b.push(c.overlap.point, push.Neg())
 		}
 		if !active {
-			break // nothing changed, further iterations would do the same
+			break
 		}
 	}
 	for _, c := range w.contacts {
@@ -128,7 +122,6 @@ func (w *World) resolveContacts() {
 	w.contacts = w.contacts[:0]
 }
 
-// impact deals damage to both sides of a collision.
 func (w *World) impact(c *contact, force float32) {
 	a, b := c.a, c.b
 	at, ownerA, ownerB := c.overlap.point, a.Player(), b.Player()
@@ -141,8 +134,6 @@ func (w *World) impact(c *contact, force float32) {
 	w.damage(b, damage{force * a.dyn.percussion, at, ownerA})
 }
 
-// separation returns the impulse that stops b from approaching other along n.
-// It is negative when the bodies already move apart.
 func (b *Body) separation(other *Body, n, at Vec2) float32 {
 	d := b.dyn
 	k1 := n.Cross(at.Sub(b.Pos))
@@ -154,12 +145,11 @@ func (b *Body) separation(other *Body, n, at Vec2) float32 {
 		resist += k2*k2*o.invInertia + n.Sqr()*o.invMass
 	}
 	if resist == 0 {
-		return -1 // both have infinite mass
+		return -1
 	}
 	return 2 * speed / resist
 }
 
-// push applies an impulse at the given point.
 func (b *Body) push(at, impulse Vec2) {
 	if d := b.dyn; d != nil {
 		d.lv = d.lv.Add(impulse.Mul(d.invMass))
@@ -167,7 +157,6 @@ func (b *Body) push(at, impulse Vec2) {
 	}
 }
 
-// spinup returns the angle the body will still turn before friction stops it.
 func (d *dynamics) spinup() float32 {
 	if d.viscW <= 0 {
 		return d.av * abs(d.av) / d.dryW * 0.5
@@ -179,7 +168,6 @@ func (d *dynamics) spinup() float32 {
 	return float32(math.Copysign(float64((abs(d.av)-rest)/d.viscW), float64(d.av)))
 }
 
-// braking returns the way to a full stop along the current direction.
 func (b *Body) braking() Vec2 {
 	d := b.dyn
 	return b.Dir.Mul(d.brakingLength(d.lv.Dot(b.Dir)))
@@ -196,7 +184,6 @@ func (d *dynamics) brakingLength(v float32) float32 {
 	return v/d.viscousX - sign(v)*k*(log(d.dryX+d.viscousX*abs(v))-log(d.dryX))
 }
 
-// applyImpulse adds an impulse that acts during the next step.
 func (b *Body) applyImpulse(impulse, at Vec2) {
 	if d := b.dyn; d != nil {
 		d.impulse = d.impulse.Add(impulse)

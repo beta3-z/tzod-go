@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// TestLimitsKeepTheLanguage checks the functions that are replaced.
 func TestLimitsKeepTheLanguage(t *testing.T) {
 	for code, want := range map[string]string{
 		`local a, n = "x", 1; message(a .. n .. "y" .. 2.5)`:                                         "x1y2.5",
@@ -41,8 +40,6 @@ func TestLimitsKeepTheLanguage(t *testing.T) {
 	}
 }
 
-// TestHugeStringsAreRefused checks single instructions that would take a lot
-// of memory or time.
 func TestHugeStringsAreRefused(t *testing.T) {
 	for _, code := range []string{
 		`("x"):rep(1e9)`,
@@ -67,7 +64,6 @@ func TestHugeStringsAreRefused(t *testing.T) {
 	}
 }
 
-// liveHeap collects the garbage and returns what is left.
 func liveHeap() uint64 {
 	var m runtime.MemStats
 	runtime.GC()
@@ -75,9 +71,8 @@ func liveHeap() uint64 {
 	return m.HeapAlloc
 }
 
-// TestMemoryHogIsStopped fills the memory with allowed strings and tables.
 func TestMemoryHogIsStopped(t *testing.T) {
-	defer debug.SetGCPercent(debug.SetGCPercent(10)) // to measure less garbage
+	defer debug.SetGCPercent(debug.SetGCPercent(10))
 	for name, code := range map[string]string{
 		"strings": `hog = {}; while true do hog[#hog + 1] = ("x"):rep(2e5) .. #hog end`,
 		"tables":  `hog = {}; while true do hog = {hog, {}, {}, {}} end`,
@@ -97,12 +92,11 @@ func TestMemoryHogIsStopped(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := liveHeap()
-			// Many calls, because one of them is short.
 			e, log := start(t, "dm1", `pushcmd(function() message("alive") end, 0.5); function user.f() pushcmd(user.f); `+code+` end; pushcmd(user.f)`)
 			peak := uint64(0)
 			done := make(chan struct{})
 			var wg sync.WaitGroup
-			wg.Go(func() { // look inside of calls too
+			wg.Go(func() {
 				sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
 				for {
 					select {
@@ -122,7 +116,7 @@ func TestMemoryHogIsStopped(t *testing.T) {
 			if !e.stopped {
 				t.Fatalf("not stopped, log: %s", log)
 			}
-			if peak = max(peak, before) - before; peak > 6*memoryQuota { // with garbage and what a walk needs
+			if peak = max(peak, before) - before; peak > 6*memoryQuota {
 				t.Errorf("used %d MB", peak>>20)
 			}
 			run(e, 1)
@@ -134,7 +128,6 @@ func TestMemoryHogIsStopped(t *testing.T) {
 	}
 }
 
-// TestDelayedFunctionsDoNotBlockTheWorld queues many of them for one tick.
 func TestDelayedFunctionsDoNotBlockTheWorld(t *testing.T) {
 	e, _ := start(t, "dm1", `n = 0; for i = 1, 5000 do pushcmd(function() for i = 1, 2000 do end; n = n + 1; if n ~= i then order = "wrong" end end) end
 		user.report = function() if n < 5000 then pushcmd(user.report) else message(n .. (order or "")) end end; user.report()`)
@@ -160,7 +153,6 @@ func TestEndlessScriptsAreStoppedForGood(t *testing.T) {
 	}
 }
 
-// TestBypasses checks the ways around the limits of strings.
 func TestBypasses(t *testing.T) {
 	double := `s = "x"; for i = 1, 19 do s = s .. s end; message(#s)`
 	for name, code := range map[string]string{
@@ -198,7 +190,6 @@ func TestGmatch(t *testing.T) {
 	}
 }
 
-// TestPartsOfStringsAreCopied keeps short parts of long texts.
 func TestPartsOfStringsAreCopied(t *testing.T) {
 	for _, code := range []string{
 		`for i = 1, 1000 do keep[i] = (("x"):rep(16000) .. i):sub(1, 1) end`,
@@ -224,7 +215,6 @@ func TestPartsOfStringsAreCopied(t *testing.T) {
 	}
 }
 
-// TestOthersDoNotStopAScript allocates a lot elsewhere during calls.
 func TestOthersDoNotStopAScript(t *testing.T) {
 	e, log := start(t, "dm1", `keep = {}; for i = 1, 100 do keep[i] = ("x"):rep(2e5) .. i end; function user.f() local t = {}; for i = 1, 2e4 do t[i] = {} end; n = (n or 0) + 1 end`)
 	done := make(chan struct{})
@@ -253,13 +243,12 @@ func TestOthersDoNotStopAScript(t *testing.T) {
 	}
 }
 
-// TestEnginesHaveOwnQuotas keeps a lot of memory outside of an engine.
 func TestEnginesHaveOwnQuotas(t *testing.T) {
-	const keep = `keep = {}; for i = 1, 200 do keep[i] = ("x"):rep(2e5) .. i end` // 40 MB
+	const keep = `keep = {}; for i = 1, 200 do keep[i] = ("x"):rep(2e5) .. i end`
 	e, log := start(t, "dm1", keep+`; function user.f() local s = ""; for i = 1, 50 do s = ("x"):rep(2e5) .. i end; n = (n or 0) + 1; pushcmd(user.f) end; user.f()`)
 	others := make([][]byte, 0, 6)
 	for i := range 6 {
-		b := make([]byte, 20<<20) // another match grows
+		b := make([]byte, 20<<20)
 		b[i] = 1
 		others = append(others, b)
 		another, _ := start(t, "dm1", keep)
@@ -274,7 +263,6 @@ func TestEnginesHaveOwnQuotas(t *testing.T) {
 	runtime.KeepAlive(others)
 }
 
-// TestSizeIsRight compares the estimate with the heap.
 func TestSizeIsRight(t *testing.T) {
 	for _, code := range []string{
 		`for i = 1, 2e5 do keep[i] = {} end`,
@@ -282,7 +270,7 @@ func TestSizeIsRight(t *testing.T) {
 		`for i = 1, 1e5 do keep["key" .. i] = i end`,
 		`for i = 1, 100 do keep[i] = ("x"):rep(1e5) .. i end`,
 		`for i = 1, 5e4 do local a = i; keep[i] = function() a = a + 1 end end`,
-		`local s = ("x"):rep(1e5); for i = 1, 6e4 do keep[i] = s end`, // one string
+		`local s = ("x"):rep(1e5); for i = 1, 6e4 do keep[i] = s end`,
 	} {
 		e, _ := start(t, "dm1", "keep = {}")
 		empty := e.size(1 << 40)
@@ -291,7 +279,7 @@ func TestSizeIsRight(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		e.L.Push(f) // without a time limit
+		e.L.Push(f)
 		e.L.Call(0, 0)
 		after := liveHeap()
 		real, got := float64(after)-float64(before), float64(e.size(1<<40)-empty)

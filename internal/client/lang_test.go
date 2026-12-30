@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// TestEverythingIsTranslated looks for texts of the interface in the code.
 func TestEverythingIsTranslated(t *testing.T) {
 	texts := regexp.MustCompile(`(?:\btrf?\(|label: |title: |\.title = |(?:wall|turret|item)Class\("[a-z_]+", |\{act[A-Za-z]+, )("(?:[^"\\]|\\.)*")`)
 	files, err := filepath.Glob("*.go")

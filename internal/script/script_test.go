@@ -44,7 +44,6 @@ func run(e *Engine, seconds float64) {
 	}
 }
 
-// expect runs a script that reports its result with message().
 func expect(t *testing.T, code, want string) {
 	t.Helper()
 	e, log := start(t, "dm1", code)
@@ -74,11 +73,9 @@ func TestEndlessScriptIsStopped(t *testing.T) {
 	if !strings.Contains(log.String(), "script failed") {
 		t.Errorf("no error in the log: %s", log)
 	}
-	run(e, 0.1) // the engine still works
+	run(e, 0.1)
 }
 
-// TestTriggerMap checks the only deathmatch map that has a script: a tank in
-// the area of a trigger makes it build two walls.
 func TestTriggerMap(t *testing.T) {
 	e, log := start(t, "DM-BLOODY DAY", "")
 	w := e.World()
@@ -121,8 +118,6 @@ func scenario(t *testing.T, name string) (*Engine, *bytes.Buffer) {
 	return e, log
 }
 
-// TestBattleCity wins and loses the old campaign. Its script is original, only
-// the messages are translated.
 func TestBattleCity(t *testing.T) {
 	e, log := scenario(t, "Battle City")
 	stage := func() string { name, _ := e.Map(); return name[strings.LastIndex(name, "/")+1:] }
@@ -132,7 +127,6 @@ func TestBattleCity(t *testing.T) {
 	if n := len(e.World().Players()); n != 4 {
 		t.Fatalf("%d players, want one human and three enemies", n)
 	}
-	// Kill enemies until the next stage.
 	for i := 0; stage() == "1.map" && i < 200; i++ {
 		run(e, 0.5)
 		for _, p := range slices.Clone(e.World().Players()) {
@@ -148,7 +142,6 @@ func TestBattleCity(t *testing.T) {
 	if len(messages) == 0 || messages[len(messages)-1] != "Victory!" {
 		t.Errorf("messages: %q", messages)
 	}
-	// Destroy the base.
 	base := false
 	e.World().Bodies(func(b *sim.Body) {
 		if b.Kind == sim.KindUserObject && b.OnDestroy != "" {
@@ -179,7 +172,6 @@ func TestDemoScenario(t *testing.T) {
 	}
 }
 
-// TestDecodeOldTexts checks that mods in Windows-1251 stay readable.
 func TestDecodeOldTexts(t *testing.T) {
 	for in, want := range map[string]string{
 		"\xcf\xee\xe1\xe5\xe4\xe0!": "\u041f\u043e\u0431\u0435\u0434\u0430!",

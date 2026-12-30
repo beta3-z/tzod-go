@@ -13,8 +13,6 @@ import (
 	"tzod/internal/sim"
 )
 
-// Panels of the editor.
-
 func (e *editor) toolbar() {
 	e.panel(rect{0, 0, e.width, editorTop})
 	x := float32(6)
@@ -99,7 +97,7 @@ func (e *editor) sidebar() {
 	for i := range mapClasses {
 		c := &mapClasses[i]
 		if i == 9 || i == 13 {
-			y += 4 // groups: ground, turrets, items
+			y += 4
 		}
 		col := i % cols
 		switch {
@@ -126,7 +124,6 @@ func (e *editor) sidebar() {
 	e.properties(x, y, editorSide-16)
 }
 
-// properties shows what can be changed in the chosen object or in the brush.
 func (e *editor) properties(x, y, w float32) {
 	c, o := e.class, mapfile.Object{}
 	switch {
@@ -156,7 +153,7 @@ func (e *editor) properties(x, y, w float32) {
 	const row = 24
 	for _, p := range c.props {
 		if p.kind == propText && e.chosen < 0 && p.name != "texture" {
-			continue // names and scripts are only for certain objects
+			continue
 		}
 		if y+row > e.height-editorBottom {
 			return
@@ -198,7 +195,7 @@ func (e *editor) properties(x, y, w float32) {
 				set(p.name, mapfile.Int(1-min(1, max(0, int(value)))))
 			}
 		case propInt, propFloat:
-			n := int(value / p.step) // what is seen is in steps
+			n := int(value / p.step)
 			shown := fmt.Sprint(n)
 			if p.name == "team" && n == 0 {
 				shown = e.tr("none")
@@ -260,9 +257,6 @@ func (e *editor) status() {
 	}
 }
 
-// Windows.
-
-// answers draws buttons at the bottom of a window and returns the pressed one.
 func (e *editor) answers(r rect, list ...string) int {
 	const w, h = 120, 28
 	x := r.x + r.w - float32(len(list))*(w+8) + 8
@@ -378,12 +372,12 @@ func (e *editor) saveWindow() {
 		e.name, e.dialog, e.focus = e.form.name, nil, ""
 		e.save(then)
 		if e.doc.changed() {
-			e.name = before // it has failed
+			e.name = before
 		}
 	case answer == 1:
 		e.dialog, e.focus = nil, ""
 	case enter:
-		e.focus = "name" // correct it or press the button
+		e.focus = "name"
 	}
 }
 

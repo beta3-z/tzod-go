@@ -24,7 +24,6 @@ struct FileStream : FS::Stream {
   void Write(const void*,size_t) override {}
   void Seek(long long a,unsigned o) override { fseek(f,a,o);} 
   long long Tell() const override { return ftell(f);} };
-// Random overlaps of a tank with whole and cut walls.
 static void collisions(unsigned seed){
   auto rnd=[&]{ seed=seed*214013u+2531011u; return float((seed>>16)&0xffff)/65536; };
   World w(RectRB{0,0,16,16},true);
@@ -37,8 +36,6 @@ static void collisions(unsigned seed){
     wall.Kill(w);
   }
 }
-// A whole match on an untouched map: random drivers and maybe a bot. Prints the
-// state of the random generator, so any difference in the logic is visible.
 static void match(const char*map,int players,int bot,unsigned seed,int ticks){
   FileStream s(map); MapFile file(s,false); int W=0,H=0,L=0,T=0;
   file.getMapAttribute("width",W);file.getMapAttribute("height",H);file.getMapAttribute("west_bound",L);file.getMapAttribute("north_bound",T);
@@ -58,8 +55,6 @@ static void match(const char*map,int players,int bot,unsigned seed,int ticks){
   }
   exit(0);
 }
-// A shooting range: one tank with the given weapon, a moving target, walls,
-// crates and maybe a turret.
 static void range(const char*kind,int boosted,unsigned seed,int ticks){
   World w(RectRB{0,0,32,32},true); w.Seed(seed);
   auto &types=RTTypes::Inst();

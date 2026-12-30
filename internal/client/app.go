@@ -27,24 +27,23 @@ import (
 	"tzod/internal/sim"
 )
 
-const viewHeight = 768 // the picture has this height on any screen
+const viewHeight = 768
 
 func itoa(n int) string { return strconv.Itoa(n) }
 
-// assets are loaded once.
 type assets struct {
-	lang     string // see languages
+	lang     string
 	data     fs.FS
-	user     fs.FS // files of the player, may be nil
+	user     fs.FS
 	sprites  sprites
 	sounds   *soundBank
 	lights   lights
 	maps     []string
-	ownMaps  []string        // of the player
-	draft    *server.MapFile // is being tried from the editor
+	ownMaps  []string
+	draft    *server.MapFile
 	previews previews
-	received map[[32]byte][]byte // maps from the server by hashes, only in memory
-	names    bool                // over tanks
+	received map[[32]byte][]byte
+	names    bool
 	skins    []string
 }
 
@@ -72,20 +71,19 @@ func loadAssets(data fs.FS) (*assets, error) {
 	return a, nil
 }
 
-// Options come from the command line.
 type Options struct {
 	Data     fs.FS
-	Server   string        // where the page has come from, in a browser
-	Connect  string        // join this server at once
-	Password string        // for Connect
-	Play     string        // start a game with bots on this map at once
-	Scenario string        // start this scenario at once
-	Bots     int           // for Play, -1 is as in the settings
-	Night    bool          // for Play
-	Demo     bool          // the computer presses the keys
-	Lag      time.Duration // artificial network delay
-	Shot     string        // save a picture to this file and quit
-	ShotAt   time.Duration // when to do it
+	Server   string
+	Connect  string
+	Password string
+	Play     string
+	Scenario string
+	Bots     int
+	Night    bool
+	Demo     bool
+	Lag      time.Duration
+	Shot     string
+	ShotAt   time.Duration
 }
 
 type app struct {
@@ -94,11 +92,11 @@ type app struct {
 	assets    *assets
 	link      *link
 	game      *game
-	menu      page // nil while playing or editing
+	menu      page
 	shell     shell
-	home      page // where to go after a game
+	home      page
 	tiers     []tier
-	mission   *campaignGame // nil if it is not the campaign
+	mission   *campaignGame
 	won       bool
 	editor    *editor
 	notice    string
@@ -106,28 +104,27 @@ type app struct {
 	chat      *string
 	lightsOff bool
 	aim       aim
-	final     *ebiten.Image // the whole screen with the crosshair
+	final     *ebiten.Image
 	demo      sim.Control
 	ticks     int
 	shot      bool
 	quit      bool
 	debug     bool
-	server    string // address of the remote server, or empty
+	server    string
 	retries   int
-	wanted    *protocol.Welcome // the round whose map we wait for
-	waiting   bool              // the page about it covers the game
-	passwords map[string]string // of servers by addresses, they are never saved
-	lock      string            // password of our server
+	wanted    *protocol.Welcome
+	waiting   bool
+	passwords map[string]string
+	lock      string
 }
 
-// Run opens the window and returns when the player quits.
 func Run(opt Options) error {
 	set, err := loadSettings()
 	if err != nil {
 		slog.Warn("settings are not loaded", "err", err)
 	}
 	if opt.Shot != "" {
-		set.Volume, set.Music = 0, 0 // nobody listens
+		set.Volume, set.Music = 0, 0
 	}
 	if opt.Server != "" {
 		set.Address = opt.Server
@@ -170,7 +167,6 @@ func Run(opt Options) error {
 	return err
 }
 
-// remember puts an address before the others.
 func remember(list []string, address string) []string {
 	const most = 6
 	list = append([]string{address}, slices.DeleteFunc(slices.Clone(list), func(s string) bool { return s == address })...)
@@ -207,8 +203,6 @@ func (a *app) join(address string) {
 	a.link = connect(normalizeAddress(address), a.passwords[address], a.hello(), a.opt.Lag)
 }
 
-// start runs a server with the chosen settings and joins it. The chosen map
-// goes first, then the rest of them in turn.
 func (a *app) start(addr string) {
 	a.leave("")
 	maps, err := a.assets.mapRotation(a.set.Map, addr != "")
@@ -226,7 +220,6 @@ func (a *app) play(addr string, maps []server.MapFile) {
 	})
 }
 
-// host runs a server in this process and joins it.
 func (a *app) host(addr string, hello protocol.Hello, cfg server.Config) {
 	cfg.MaxPlayers, cfg.Seed, cfg.StartScripts, cfg.Log = 16, rand.Uint32(), startScripts, slog.Default()
 	if addr != "" {
@@ -245,7 +238,6 @@ func startScripts(w *sim.World, m *mapfile.Map) (server.Scripts, error) {
 	return script.StartMap(w, m, "", slog.Default())
 }
 
-// startScenario runs a scenario from the campaign directory.
 func (a *app) startScenario(file string) {
 	a.leave("")
 	code, err := fs.ReadFile(a.assets.data, file)
@@ -270,12 +262,11 @@ func (a *app) fail(err error) {
 	a.leave(a.assets.trf("Error: %s", a.assets.tr(err.Error())))
 }
 
-// leave returns to the main menu.
 func (a *app) leave(notice string) {
 	if a.link != nil {
 		a.link.cancel()
 		go func(in <-chan protocol.Message) {
-			for range in { // let the connection finish
+			for range in {
 			}
 		}(a.link.in)
 		a.link = nil
@@ -290,7 +281,7 @@ func (a *app) leave(notice string) {
 	a.open(a.home)
 	a.notice = notice
 	if a.editor != nil {
-		a.menu = nil // go back to the map
+		a.menu = nil
 		if notice != "" {
 			a.editor.warn(notice)
 			a.notice = ""
@@ -337,7 +328,7 @@ func (a *app) Update() error {
 		}
 	}
 	if a.paused() && a.ticks%sim.TickRate == 0 {
-		a.link.send(&protocol.Input{Seq: a.game.seq}) // show that we are still here
+		a.link.send(&protocol.Input{Seq: a.game.seq})
 	}
 	if g := a.game; g != nil && !a.paused() {
 		in := g.control(a.controls())
@@ -351,8 +342,6 @@ func (a *app) Update() error {
 	return nil
 }
 
-// aiming reports whether the mouse aims the gun now, so there is a crosshair
-// instead of the usual cursor.
 func (a *app) aiming() bool {
 	return a.game != nil && a.menu == nil && a.chat == nil && ebiten.IsFocused()
 }
@@ -367,28 +356,24 @@ func (a *app) showCursor(show bool) {
 	}
 }
 
-// editing reports whether the editor is on the screen. While a map is being
-// tried, the editor waits.
 func (a *app) editing() bool { return a.editor != nil && a.link == nil && a.menu == nil }
 
 func (a *app) openEditor() {
 	a.editor = newEditor(a.assets, a.try, func() {
 		a.editor = nil
-		a.assets.previews.pictures = nil // maps may have changed
+		a.assets.previews.pictures = nil
 		a.home = nil
 		a.open((*shell).mainPage)
 	})
 	a.menu = nil
 }
 
-// try plays a map from the editor.
 func (a *app) try(name string, data []byte) {
 	a.leave("")
 	a.assets.draft = &server.MapFile{Name: name, Data: data}
 	a.play("", []server.MapFile{*a.assets.draft})
 }
 
-// alone reports whether the game can be paused.
 func (a *app) alone() bool {
 	return a.link != nil && a.link.match != nil && a.game != nil && len(a.game.humans()) < 2
 }
@@ -405,7 +390,6 @@ func (g *game) humans() []protocol.Player {
 	return slices.DeleteFunc(slices.Clone(g.order), func(p protocol.Player) bool { return p.Bot })
 }
 
-// receive handles everything that has come from the server.
 func (a *app) receive() {
 	for a.link != nil {
 		select {
@@ -459,7 +443,7 @@ func (a *app) message(m protocol.Message) error {
 		if err != nil {
 			return err
 		}
-		g.seq = seq // the server remembers the numbers of inputs
+		g.seq = seq
 		if starting || a.game.welcome.Map != w.Map {
 			g.say(a.assets.trf("Map %s", strings.TrimSuffix(path.Base(w.Map), path.Ext(w.Map))))
 		}
@@ -480,7 +464,7 @@ func (a *app) message(m protocol.Message) error {
 		if m, ok := m.(*protocol.Map); ok {
 			return a.takeMap(m)
 		}
-		return nil // Welcome comes again after the map
+		return nil
 	}
 	g := a.game
 	if g == nil {
@@ -511,7 +495,6 @@ func (a *app) message(m protocol.Message) error {
 	return nil
 }
 
-// askMap asks the server for the map of the round and waits for it.
 func (a *app) askMap(w *protocol.Welcome) {
 	if a.wanted == nil {
 		a.waiting = a.menu == nil
@@ -524,8 +507,6 @@ func (a *app) askMap(w *protocol.Welcome) {
 	a.link.send(&protocol.MapRequest{Hash: w.MapHash})
 }
 
-// takeMap keeps the map that the server has sent. It stays in memory until the
-// player leaves: a file from a stranger must not get to the disk by itself.
 func (a *app) takeMap(m *protocol.Map) error {
 	if len(m.Packed) == 0 {
 		return errors.New(a.assets.trf("the server cannot send the map %q", a.wanted.Map))
@@ -537,7 +518,7 @@ func (a *app) takeMap(m *protocol.Map) error {
 	if sha256.Sum256(data) != a.wanted.MapHash {
 		return errors.New("the server sent another map")
 	}
-	const most = 8 // the server may change maps forever
+	const most = 8
 	if a.assets.received == nil || len(a.assets.received) >= most {
 		a.assets.received = map[[32]byte][]byte{}
 	}
@@ -568,7 +549,6 @@ func axis(minus, plus bool) (v float32) {
 	return v
 }
 
-// controls turns keys and the mouse into what the tank must do.
 func (a *app) controls() sim.Control {
 	g := a.game
 	if a.opt.Demo {
@@ -576,7 +556,7 @@ func (a *app) controls() sim.Control {
 	}
 	c := sim.Control{Light: g.welcome.Night && !a.lightsOff}
 	if !g.alive {
-		a.aim.step(sim.BodyState{}, 0) // no gun, so the circle shrinks
+		a.aim.step(sim.BodyState{}, 0)
 	}
 	if a.menu != nil || a.chat != nil || !g.alive {
 		return c
@@ -588,7 +568,7 @@ func (a *app) controls() sim.Control {
 		c.Steering = sim.Vec2{X: axis(left, right), Y: axis(up, down)}.Norm()
 		c.Gas = c.Steering.Dot(dir)
 		if c.Gas > 0 && c.Gas < math.Sqrt2/2 && g.predictor.Blocked() {
-			c.Gas = -1 // drive away from the wall to turn
+			c.Gas = -1
 		}
 	} else {
 		c.Gas = axis(down, up)
@@ -615,10 +595,8 @@ func (a *app) controls() sim.Control {
 	return c
 }
 
-// keysAim is how far from the tank the crosshair is without the mouse.
 const keysAim = 250
 
-// turnGun returns where to turn the gun, relative to the tank.
 func turnGun(left, center, right bool, now float32) (turn bool, angle float32) {
 	switch {
 	case center || left && right:
@@ -631,7 +609,6 @@ func turnGun(left, center, right bool, now float32) (turn bool, angle float32) {
 	return false, 0
 }
 
-// aimPoint returns where the crosshair is on the picture.
 func (a *app) aimPoint() (x, y float64) {
 	if !a.set.AimKeys {
 		x, y := ebiten.CursorPosition()
@@ -643,7 +620,6 @@ func (a *app) aimPoint() (x, y float64) {
 	return float64(p.X), float64(p.Y)
 }
 
-// demoControls drives at random and shoots at the nearest tank.
 func (a *app) demoControls() sim.Control {
 	g := a.game
 	if a.ticks%50 == 0 {
@@ -676,8 +652,6 @@ func (a *app) Draw(screen *ebiten.Image) {
 		splash := a.assets.sprites.get("gui_splash")
 		k := max(float64(size.X)/float64(splash.width), float64(size.Y)/float64(splash.height))
 		w, h := float64(splash.width)*k, float64(splash.height)*k
-		// The title is to the right of the menu, and the place before it is
-		// covered by the empty edge of the same picture.
 		const aside = 185
 		for _, x := range [2]float64{aside - w, aside} {
 			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
@@ -705,14 +679,11 @@ func (a *app) Draw(screen *ebiten.Image) {
 	}
 }
 
-// DrawFinalScreen puts the picture on the screen and the crosshair over it.
 func (a *app) DrawFinalScreen(screen ebiten.FinalScreen, picture *ebiten.Image, place ebiten.GeoM) {
 	if !a.aiming() {
 		ebiten.DefaultDrawFinalScreen(screen, picture, place)
 		return
 	}
-	// The screen must be drawn at once: it is cleared if anything is drawn
-	// elsewhere in between, and the crosshair needs that.
 	size := screen.Bounds().Size()
 	if a.final == nil || a.final.Bounds().Size() != size {
 		a.final = ebiten.NewImage(size.X, size.Y)
@@ -739,7 +710,6 @@ func (a *app) drawDebug(screen *ebiten.Image) {
 	drawText(screen, a.assets.sprites.get("font_small"), text, 8, float32(screen.Bounds().Dy())-20, alignLeft, tint{1, 1, 0.4, 1})
 }
 
-// localAddresses returns addresses of this computer in local networks.
 func localAddresses() []string {
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {

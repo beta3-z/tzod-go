@@ -9,21 +9,17 @@ import (
 	"tzod/internal/sim"
 )
 
-// Pictures of maps are drawn by the game when they are needed for the first
-// time, one in a frame.
-
 const (
 	previewWidth  = 256
 	previewHeight = 192
 )
 
 type previews struct {
-	pictures map[string]*ebiten.Image // nil values are broken maps
-	busy     bool                     // one has been drawn in this frame
+	pictures map[string]*ebiten.Image
+	busy     bool
 	buffer   *ebiten.Image
 }
 
-// preview returns the picture of a map, or nil if there is none yet.
 func (a *assets) preview(name string) *ebiten.Image {
 	p := &a.previews
 	if img, ok := p.pictures[name]; ok || p.busy {
@@ -50,7 +46,6 @@ func (a *assets) drawPreview(m *mapfile.Map) *ebiten.Image {
 	k := min(previewWidth/(right-left), previewHeight/(bottom-top))
 	img := ebiten.NewImage(max(1, int((right-left)*k)), max(1, int((bottom-top)*k)))
 
-	// A map may be larger than any picture can be, so draw it by parts.
 	const part = 1024
 	p := &a.previews
 	if p.buffer == nil {

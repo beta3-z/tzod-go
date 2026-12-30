@@ -14,12 +14,8 @@ import (
 	"tzod/internal/sim"
 )
 
-// Maps made by the player are kept apart from those of the game, so updates
-// and mistakes do not spoil anything. They come first if the names are equal.
-
 func mapPath(name string) string { return "maps/" + name + ".tzod" }
 
-// findMaps makes the list of all maps.
 func (a *assets) findMaps() error {
 	list := func(files fs.FS) ([]string, error) {
 		if files == nil {
@@ -44,7 +40,6 @@ func (a *assets) findMaps() error {
 	return nil
 }
 
-// mapVersions returns all files with this path, the preferred one first.
 func (a *assets) mapVersions(file string) [][]byte {
 	var found [][]byte
 	if a.draft != nil && file == mapPath(a.draft.Name) {
@@ -61,7 +56,6 @@ func (a *assets) mapVersions(file string) [][]byte {
 	return found
 }
 
-// sameMap returns the version of the map with this hash, or nil.
 func (a *assets) sameMap(file string, hash [32]byte) []byte {
 	if data := a.received[hash]; data != nil {
 		return data
@@ -82,15 +76,11 @@ func (a *assets) readMap(name string) ([]byte, error) {
 	return found[0], nil
 }
 
-// isStock reports whether the map comes with the game.
 func (a *assets) isStock(name string) bool {
 	_, err := fs.Stat(a.data, mapPath(name))
 	return err == nil
 }
 
-// hasOwn reports whether saving a map with this name would replace a map of the
-// player. The file system knows better which names are equal: many of them
-// ignore the case of letters.
 func (a *assets) hasOwn(name string) bool {
 	if a.user == nil {
 		return false
@@ -99,7 +89,6 @@ func (a *assets) hasOwn(name string) bool {
 	return err == nil
 }
 
-// playable reports whether a match can be started on the map.
 func playable(data []byte) error {
 	m, err := mapfile.Parse(data)
 	if err != nil {
@@ -112,8 +101,6 @@ func playable(data []byte) error {
 	return err
 }
 
-// mapRotation returns all maps beginning with the given one. Broken maps of the
-// player are left out, and for a public game those that cannot be sent too.
 func (a *assets) mapRotation(name string, public bool) ([]server.MapFile, error) {
 	var list []server.MapFile
 	first := max(0, slices.Index(a.maps, name))
@@ -136,7 +123,6 @@ func (a *assets) mapRotation(name string, public bool) ([]server.MapFile, error)
 	return list, nil
 }
 
-// checkMapName returns an error to show, or nil.
 func (a *assets) checkMapName(name string) error {
 	switch {
 	case strings.TrimSpace(name) == "":

@@ -9,16 +9,13 @@ import (
 
 var errNonsense = errors.New("the server sent impossible numbers")
 
-// possible reports whether a point can be in the game. Anyone can run a
-// server, and with huge coordinates the client would draw forever.
 func (g *game) possible(p sim.Vec2) bool {
 	const far = 1 << 14
 	return p.X > g.left-far && p.X < g.right+far && p.Y > g.top-far && p.Y < g.bottom+far
 }
 
-// checkTick refuses times that are too large to count seconds from them.
 func checkTick(tick uint64) error {
-	if tick > 1<<40 { // it takes centuries
+	if tick > 1<<40 {
 		return errNonsense
 	}
 	return nil
@@ -29,7 +26,7 @@ func (g *game) checkBodies(list []sim.BodyState) error {
 		if !g.possible(b.Pos) || !(abs(b.Dir.X) < 2) || !(abs(b.Dir.Y) < 2) {
 			return errNonsense
 		}
-		const slowest = 60 // seconds, no weapon reloads so long
+		const slowest = 60
 		if !(b.Reload >= 0 && b.Reload <= slowest) {
 			return errNonsense
 		}
@@ -58,7 +55,6 @@ func (g *game) check(s *protocol.Snapshot) error {
 		}
 	}
 	for _, e := range s.Events {
-		// Dir is the other end of a ray for some events.
 		if (e.Pos != sim.Vec2{} && !g.possible(e.Pos)) || !(e.Dir.Len() < 1<<17) {
 			return errNonsense
 		}

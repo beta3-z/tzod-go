@@ -15,25 +15,21 @@ const (
 	speedBFG        = 500
 	speedFire       = 600
 
-	ramPercussion = 8
-	ramForce      = 2500
-	ramJetDamage  = 100
-	ramJetLength  = 50
-	// MinigunCooling is how many seconds a hot minigun needs to be accurate again.
+	ramPercussion  = 8
+	ramForce       = 2500
+	ramJetDamage   = 100
+	ramJetLength   = 50
 	MinigunCooling = 3
 
-	// How far shots go astray: radians to each side, or the speed added in a
-	// random direction.
-	spreadMinigun    = 0.07 // of a hot one
+	spreadMinigun    = 0.07
 	spreadRocket     = 0.05
 	spreadAutoCannon = 0.01
-	spreadSpark      = 0.03 // every sparkTrail pixels
+	spreadSpark      = 0.03
 	strayTankBullet  = 50
 	strayPlasma      = 20
 	strayDisk        = 10
 
-	// Places of the barrels.
-	rocketRack     = 15 // width
+	rocketRack     = 15
 	autoCannonSide = 9
 	gaussSide      = 5
 	zippoCooling   = 1
@@ -44,22 +40,21 @@ const (
 	towerBrake     = 30.1
 )
 
-// aim tells bots how to use a weapon.
 type aim struct {
-	maxAngle     float32 // cosine
-	speed        float32 // of the projectile, 0 when there is no need to lead
+	maxAngle     float32
+	speed        float32
 	near, far    float32
-	critical     float32 // closer than this it is dangerous for the shooter
-	wallPenalty  int     // path cost multiplier through brick walls
-	wallPenaltyB int     // the same with a booster
+	critical     float32
+	wallPenalty  int
+	wallPenaltyB int
 }
 
 type weaponSpec struct {
 	name   string
-	muzzle Vec2 // where the shot appears, along and across the gun
+	muzzle Vec2
 	reload func(boosted bool) float32
 	series func(boosted bool) (length int, reload float32)
-	keepOn func(boosted bool) bool // finish the series without the trigger
+	keepOn func(boosted bool) bool
 	adjust func(c *tankClass)
 	shoot  func(w *World, p *Pickup, b *Body, dir Vec2, boosted bool)
 	aim    aim
@@ -67,7 +62,6 @@ type weaponSpec struct {
 
 func always(x float32) func(bool) float32 { return func(bool) float32 { return x } }
 
-// weaponKinds is the order in which the original registers weapons.
 var weaponKinds = []Kind{
 	KindRockets, KindAutoCannon, KindCannon, KindPlasma, KindGauss,
 	KindRam, KindBFG, KindRipper, KindMinigun, KindZippo,
@@ -186,7 +180,7 @@ func init() {
 				c.maxSpeed *= 1.11
 			},
 			shoot: func(w *World, p *Pickup, b *Body, dir Vec2, boosted bool) {
-				if p.weapon.shots > 0 { // the first one only charges the gun
+				if p.weapon.shots > 0 {
 					w.launch(KindBFGCore, p.Pos.Add(dir.Mul(16)), dir.Mul(speedBFG), b, b.tank.player, boosted)
 				}
 			},
@@ -281,32 +275,30 @@ func shootMinigun(w *World, p *Pickup, b *Body, dir Vec2, boosted bool) {
 	spread := g.heat * spreadMinigun / MinigunCooling
 	a := dir.Rotate(Direction(w.randomFloat(spread*2) - spread))
 	a = a.Mul(1 - w.randomFloat(0.2))
-	// The shake is random, so a client that guessed it would only be wrong twice.
 	if !boosted && w.randomFloat(MinigunCooling*5) < g.heat-MinigunCooling*0.2 && !w.ghost {
-		b.dyn.momentum += 3000 * (w.randomFloat(1) - 0.5) // a hot gun shakes the tank
+		b.dyn.momentum += 3000 * (w.randomFloat(1) - 0.5)
 	}
 	w.launch(KindBullet, p.Pos.Add(a.Mul(18)), a.Mul(speedBullet), b, b.tank.player, boosted)
 }
 
-// weapon is the state of a pickup that is a weapon.
 type weapon struct {
 	spec       *weaponSpec
-	gun        rotator // angle is relative to the tank
+	gun        rotator
 	booster    *Pickup
 	trigger    bool
 	stay       float32
 	detachedAt float64
 
-	shots    int // in the current series
+	shots    int
 	lastShot float64
 	loading  *timer
-	nextShot float64 // absolute time of the next shot, when loading is set
+	nextShot float64
 	muzzle   Vec2
 	heat     float32
 
-	fuel  float32 // ram
+	fuel  float32
 	ready bool
-	burn  float32 // boosted zippo
+	burn  float32
 }
 
 func (g *weapon) cooled(now float64) float32 {
@@ -353,7 +345,6 @@ func (w *World) detachWeapon(p *Pickup) {
 	g.trigger = false
 }
 
-// setWeapon mounts a weapon, which changes the characteristics of the tank.
 func (w *World) setWeapon(b *Body, p *Pickup) {
 	t := b.tank
 	if t.shield != nil && t.shield.defaultItem {
@@ -384,7 +375,6 @@ func (w *World) setBooster(p, booster *Pickup) {
 	p.weapon.booster = booster
 }
 
-// pull sets the trigger. It is called on every step of the tank.
 func (w *World) pull(p *Pickup, on bool) {
 	g := p.weapon
 	g.trigger = on
@@ -435,8 +425,6 @@ func (w *World) shoot(p *Pickup) (reload float32, ok bool) {
 	return seriesReload, true
 }
 
-// ReloadTime returns the seconds until the weapon of a body can fire again.
-// It is zero for a weapon that is ready or for a body without one.
 func (w *World) ReloadTime(b *Body) float32 {
 	if b.tank == nil || b.tank.weapon == nil {
 		return 0
@@ -513,7 +501,6 @@ func (w *World) stepRam(p *Pickup, dt float32) {
 	}
 }
 
-// burnAround surrounds the owner of a boosted flamethrower with fire.
 func (w *World) burnAround(p *Pickup, dt float32) {
 	g := p.weapon
 	for g.burn += dt; g.burn > 0; g.burn -= 0.01 {

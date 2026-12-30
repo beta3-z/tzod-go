@@ -1,17 +1,15 @@
 package sim
 
-// Control is what a player or a bot wants the tank to do.
 type Control struct {
-	Steering     Vec2    // desired direction in the world, length up to 1
-	Gas          float32 // from -1 to 1
-	WeaponAngle  float32 // relative to the tank
+	Steering     Vec2
+	Gas          float32
+	WeaponAngle  float32
 	RotateWeapon bool
 	Attack       bool
 	Pickup       bool
 	Light        bool
 }
 
-// sanitize makes a control received from outside safe to simulate.
 func (c Control) sanitize() Control {
 	if !c.Steering.finite() {
 		c.Steering = Vec2{}
@@ -40,12 +38,11 @@ type tank struct {
 	weapon    *Pickup
 	shield    *Pickup
 	shieldHit float64
-	shocks    int // shock items waiting for the discharge
+	shocks    int
 
-	shotSerial uint32 // number of the last shot, for matching events and effects
+	shotSerial uint32
 }
 
-// tankClass holds the driving characteristics of a tank.
 type tankClass struct {
 	health                float32
 	percussion, fragility float32
@@ -57,7 +54,6 @@ type tankClass struct {
 	maxSpeed              float32
 }
 
-// DefaultTankClass is used when a player asks for an unknown class.
 const DefaultTankClass = "default"
 
 var tankClasses = map[string]tankClass{
@@ -87,7 +83,6 @@ func newTank(p *Player, c tankClass, pos Vec2) *Body {
 	return b
 }
 
-// setClass changes the characteristics, keeping the share of health.
 func (b *Body) setClass(c *tankClass) {
 	b.halfLength, b.halfWidth = c.length/2, c.width/2
 	b.Health, b.HealthMax = c.health*b.Health/b.HealthMax, c.health
@@ -100,7 +95,6 @@ func (b *Body) setClass(c *tankClass) {
 	b.tank.rotatePower = c.inertia * c.maxRotSpeed * (c.viscW*c.maxRotSpeed + c.dryW)
 }
 
-// maxSpeed returns the speed at which friction eats all the engine power.
 func (b *Body) maxSpeed() float32 {
 	d := b.dyn
 	return max(0, (sqrt(d.dryX*d.dryX+d.viscousX*b.tank.enginePower*d.invMass*4)-d.dryX)/(d.viscousX*2))
@@ -121,12 +115,10 @@ func (w *World) stepTank(b *Body, dt float32) {
 	}
 }
 
-// drive turns the control into forces.
 func (b *Body) drive() {
 	d, t := b.dyn, b.tank
 
 	if power := t.enginePower * abs(t.control.Gas); power > 1e-5 {
-		// Power is limited by the engine at speed and by the grip at start.
 		speed := abs(b.Dir.Dot(d.lv))
 		force := d.dryY / d.invMass
 		if power < force*speed {

@@ -9,19 +9,15 @@ import (
 	"strings"
 )
 
-// Constructors of values.
-
 func Int(x int) Value       { return Value{Type: TypeInt, Int: int32(x)} }
 func Float(x float32) Value { return Value{Type: TypeFloat, Float: x} }
 func Text(s string) Value   { return Value{Type: TypeString, Text: s} }
 
-// NewObject returns an object without properties.
 func NewObject(name string) Object {
 	c := &class{name: name}
 	return Object{class: c}
 }
 
-// Get returns a property of any type.
 func (o Object) Get(name string) (Value, bool) {
 	i := slices.IndexFunc(o.class.props, func(p property) bool { return p.name == name })
 	if i < 0 {
@@ -30,8 +26,6 @@ func (o Object) Get(name string) (Value, bool) {
 	return o.values[i], true
 }
 
-// With returns a copy of the object with a property changed or added. The
-// object itself stays the same.
 func (o Object) With(name string, v Value) Object {
 	i := slices.IndexFunc(o.class.props, func(p property) bool { return p.name == name })
 	if i >= 0 && o.class.props[i].typ == v.Type {
@@ -39,7 +33,6 @@ func (o Object) With(name string, v Value) Object {
 		o.values[i] = v
 		return o
 	}
-	// Other objects share the class, so it cannot be changed.
 	c := &class{name: o.class.name, props: slices.Clone(o.class.props)}
 	o.values = slices.Clone(o.values)
 	if i >= 0 {
@@ -51,17 +44,13 @@ func (o Object) With(name string, v Value) Object {
 	return o
 }
 
-// Equal reports whether the objects are written in the same way.
 func (o Object) Equal(other Object) bool {
 	return o.class.name == other.class.name && slices.Equal(o.class.props, other.class.props) && slices.Equal(o.values, other.values)
 }
 
-// Encode returns the contents of a map file, which the original game can read
-// too.
 func (m *Map) Encode() ([]byte, error) {
 	w := &writer{}
 	w.chunk(chunkHeaderOpen, 0)()
-	// The original writes attributes by types and then by names.
 	for _, typ := range []Type{TypeInt, TypeFloat, TypeString} {
 		for _, name := range slices.Sorted(maps.Keys(m.Attrs)) {
 			v := m.Attrs[name]
@@ -103,7 +92,6 @@ func (m *Map) Encode() ([]byte, error) {
 	return w.data, w.err
 }
 
-// key is the same for classes with the same definition.
 func (c *class) key() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%q", c.name)
@@ -113,7 +101,6 @@ func (c *class) key() string {
 	return b.String()
 }
 
-// writer keeps the first error.
 type writer struct {
 	data []byte
 	err  error
@@ -129,8 +116,6 @@ func (w *writer) string(s string) {
 	w.data = append(w.data, s...)
 }
 
-// chunk begins a chunk. Call the result at its end to write the size. The
-// original counts some chunks without the first number, whose size is given.
 func (w *writer) chunk(sig string, without int) (end func()) {
 	w.data = append(w.data, sig...)
 	w.uint32(0)

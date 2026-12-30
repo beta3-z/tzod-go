@@ -25,7 +25,7 @@ func (s *shell) mainPage() {
 		{label: "Play with bots", tip: s.tr("Choose a map, opponents and rules"), act: func() { a.open((*shell).setupPage) }},
 		{label: "Join a server", tip: s.tr("Play with others"), act: func() { a.open((*shell).joinPage) }},
 	}
-	if canHost { // not in a browser
+	if canHost {
 		list = append(list,
 			entry{label: "Host a server", tip: s.tr("Others can join the game on this computer"), act: func() { a.open((*shell).hostPage) }},
 			entry{label: "Map editor", act: a.openEditor})
@@ -47,7 +47,6 @@ func (s *shell) mainPage() {
 		y += h + gap
 	}
 
-	// The tank of the player leads to its settings.
 	card := rect{s.width - 260, s.height - 130, 220, 90}
 	if s.press(card, false, s.tr("Name, tank and team")) {
 		s.tab = 0
@@ -65,8 +64,6 @@ func className(class string) string {
 	}
 	return "normal"
 }
-
-// Setup of a game.
 
 func (s *shell) setupPage() { s.setup(false) }
 func (s *shell) hostPage()  { s.setup(true) }
@@ -141,7 +138,6 @@ const maxPassword = 40
 
 var difficulties = [3]string{"easy", "medium", "hard"}
 
-// count is a number whose zero means that there is no limit or team.
 func (s *shell) count(id string, r rect, value *int, most int) {
 	shown := itoa(*value)
 	if *value == 0 {
@@ -152,7 +148,6 @@ func (s *shell) count(id string, r rect, value *int, most int) {
 
 const maxBots = 15
 
-// roster lets the player change every bot.
 func (s *shell) roster(x float32, y *float32, w, bottom float32) {
 	set := &s.a.set
 	row := min(28, (bottom-*y-30)/float32(max(1, len(set.Roster))))
@@ -191,7 +186,6 @@ func (s *shell) roster(x float32, y *float32, w, bottom float32) {
 	}
 }
 
-// mapGrid shows pictures of maps to choose from.
 func (s *shell) mapGrid(r rect, chosen *string) {
 	s.label(r.x, r.y+6, s.tr("Search"), alignLeft, opaque)
 	if s.field("filter", rect{r.x + 70, r.y, min(260, r.w-70), 24}, &s.filter, 40) {
@@ -241,7 +235,7 @@ func (s *shell) mapGrid(r rect, chosen *string) {
 	if len(found) == 0 {
 		s.label(r.x+r.w/2, area.y+40, s.tr("Nothing is found"), alignCenter, fade(0.6))
 	}
-	if lines > rows { // where we are in the list
+	if lines > rows {
 		bar := rect{r.x + r.w - 4, area.y, 4, area.h}
 		part := bar.h * float32(rows) / float32(lines)
 		at := bar.y + (bar.h-part)*float32(s.scroll)/float32(lines-rows)
@@ -251,8 +245,6 @@ func (s *shell) mapGrid(r rect, chosen *string) {
 		})
 	}
 }
-
-// Campaign.
 
 func (s *shell) campaignPage() {
 	a := s.a
@@ -269,7 +261,7 @@ func (s *shell) campaignPage() {
 		}
 	}
 
-	files, _ := fs.Glob(s.data, "campaign/*.lua") // the pattern is correct
+	files, _ := fs.Glob(s.data, "campaign/*.lua")
 	most := 1
 	for _, t := range a.tiers {
 		most = max(most, len(t.missions))
@@ -316,7 +308,6 @@ func (s *shell) campaignPage() {
 	}
 }
 
-// resultPage is shown after a battle of the campaign.
 func (s *shell) resultPage() {
 	a := s.a
 	if a.mission == nil || a.game == nil {
@@ -372,8 +363,6 @@ func (s *shell) resultPage() {
 	}
 }
 
-// Network.
-
 func (s *shell) joinPage() {
 	a := s.a
 	area, leave := s.head(s.tr("Join a server"))
@@ -393,7 +382,6 @@ func (s *shell) joinPage() {
 		to = strings.TrimSpace(a.set.Address)
 	}
 	y += 40
-	// Every server has its own password, so it is never shown to another one.
 	server := strings.TrimSpace(a.set.Address)
 	password := a.passwords[server]
 	s.label(x, y+8, s.tr("Password"), alignLeft, opaque)
@@ -469,8 +457,6 @@ func (s *shell) pausePage() {
 		resume()
 	}
 }
-
-// Settings.
 
 func (s *shell) openSettings(from page) {
 	s.a.open((*shell).settingsPage)
@@ -574,7 +560,7 @@ func (s *shell) controlsTab(r rect) {
 			}
 			if s.button(rect{x + float32(i)*158, y, 150, row - 4}, text, waits, "") {
 				s.binding, s.place = act.id, i
-				s.in.keys = nil // the key that has pressed this button
+				s.in.keys = nil
 			}
 		}
 		y += row
@@ -596,7 +582,6 @@ func keyLabel(k ebiten.Key) string {
 	return strings.TrimPrefix(strings.TrimPrefix(k.String(), "Digit"), "Arrow")
 }
 
-// bind takes the first key pressed.
 func (s *shell) bind() {
 	for _, k := range s.in.keys {
 		switch {
@@ -606,7 +591,7 @@ func (s *shell) bind() {
 			s.a.set.Keys = s.a.set.Keys.with(s.binding, s.place, -1)
 			s.binding = ""
 		case k >= ebiten.KeyAlt && k <= ebiten.KeyMeta, reserved(k):
-			continue // there are separate left and right keys
+			continue
 		default:
 			s.a.set.Keys = s.a.set.Keys.with(s.binding, s.place, k)
 			s.binding = ""

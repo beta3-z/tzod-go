@@ -12,9 +12,8 @@ import (
 	"tzod/internal/sim"
 )
 
-const animationRate = 30 // frames per second
+const animationRate = 30
 
-// frameOf returns the current frame of an endless animation.
 func (g *game) frameOf(sprite string, rate float64) int {
 	return int(math.Abs(g.time)*rate) % len(g.assets.sprites.get(sprite).frames)
 }
@@ -27,7 +26,6 @@ func (g *game) shakeOffset() sim.Vec2 {
 	return sim.Vec2{X: float32(math.Cos(float64(g.shake)*70.7)) * k, Y: float32(math.Sin(float64(g.shake)*86.6)) * k}
 }
 
-// view returns the world point in the top left corner of the screen.
 func (g *game) view(width, height int) sim.Vec2 {
 	w, h := float32(width), float32(height)
 	if g.still {
@@ -35,7 +33,7 @@ func (g *game) view(width, height int) sim.Vec2 {
 	}
 	fit := func(eye, size, lo, hi float32) float32 {
 		if hi-lo <= size {
-			return (lo+hi)/2 - size/2 // the whole map is visible
+			return (lo+hi)/2 - size/2
 		}
 		return max(lo, min(hi-size, eye-size/2))
 	}
@@ -46,7 +44,7 @@ func (g *game) view(width, height int) sim.Vec2 {
 func (g *game) draw(screen *ebiten.Image) {
 	size := screen.Bounds().Size()
 	c := &canvas{dst: screen, sprites: g.assets.sprites, origin: g.view(size.X, size.Y)}
-	screen.Fill(color.Black) // outside of the map
+	screen.Fill(color.Black)
 	c.tile("background", g.left, g.top, g.right, g.bottom)
 
 	from := blockAt(c.origin)
@@ -134,7 +132,6 @@ func (g *game) inside(p sim.Vec2) bool {
 	return p.X >= g.left && p.X < g.right && p.Y >= g.top && p.Y < g.bottom
 }
 
-// around is the order of neighbors in the tile rules below.
 var around = [8][2]int{{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}}
 
 const (
@@ -148,8 +145,6 @@ const (
 	rb
 )
 
-// shoreRules tell which frame of the water to draw on a dry block depending on
-// the water around it.
 var shoreRules = [...]struct{ frame, with, without int }{
 	{0, rb, rc | cb}, {1, cb, lc | rc}, {2, lb, lc | cb}, {3, rc, ct | cb},
 	{5, lc, ct | cb}, {6, rt, ct | rc}, {7, ct, lc | rc}, {8, lt, ct | lc},
@@ -188,7 +183,6 @@ func (g *game) drawWood(c *canvas, at [2]int, pos sim.Vec2, sprite string, tone 
 			if dx == 0 && dy == 0 {
 				continue
 			}
-			// A corner is drawn only if both sides near it are empty too.
 			if !has(dx, dy) && (dx == 0 || !has(dx, 0)) && (dy == 0 || !has(0, dy)) {
 				c.sprite(sprite, (dy+1)*3+dx+1, tone, pos.Add(sim.Vec2{X: float32(dx * block), Y: float32(dy * block)}), sim.Vec2{X: 1})
 			}
@@ -233,8 +227,6 @@ func turretSprites(kind sim.Kind) (platform, gun string) {
 	return "turret_platform", "turret_cannon"
 }
 
-// crateSprite returns the picture of a crate. Those without health cannot be
-// destroyed, the original does not show that.
 func crateSprite(healthMax float32) string {
 	if healthMax <= 0 {
 		return "crate02"
@@ -324,7 +316,6 @@ type flash struct {
 	offset float32
 }
 
-// drawFlash draws the fire at the end of a gun.
 func (g *game) drawFlash(c *canvas, s sim.BodyState) {
 	v := g.tanks[s.ID]
 	if v == nil {
@@ -499,7 +490,6 @@ func (g *game) drawNight(c *canvas, bodies []sim.BodyState) {
 	}
 }
 
-// drawHUD draws what does not belong to the world.
 func (g *game) drawHUD(screen *ebiten.Image, scores bool) {
 	size := screen.Bounds().Size()
 	w, h := float32(size.X), float32(size.Y)

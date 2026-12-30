@@ -11,11 +11,10 @@ import (
 	"tzod/internal/sim"
 )
 
-// layer is the drawing order of particles.
 type layer uint8
 
 const (
-	layerGround layer = iota // tracks, burns
+	layerGround layer = iota
 	layerRay
 	layerBlast
 	layerAir
@@ -26,15 +25,15 @@ type particle struct {
 	pos, vel, dir sim.Vec2
 	sprite        string
 	age, life     float32
-	size          float32 // 0 is the size of the sprite
+	size          float32
 	spin          float32
 	fade, slowing bool
 	layer         layer
-	frame         int // -1 is animation
+	frame         int
 }
 
 type glow struct {
-	pos, to   sim.Vec2 // to is used by beams
+	pos, to   sim.Vec2
 	radius    float32
 	intensity float32
 	age, life float32
@@ -92,7 +91,6 @@ func (f *effects) smoke(pos, vel sim.Vec2, life float32) {
 	f.add(particle{pos: pos, vel: vel, sprite: "particle_smoke", life: life, layer: layerAir})
 }
 
-// spray throws sparks from a surface.
 func (f *effects) spray(pos, normal sim.Vec2, sprite string, count int, angle, speed, spread, life, lifeSpread float32) {
 	from := normal.Angle() - angle
 	for range count {
@@ -141,7 +139,6 @@ func (f *effects) explosion(kind sim.Kind, pos sim.Vec2) {
 	f.add(particle{pos: pos, dir: rndVec(1), sprite: "smallblast", life: 8, fade: true, layer: layerGround})
 }
 
-// Distance between trail particles.
 var trailStep = map[sim.Kind]float32{
 	sim.KindRocket: 1.5, sim.KindBullet: 5, sim.KindTankBullet: 5, sim.KindPlasmaClod: 4, sim.KindBFGCore: 2.5,
 	sim.KindFireSpark: 9, sim.KindACBullet: 5, sim.KindGaussRay: 16, sim.KindDisk: 5,
@@ -157,7 +154,7 @@ func (f *effects) trail(v *shot, pos, dir sim.Vec2, speed float32) {
 			p.sprite = "particle_fire2"
 		}
 	case sim.KindBullet:
-		if int(pos.X+pos.Y)/160%3 != 0 { // tracers are not solid
+		if int(pos.X+pos.Y)/160%3 != 0 {
 			return
 		}
 		p.sprite, p.life = "particle_trace2", 0.09+rnd(0.01)
@@ -188,7 +185,6 @@ func (f *effects) trail(v *shot, pos, dir sim.Vec2, speed float32) {
 	f.add(p)
 }
 
-// extend draws the trail of a projectile up to the given point.
 func (g *game) extend(v *shot, to sim.Vec2, speed float32) {
 	way := to.Sub(v.pos)
 	length := way.Len()
@@ -212,13 +208,12 @@ func (g *game) animateShots() {
 	})
 }
 
-// trailOwn draws the trail of an own shot up to the place where it is now.
 func (g *game) trailOwn(p sim.ShotState) {
 	speed := p.Velocity.Len()
 	v := g.pred[p.ID]
 	if v == nil {
 		v = &shot{pos: p.Start, kind: p.Kind, boost: p.Boosted}
-		if _, done := g.ended[p.ID]; done { // the server says that it has not hit anything yet
+		if _, done := g.ended[p.ID]; done {
 			v.pos = p.Pos
 		}
 		if p.Kind == sim.KindRocket {
@@ -226,7 +221,7 @@ func (g *game) trailOwn(p sim.ShotState) {
 		}
 		g.pred[p.ID] = v
 	} else if p.Pos.Sub(v.pos).Len() > 2*speed*sim.Step+block {
-		v.pos, v.left = p.Pos, 0 // a correction, nothing has flown there
+		v.pos, v.left = p.Pos, 0
 	}
 	v.dir = p.Velocity.Norm()
 	g.extend(v, p.Pos, speed)
@@ -256,8 +251,6 @@ func (g *game) finishOwnTrail(e sim.Event) {
 	g.extend(&shot{pos: from, kind: e.Kind, boost: e.Flag}, e.Pos, 0)
 }
 
-// animatePredictedShots moves the trails of the own shots that are predicted
-// between the snapshots of the server.
 func (g *game) animatePredictedShots() {
 	seen := map[uint32]bool{}
 	for _, p := range g.predictedShots() {
@@ -286,7 +279,6 @@ func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 	}
 	v.drawn = s
 
-	// Tracks.
 	side := s.Dir.Perp().Mul(15)
 	was := v.last
 	if v.lastDir != (sim.Vec2{}) && s.Pos.Sub(was).Len() < 64 {
@@ -312,7 +304,6 @@ func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 		g.ramJets(s)
 	}
 
-	// Sounds that last.
 	pace := min(1, speed/200)
 	v.engine.move(s.Pos, 0.1+0.9*pace, 0.5+0.5*pace)
 	sounds := g.assets.sounds
@@ -375,7 +366,6 @@ func (g *game) ramJets(s sim.BodyState) {
 
 func (g *game) nick(player uint32) string { return g.players[player].Nick }
 
-// event shows and plays something that has just happened.
 func (g *game) event(e sim.Event) {
 	f, sounds := &g.effects, g.assets.sounds
 	switch e.Type {

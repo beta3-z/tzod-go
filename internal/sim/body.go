@@ -1,9 +1,7 @@
 package sim
 
-// Kind is the type of an object.
 type Kind uint8
 
-// The values are a part of the network protocol.
 const (
 	KindBrick Kind = iota + 1
 	KindConcrete
@@ -49,14 +47,12 @@ const (
 	KindExplosionStandard
 )
 
-// KindTrigger is an area that runs scripts, KindPlayer is a participant.
 const (
 	KindTrigger Kind = iota + 96
 	KindPlayer
 	KindSpawnPoint
 )
 
-// Names of classes in map files and scripts.
 var kindNames = map[string]Kind{
 	"wall_brick": KindBrick, "wall_concrete": KindConcrete, "water": KindWater,
 	"crate": KindCrate, "tank": KindTank, "user_object": KindUserObject,
@@ -78,13 +74,10 @@ var classNames = func() map[Kind]string {
 	return m
 }()
 
-// KindByClass returns the kind for a class name from a map file, or 0.
 func KindByClass(name string) Kind { return kindNames[name] }
 
-// Class returns the class name used in map files, or "".
 func (k Kind) Class() string { return classNames[k] }
 
-// Classes returns all class names known to scripts.
 func Classes() []string {
 	var names []string
 	for name := range kindNames {
@@ -93,15 +86,12 @@ func Classes() []string {
 	return names
 }
 
-// IsTurret reports whether the kind is one of the turrets.
 func (k Kind) IsTurret() bool { return k >= KindTurretRocket && k <= KindTurretGauss }
 
-// IsWeapon reports whether the kind is one of the weapons.
 func (k Kind) IsWeapon() bool { return k >= KindRockets && k <= KindZippo }
 
 func (k Kind) isPickup() bool { return k >= KindHealth && k <= KindZippo }
 
-// defaultHealth is used when the map does not say otherwise.
 func (k Kind) defaultHealth() float32 {
 	switch k {
 	case KindWater:
@@ -118,8 +108,6 @@ func (k Kind) defaultHealth() float32 {
 	return 50
 }
 
-// Obstacles for the path search. What is marked as breakable can be passed by
-// a tank that has a weapon.
 const (
 	obstacleBreakable = 0x01
 	obstacleWater     = 0x40
@@ -139,38 +127,33 @@ func (k Kind) obstacle() uint8 {
 	return obstacleBreakable
 }
 
-// Body is a solid rectangular object. Walls may have one corner cut off,
-// which turns them into triangles.
 type Body struct {
 	ID   uint32
 	Kind Kind
 	Name string
 
 	Pos       Vec2
-	Dir       Vec2 // unit vector
+	Dir       Vec2
 	Health    float32
 	HealthMax float32
 
-	// Corner is the cut corner of a wall: 0 is none, 1-4 as in the map file.
-	Corner int
-	Style  int
-	// Texture is the look of a user object.
+	Corner  int
+	Style   int
 	Texture string
 
-	// Scripts to run.
 	OnDestroy string
 	OnDamage  string
 
-	halfLength float32 // along Dir
+	halfLength float32
 	halfWidth  float32
 
-	dyn    *dynamics // nil for static bodies
-	tank   *tank     // nil for everything but tanks
-	turret *turret   // nil for everything but turrets
+	dyn    *dynamics
+	tank   *tank
+	turret *turret
 
 	cell      int
-	destroyed bool // out of health, will be removed now
-	dead      bool // removed from the world
+	destroyed bool
+	dead      bool
 }
 
 func newBody(kind Kind, pos Vec2) *Body {
@@ -185,7 +168,6 @@ func newBody(kind Kind, pos Vec2) *Body {
 	}
 }
 
-// Velocity returns the linear and angular velocity.
 func (b *Body) Velocity() (linear Vec2, angular float32) {
 	if b.dyn == nil {
 		return Vec2{}, 0
@@ -193,7 +175,6 @@ func (b *Body) Velocity() (linear Vec2, angular float32) {
 	return b.dyn.lv, b.dyn.av
 }
 
-// Player returns the player that drives this tank, or nil.
 func (b *Body) Player() *Player {
 	if b.tank == nil {
 		return nil

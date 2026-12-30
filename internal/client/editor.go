@@ -17,7 +17,6 @@ import (
 	"tzod/internal/sim"
 )
 
-// tool is what the left button does.
 type tool int
 
 const (
@@ -35,7 +34,7 @@ const (
 	dragPan
 	dragMove
 	dragFill
-	dragTurn // a click on an object, or painting if the mouse leaves it
+	dragTurn
 )
 
 const (
@@ -46,47 +45,45 @@ const (
 
 var zooms = []float32{0.25, 0.35, 0.5, 0.7, 1, 1.4, 2, 3}
 
-// editor changes maps. The map is drawn by the same code as in the game.
 type editor struct {
 	ui
-	width, height float32 // of the screen
-	name          string  // empty if the map has never been saved
+	width, height float32
+	name          string
 	doc           *mapDoc
 	view          *game
 	camera        sim.Vec2
-	zoom          int // index in zooms
+	zoom          int
 
 	tool    tool
 	class   *mapClass
 	brushes map[string]mapfile.Object
-	chosen  int // index of an object, or -1
+	chosen  int
 	grid    bool
 
 	drag  dragKind
-	from  sim.Vec2 // where the mouse was pressed
-	last  sim.Vec2 // where it was on the previous tick
-	shift sim.Vec2 // from the mouse to the object that is moved
-	again bool     // the object was chosen before the click
+	from  sim.Vec2
+	last  sim.Vec2
+	shift sim.Vec2
+	again bool
 
-	dialog  func() // draws the window that is open, or nil
+	dialog  func()
 	form    form
 	message string
 	bad     bool
-	fresh   int // ticks to show the message
+	fresh   int
 	buffer  *ebiten.Image
 
 	play func(name string, data []byte)
 	quit func()
 }
 
-// form keeps what is typed in windows.
 type form struct {
 	name, filter  string
 	scroll        int
 	width, height int
 	border        bool
 	attrs         map[string]mapfile.Value
-	then          func() // after saving
+	then          func()
 }
 
 func newEditor(a *assets, play func(string, []byte), quit func()) *editor {
@@ -95,7 +92,6 @@ func newEditor(a *assets, play func(string, []byte), quit func()) *editor {
 	return e
 }
 
-// load begins to edit a map.
 func (e *editor) load(name string, m *mapfile.Map) {
 	e.name, e.doc = name, newDoc(m)
 	e.chosen, e.drag, e.dialog, e.tool = -1, dragNone, nil, toolBrush
@@ -125,7 +121,6 @@ func (e *editor) open(name string) error {
 		return errors.New("unknown map size")
 	}
 	if e.isStock(name) && !slices.Contains(e.ownMaps, name) {
-		// It will be saved as another map.
 		e.load("", m)
 		e.form.name = e.freeName(name)
 		e.say(e.trf("%s is a map of the game, a copy will be saved", name))
@@ -147,7 +142,6 @@ func (e *editor) freeName(name string) string {
 func (e *editor) say(text string)  { e.message, e.bad, e.fresh = text, false, 5*sim.TickRate }
 func (e *editor) warn(text string) { e.message, e.bad, e.fresh = text, true, 8*sim.TickRate }
 
-// showObject passes a change of the map to the picture.
 func (e *editor) showObject(i int, o *mapfile.Object) {
 	g := e.view
 	if i < 0 {
@@ -157,7 +151,7 @@ func (e *editor) showObject(i int, o *mapfile.Object) {
 	id := uint32(i + 1)
 	g.removeBody(id)
 	delete(g.items, id)
-	g.lamps, g.wood = nil, map[[2]int]bool{} // are found again before drawing
+	g.lamps, g.wood = nil, map[[2]int]bool{}
 	if o == nil {
 		return
 	}
@@ -182,10 +176,8 @@ func (e *editor) showObject(i int, o *mapfile.Object) {
 	}
 }
 
-// crateHealth is not zero if the map does not have it.
 func crateHealth(o mapfile.Object) float32 { return o.Float("health_max", 1) }
 
-// refresh finds the objects that the picture keeps without indexes.
 func (e *editor) refresh() {
 	if e.view.lamps != nil {
 		return
@@ -203,8 +195,6 @@ func (e *editor) refresh() {
 		}
 	}
 }
-
-// Places on the screen.
 
 func (e *editor) canvas() rect {
 	return rect{0, editorTop, e.width - editorSide, e.height - editorTop - editorBottom}
@@ -228,7 +218,6 @@ func (e *editor) screenRect(center sim.Vec2, size float32) rect {
 	return rect{p.X - size/2, p.Y - size/2, size, size}
 }
 
-// showAll chooses the largest scale at which the whole map is seen.
 func (e *editor) showAll() {
 	left, top, right, bottom := e.doc.bounds()
 	e.camera = sim.Vec2{X: (left + right) / 2, Y: (top + bottom) / 2}
@@ -241,7 +230,6 @@ func (e *editor) showAll() {
 	}
 }
 
-// zoomBy keeps the point under the mouse in its place.
 func (e *editor) zoomBy(k int) {
 	before := e.toWorld(e.in.x, e.in.y)
 	e.zoom = max(0, min(len(zooms)-1, e.zoom+k))
@@ -261,7 +249,7 @@ func (e *editor) update(in input, width, height int) {
 	e.sidebar()
 	e.status()
 	if e.dialog != nil {
-		e.drag = dragNone // the button may be released while the window is open
+		e.drag = dragNone
 		if e.in.pressed(ebiten.KeyEscape) && e.focus == "" {
 			e.dialog = nil
 		} else {
@@ -273,7 +261,7 @@ func (e *editor) update(in input, width, height int) {
 	}
 	e.showTip(e.width)
 	if e.focus == "" && e.drag == dragNone {
-		e.doc.commit() // typing and dragging are single steps
+		e.doc.commit()
 	}
 	left, top, right, bottom := e.doc.bounds()
 	e.camera = sim.Vec2{X: max(left, min(right, e.camera.X)), Y: max(top, min(bottom, e.camera.Y))}
@@ -344,8 +332,6 @@ func (e *editor) keys() {
 	e.camera = e.camera.Add(way.Mul(speed / e.scale()))
 }
 
-// letGo forgets the chosen object and stops dragging. Call it when objects
-// change not by the mouse, the button may still be held then.
 func (e *editor) letGo() { e.chosen, e.drag = -1, dragNone }
 
 func (e *editor) undoStep() {
@@ -358,7 +344,6 @@ func (e *editor) redoStep() {
 	e.doc.goForward()
 }
 
-// brush returns what is painted now. Its properties are kept for every class.
 func (e *editor) brush() mapfile.Object {
 	if o, ok := e.brushes[e.class.name]; ok {
 		return o
@@ -366,14 +351,12 @@ func (e *editor) brush() mapfile.Object {
 	return e.class.brush()
 }
 
-// pick makes a brush of an object.
 func (e *editor) pick(i int) {
 	o := *e.doc.objects[i]
 	c := classOf(o.Class())
 	e.class, e.tool, e.chosen = c, toolBrush, -1
 	b := c.brush()
 	for _, p := range c.props {
-		// Names are unique, and scripts belong to their objects.
 		if v, ok := o.Get(p.name); ok && (p.kind != propText || p.name == "texture") {
 			b = b.With(p.name, v)
 		}
@@ -396,7 +379,7 @@ func (e *editor) mouse() {
 		switch {
 		case in.command() || abs(in.wheelY) >= 1:
 			e.zoomBy(map[bool]int{true: 1, false: -1}[in.wheelY > 0])
-		default: // a touchpad
+		default:
 			e.camera = e.camera.Sub(sim.Vec2{X: in.wheelX, Y: in.wheelY}.Mul(20 / e.scale()))
 		}
 	}
@@ -425,7 +408,7 @@ func (e *editor) press(p sim.Vec2) {
 		e.drag, e.chosen = dragErase, -1
 	case e.tool == toolSelect:
 		if e.again = e.chosen >= 0 && slices.Contains(e.doc.all(p), e.chosen); e.again {
-			i = e.chosen // maybe it is under something else
+			i = e.chosen
 		}
 		if e.chosen = i; i >= 0 {
 			e.drag, e.shift = dragMove, position(*e.doc.objects[i]).Sub(p)
@@ -450,7 +433,6 @@ func (e *editor) dragTo(p sim.Vec2) {
 			e.drag = dragPaint
 		}
 	case dragPaint, dragErase:
-		// The mouse may pass several blocks in one tick.
 		way := p.Sub(e.last)
 		n := int(way.Len()/(block/2)) + 1
 		for k := range n {
@@ -495,7 +477,6 @@ func (e *editor) release(p sim.Vec2) {
 	}
 }
 
-// keepTurn makes the brush paint in the same direction.
 func (e *editor) keepTurn(o mapfile.Object) mapfile.Object {
 	b := e.brush()
 	for _, name := range []string{"corner", "dir"} {
@@ -516,7 +497,6 @@ func (e *editor) eachInFill(p sim.Vec2, f func(q sim.Vec2)) {
 	}
 }
 
-// try plays the map as it is now.
 func (e *editor) try() {
 	e.drag = dragNone
 	e.doc.commit()
@@ -540,15 +520,12 @@ func (e *editor) try() {
 	e.play(name, data)
 }
 
-// warnLocal tells if others will not be able to receive the map.
 func (e *editor) warnLocal(data []byte) {
 	if _, err := mapfile.Pack(data); err != nil {
 		e.warn(e.trf("Only for this computer: %s", e.tr(err.Error())))
 	}
 }
 
-// save writes the map and then calls the function, if any. A new map needs a
-// name first.
 func (e *editor) save(then func()) {
 	e.doc.commit()
 	if e.name == "" {
@@ -578,7 +555,6 @@ func (e *editor) save(then func()) {
 	}
 }
 
-// leave asks about changes that are not saved and then does what is asked.
 func (e *editor) leave(next func()) {
 	if !e.doc.changed() {
 		next()
@@ -587,8 +563,6 @@ func (e *editor) leave(next func()) {
 	e.form.then = next
 	e.dialog = e.unsavedWindow
 }
-
-// Texts in files are in Windows-1251.
 
 func fromFile(s string) string {
 	if utf8.ValidString(s) {
@@ -624,8 +598,6 @@ func toFile(s string) string {
 	}
 	return string(b)
 }
-
-// Drawing.
 
 func (e *editor) drawTo(screen *ebiten.Image) {
 	e.refresh()
@@ -678,7 +650,6 @@ func (e *editor) drawGrid(screen *ebiten.Image) {
 	}
 }
 
-// drawMark shows what is not seen in the game.
 func (e *editor) drawMark(screen *ebiten.Image, i int, o mapfile.Object) {
 	c := classOf(o.Class())
 	if c == nil || c.layer != layerMark && c.layer != layerLamp {
@@ -719,7 +690,6 @@ func drawPoint(a *assets, dst *ebiten.Image, p sim.Vec2, size float32, dir sim.V
 	}
 }
 
-// drawPointer shows what a click would do.
 func (e *editor) drawPointer(screen *ebiten.Image) {
 	outline := func(i int, c color.Color, width float32) {
 		o := e.doc.objects[i]
@@ -767,7 +737,6 @@ func (e *editor) drawPointer(screen *ebiten.Image) {
 	}
 }
 
-// drawIcon draws an object to fill a square.
 func (e *editor) drawIcon(dst *ebiten.Image, o mapfile.Object, r rect, alpha float32) {
 	c := &canvas{dst: dst, sprites: e.sprites}
 	center, dir := sim.Vec2{X: r.x + r.w/2, Y: r.y + r.h/2}, sim.Direction(o.Float("dir", 0))

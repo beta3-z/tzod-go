@@ -74,7 +74,6 @@ func dial(t *testing.T, s testServer, nick string) *netclient.Conn {
 	return c
 }
 
-// waitFor reads messages until one satisfies the condition.
 func waitFor[T protocol.Message](t *testing.T, c *netclient.Conn, what string, ok func(T) bool) T {
 	t.Helper()
 	ctx := testContext(t)
@@ -150,7 +149,6 @@ func TestServerFull(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), errFull.Error()) {
 		t.Fatalf("got error %v, want %v", err, errFull)
 	}
-	// The place becomes free after the first player leaves.
 	first.Close()
 	for ctx := testContext(t); ; time.Sleep(20 * time.Millisecond) {
 		c, err := netclient.Dial(ctx, s.url, "", protocol.Hello{Nick: "third"})
@@ -179,7 +177,7 @@ func TestBadClientsAreRefused(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := ws.Read(ctx); err != nil { // the challenge
+		if _, _, err := ws.Read(ctx); err != nil {
 			t.Fatal(err)
 		}
 		if err := ws.Write(ctx, websocket.MessageBinary, first); err != nil {
@@ -209,7 +207,6 @@ func TestStopDisconnectsPlayers(t *testing.T) {
 	}
 }
 
-// TestRoundsChange plays a short round with bots and waits for the next map.
 func TestRoundsChange(t *testing.T) {
 	t.Parallel()
 	s := startConfig(t, Config{
@@ -242,7 +239,6 @@ func TestChat(t *testing.T) {
 	}
 }
 
-// TestInputsAreAppliedInOrder checks that every tick takes one input.
 func TestInputsAreAppliedInOrder(t *testing.T) {
 	c := newClient(protocol.Hello{})
 	for _, seq := range []uint32{1, 2, 2, 1, 3} {
@@ -261,7 +257,6 @@ func TestInputsAreAppliedInOrder(t *testing.T) {
 	}
 }
 
-// TestSlowClientIsDropped checks that a stuck client does not stop the match.
 func TestSlowClientIsDropped(t *testing.T) {
 	m, err := NewMatch(Config{Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: 4, Seed: 1})
 	if err != nil {
@@ -278,7 +273,6 @@ func TestSlowClientIsDropped(t *testing.T) {
 	}
 }
 
-// TestTeamsAndRoster checks what a player and the owner of the server choose.
 func TestTeamsAndRoster(t *testing.T) {
 	m, err := NewMatch(Config{Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: 4, Bots: 9, Seed: 1, Roster: []Bot{
 		{Nick: "friend", Skin: "blue", Team: 2, Difficulty: sim.Hard}, {Nick: "enemy", Class: "heavy", Team: 9},

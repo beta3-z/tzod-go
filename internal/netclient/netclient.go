@@ -1,4 +1,3 @@
-// Package netclient connects to a game server.
 package netclient
 
 import (
@@ -11,20 +10,15 @@ import (
 	"tzod/internal/protocol"
 )
 
-// ErrLocked tells that the server needs a password, and there is none.
 var ErrLocked = errors.New("the server needs a password")
 
-// maxMessage limits messages from the server. The largest is Welcome.
 const maxMessage = 4 << 20
 
-// Conn is a connection to a server. One goroutine may read while another writes.
 type Conn struct {
 	ws      *websocket.Conn
 	Welcome *protocol.Welcome
 }
 
-// Dial joins the match at url, e.g. "ws://localhost:8080/ws". The password is
-// used only if the server asks for it.
 func Dial(ctx context.Context, url, password string, hello protocol.Hello) (*Conn, error) {
 	ws, _, err := websocket.Dial(ctx, url, nil)
 	if err != nil {
@@ -88,20 +82,16 @@ func (c *Conn) send(ctx context.Context, m protocol.Message) error {
 	return c.ws.Write(ctx, websocket.MessageBinary, protocol.Encode(m))
 }
 
-// SendInput sends what the player does.
 func (c *Conn) SendInput(ctx context.Context, in protocol.Input) error { return c.send(ctx, &in) }
 
-// SendChat sends a text to all players.
 func (c *Conn) SendChat(ctx context.Context, text string) error {
 	return c.send(ctx, &protocol.Chat{Text: text})
 }
 
-// AskMap asks for the map of the round.
 func (c *Conn) AskMap(ctx context.Context, hash [32]byte) error {
 	return c.send(ctx, &protocol.MapRequest{Hash: hash})
 }
 
-// Read waits for the next message.
 func (c *Conn) Read(ctx context.Context) (protocol.Message, error) {
 	_, data, err := c.ws.Read(ctx)
 	if err != nil {
@@ -110,5 +100,4 @@ func (c *Conn) Read(ctx context.Context) (protocol.Message, error) {
 	return protocol.Decode(data)
 }
 
-// Close leaves the match.
 func (c *Conn) Close() error { return c.ws.Close(websocket.StatusNormalClosure, "") }

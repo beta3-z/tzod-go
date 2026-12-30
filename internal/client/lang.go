@@ -2,14 +2,10 @@ package client
 
 import "fmt"
 
-// languages of the interface. The texts in the code are in English, the first
-// one, and serve as keys for the others.
 var languages = []string{"en", "ru"}
 
 var languageNames = map[string]string{"en": "English", "ru": "Русский"}
 
-// tr translates a text into the chosen language. A text without a translation
-// stays as it is.
 func (a *assets) tr(text string) string {
 	if a.lang == "ru" {
 		if s, ok := russian[text]; ok {
@@ -19,13 +15,11 @@ func (a *assets) tr(text string) string {
 	return text
 }
 
-// trf translates a format and fills it in.
 func (a *assets) trf(format string, args ...any) string {
 	return fmt.Sprintf(a.tr(format), args...)
 }
 
 var russian = map[string]string{
-	// Menus.
 	"TANK: ZONE OF DEATH": "ТАНК: ЗОНА СМЕРТИ",
 	"Play with bots":      "Играть с ботами",
 	"Campaign":            "Кампания",
@@ -68,7 +62,6 @@ var russian = map[string]string{
 	"Resume":              "Продолжить",
 	"Leave the game":      "Выйти в меню",
 
-	// Pages.
 	"Battles one after another, with stars for victories": "Бои один за другим, за победы звёзды",
 	"Choose a map, opponents and rules":                   "Выбрать карту, соперников и правила",
 	"Play with others":                                    "Играть с другими",
@@ -125,7 +118,6 @@ var russian = map[string]string{
 	"Chat":                                                "Чат",
 	"Scores":                                              "Очки",
 
-	// Map editor.
 	"Map editor":                         "Редактор карт",
 	"Menu":                               "Меню",
 	"Back to the main menu":              "Вернуться в главное меню",
@@ -241,7 +233,6 @@ var russian = map[string]string{
 	"Shock":                                             "Разряд",
 	"Mine":                                              "Мина",
 
-	// Notices.
 	"Address for other players: %s (port 8080)": "Адрес для других игроков: %s (порт 8080)",
 	"Connecting to %s":                          "Подключаюсь к %s",
 	"Starting the game":                         "Запускаю игру",
@@ -269,7 +260,6 @@ var russian = map[string]string{
 	"Leave it empty to let everyone in":         "Оставьте пустым, чтобы пускать всех",
 	"if there is one":                           "если он есть",
 
-	// Game.
 	"Map %s":                            "Карта %s",
 	"%s joined the game":                "%s в игре",
 	"%s left the game":                  "%s покинул игру",

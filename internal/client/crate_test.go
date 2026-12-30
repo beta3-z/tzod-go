@@ -7,8 +7,6 @@ import (
 	"tzod/internal/sim"
 )
 
-// TestStrongCratesLookDifferent compares the picture with what the world does,
-// in the game and in the editor.
 func TestStrongCratesLookDifferent(t *testing.T) {
 	h, a := newHand(t)
 	for _, name := range []string{"crate01", "crate02"} {

@@ -2,7 +2,6 @@ package sim
 
 import "tzod/internal/mapfile"
 
-// BodyFlags are the visible properties of a tank or a turret.
 type BodyFlags uint8
 
 const (
@@ -12,10 +11,9 @@ const (
 	FlagLight
 	FlagFiring
 	FlagShock
-	FlagReady // ram: can fire
+	FlagReady
 )
 
-// BodyState is what others need to know about a body.
 type BodyState struct {
 	ID        uint32
 	Kind      Kind
@@ -28,18 +26,17 @@ type BodyState struct {
 	HealthMax float32
 	Corner    uint8
 
-	Weapon     Kind    // of a tank
-	Aim        float32 // gun angle: relative for a tank, absolute for a turret
+	Weapon     Kind
+	Aim        float32
 	AimSpeed   float32
-	Charge     float32 // ammo, fuel or heat of the weapon; how much a turret is open
+	Charge     float32
 	Flags      BodyFlags
-	Shots      uint16  // weapon: shot in the current series
-	Reload     float32 // weapon: seconds until the next shot, 0 when ready
-	ShotSerial uint32  // weapon: number of the last shot, used to match the effects
-	ProjSerial uint32  // weapon: number of the last projectile of the player
+	Shots      uint16
+	Reload     float32
+	ShotSerial uint32
+	ProjSerial uint32
 }
 
-// State returns the current state.
 func (b *Body) State() BodyState {
 	s := BodyState{
 		ID: b.ID, Kind: b.Kind, Pos: b.Pos, Dir: b.Dir,
@@ -80,8 +77,6 @@ func (b *Body) State() BodyState {
 	return s
 }
 
-// Spread returns how far from the line of the gun its shots can be at the given
-// distance: because of the place of the barrels and because of the random angle.
 func (s BodyState) Spread(distance float32) (side, stray float32) {
 	switch s.Weapon {
 	case KindMinigun:
@@ -102,8 +97,6 @@ func (s BodyState) Spread(distance float32) (side, stray float32) {
 	case KindRipper:
 		return 0, distance * strayDisk / speedDisk
 	case KindZippo:
-		// Sparks turn a little all the time. Few of them go further than two
-		// standard deviations of such a walk.
 		return 0, 2 * distance * spreadSpark / 3 * sqrt(distance/sparkTrail)
 	}
 	return 0, 0
@@ -122,18 +115,16 @@ func (g *weapon) charge() float32 {
 	return 1 - float32(g.shots%length)/float32(length)
 }
 
-// ItemState is what others need to know about an item on the ground.
 type ItemState struct {
 	ID      uint32
 	Kind    Kind
 	Pos     Vec2
 	Dir     Vec2
 	Visible bool
-	Dropped bool // lies where a tank has been destroyed
+	Dropped bool
 	Boosted bool
 }
 
-// State returns the current state.
 func (p *Pickup) State() ItemState {
 	return ItemState{
 		ID: p.ID, Kind: p.Kind, Pos: p.Pos, Dir: p.Dir, Visible: p.Visible(), Dropped: p.dropped,
@@ -141,8 +132,6 @@ func (p *Pickup) State() ItemState {
 	}
 }
 
-// TakeTouched returns static bodies that scripts have added or changed since
-// the previous call.
 func (w *World) TakeTouched() []*Body {
 	if len(w.touched) == 0 {
 		return nil
@@ -157,20 +146,17 @@ func (w *World) TakeTouched() []*Body {
 
 func (w *World) touch(b *Body) { w.touched[b.ID] = struct{}{} }
 
-// Predictor repeats the movement of one tank on the client, so that the player
-// does not wait for the server. It uses the same physics as the server.
 type Predictor struct {
 	w       *World
 	own     *Body
-	player  *Player           // of the own tank, also after its death
-	classes map[uint32]string // by player ID
+	player  *Player
+	classes map[uint32]string
 
 	notify  []Event
 	seenKey map[shotKey]uint64
 	ends    []ShotState
 }
 
-// NewPredictor prepares prediction on the given map.
 func NewPredictor(m *mapfile.Map) (*Predictor, error) {
 	w, err := NewWorld(m, 1)
 	if err != nil {
@@ -178,7 +164,7 @@ func NewPredictor(m *mapfile.Map) (*Predictor, error) {
 	}
 	w.ghost = true
 	for _, b := range w.movable {
-		w.remove(b, false, nil) // they come from the server
+		w.remove(b, false, nil)
 	}
 	for _, p := range w.pickups {
 		w.killPickup(p)
@@ -188,34 +174,29 @@ func NewPredictor(m *mapfile.Map) (*Predictor, error) {
 	return &Predictor{w: w, classes: map[uint32]string{}, seenKey: map[shotKey]uint64{}}, nil
 }
 
-// SetClass tells the class of the tank of a player.
 func (p *Predictor) SetClass(player uint32, class string) { p.classes[player] = class }
 
-// Remove deletes a body.
 func (p *Predictor) Remove(id uint32) {
 	if b := p.w.bodies[id]; b != nil {
 		if b == p.own {
 			p.own = nil
 		}
-		b.tank = nil // nobody respawns here
+		b.tank = nil
 		p.w.remove(b, false, nil)
 		p.w.dropGone()
 	}
 }
 
-// sane reports whether the physics can work with the state. Servers of
-// strangers may send anything.
 func (s *BodyState) sane() bool {
 	const most = 1 << 22
 	for _, x := range [...]float32{s.Pos.X, s.Pos.Y, s.Velocity.X, s.Velocity.Y, s.Rotation, s.Aim, s.AimSpeed} {
-		if !(abs(x) < most) { // or it is not a number
+		if !(abs(x) < most) {
 			return false
 		}
 	}
 	return abs(s.Dir.X) < 2 && abs(s.Dir.Y) < 2
 }
 
-// Set moves a body to the state received from the server.
 func (p *Predictor) Set(s BodyState) {
 	if !s.sane() {
 		return
@@ -275,8 +256,6 @@ func (p *Predictor) Set(s BodyState) {
 	}
 }
 
-// Own chooses the tank to predict and returns false if there is none. The shots
-// of the previous one fly on.
 func (p *Predictor) Own(id uint32) bool {
 	p.own = p.w.bodies[id]
 	if p.own != nil && p.own.tank == nil {
@@ -289,7 +268,6 @@ func (p *Predictor) Own(id uint32) bool {
 	return true
 }
 
-// State returns the predicted state of the chosen tank.
 func (p *Predictor) State() (BodyState, bool) {
 	if p.own == nil {
 		return BodyState{}, false
@@ -297,8 +275,6 @@ func (p *Predictor) State() (BodyState, bool) {
 	return p.own.State(), true
 }
 
-// Spinup returns the angle that the chosen tank will still turn by itself.
-// Controls that aim at a point of the world must take it into account.
 func (p *Predictor) Spinup() float32 {
 	if p.own == nil {
 		return 0
@@ -306,7 +282,6 @@ func (p *Predictor) Spinup() float32 {
 	return p.own.dyn.spinup()
 }
 
-// Blocked reports whether something is right in front of the chosen tank.
 func (p *Predictor) Blocked() bool {
 	b := p.own
 	if b == nil {

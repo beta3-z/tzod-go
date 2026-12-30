@@ -46,7 +46,6 @@ func TestPassword(t *testing.T) {
 		}
 	}
 
-	// A client that does not follow the rules.
 	ctx := testContext(t)
 	ws, _, err := websocket.Dial(ctx, locked.url, nil)
 	if err != nil {
@@ -77,7 +76,7 @@ func TestMapIsSentOnce(t *testing.T) {
 	s := startConfig(t, Config{Maps: []MapFile{file}, MaxPlayers: 4})
 	c := dial(t, s, "guest")
 	ctx := testContext(t)
-	if err := c.AskMap(ctx, [32]byte{1}); err != nil { // there is no such map
+	if err := c.AskMap(ctx, [32]byte{1}); err != nil {
 		t.Fatal(err)
 	}
 	for range 50 {
@@ -115,7 +114,6 @@ func TestMapIsSentOnce(t *testing.T) {
 	}
 }
 
-// TestLargeMapIsNotSent uses a map that cannot be compressed.
 func TestLargeMapIsNotSent(t *testing.T) {
 	t.Parallel()
 	noise := make([]byte, 60_000)

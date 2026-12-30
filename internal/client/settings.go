@@ -8,20 +8,19 @@ import (
 	"tzod/internal/sim"
 )
 
-// settings are kept between launches.
 type settings struct {
 	Lang       string `json:"lang"`
 	Nick       string `json:"nick"`
 	Skin       string `json:"skin"`
 	Class      string `json:"class"`
-	Volume     int    `json:"volume"` // percent
+	Volume     int    `json:"volume"`
 	Music      int    `json:"music"`
-	Arcade     bool   `json:"arcade"` // keys choose the direction on the screen
+	Arcade     bool   `json:"arcade"`
 	FullScreen bool   `json:"fullScreen"`
 	Address    string `json:"address"`
 
 	Map        string `json:"map"`
-	Bots       int    `json:"bots"` // was used before Roster
+	Bots       int    `json:"bots"`
 	Difficulty int    `json:"difficulty"`
 	Frags      int    `json:"frags"`
 	Minutes    int    `json:"minutes"`
@@ -31,9 +30,9 @@ type settings struct {
 	Roster  []server.Bot   `json:"roster"`
 	AimKeys bool           `json:"aimKeys"`
 	Keys    bindings       `json:"keys"`
-	Names   bool           `json:"names"`  // over tanks
-	Stars   map[string]int `json:"stars"`  // of the campaign
-	Recent  []string       `json:"recent"` // addresses of servers
+	Names   bool           `json:"names"`
+	Stars   map[string]int `json:"stars"`
+	Recent  []string       `json:"recent"`
 }
 
 func defaultSettings() settings {
@@ -43,7 +42,6 @@ func defaultSettings() settings {
 	}
 }
 
-// loadSettings returns the defaults for everything that is not saved.
 func loadSettings() (settings, error) {
 	s := defaultSettings()
 	data, err := readSettings()

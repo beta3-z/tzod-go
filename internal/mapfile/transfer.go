@@ -9,21 +9,17 @@ import (
 	"math"
 )
 
-// Limits of maps that travel over the network. The largest map that the editor
-// can fill with walls and woods fits in. A map is received from a stranger, so
-// everything is checked before the map is used.
 const (
-	maxFile    = 4 << 20   // bytes
-	MaxPacked  = 512 << 10 // bytes after the compression
+	maxFile    = 4 << 20
+	MaxPacked  = 512 << 10
 	maxObjects = 150_000
-	maxStack   = 64 // objects on one block
+	maxStack   = 64
 	maxSide    = 512
 	blockSize  = 32
 )
 
 var errTooLarge = errors.New("the map is too large to send")
 
-// Pack compresses a map file to send it.
 func Pack(data []byte) ([]byte, error) {
 	if err := check(data); err != nil {
 		return nil, err
@@ -45,8 +41,6 @@ func Pack(data []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// Unpack returns the file made by Pack. It never uses much memory or time,
-// whatever it is given.
 func Unpack(packed []byte) ([]byte, error) {
 	if len(packed) > MaxPacked {
 		return nil, errTooLarge
@@ -80,10 +74,9 @@ func check(data []byte) error {
 	}
 	left, _ := m.Int("west_bound")
 	top, _ := m.Int("north_bound")
-	// Objects outside are counted at the edge, the game keeps them there too.
 	block := func(x float32, from, size int) int {
 		at := math.Floor(float64(x)/blockSize) - float64(from)
-		if !(at > 0) { // or it is not a number
+		if !(at > 0) {
 			return 0
 		}
 		return int(min(at, float64(size-1)))

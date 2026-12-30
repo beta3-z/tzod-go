@@ -5,10 +5,8 @@ import (
 	"slices"
 )
 
-const epsilon = 1.1920929e-07 // of float32
+const epsilon = 1.1920929e-07
 
-// crossing describes how a segment goes through a body. Enter and exit are
-// fractions of the segment: -0.5 is its beginning, 0.5 is its end.
 type crossing struct {
 	body        *Body
 	normal      Vec2
@@ -22,7 +20,6 @@ func ratio(a, b float32) float32 {
 	return 0
 }
 
-// intersectLine tests the body against a segment with the given center.
 func (b *Body) intersectLine(center, line Vec2) (crossing, bool) {
 	projL, projW := line.Dot(b.Dir), line.Cross(b.Dir)
 	absL, absW := abs(projL), abs(projW)
@@ -78,8 +75,6 @@ func (b *Body) intersectLine(center, line Vec2) (crossing, bool) {
 	return c, true
 }
 
-// cellsAlong calls visit for every cell that may hold bodies touching the
-// segment. It walks four interleaved grids, each with a doubled step.
 func (w *World) cellsAlong(from, line Vec2, visit func(cell []*Body)) {
 	begin, end := from.Mul(1.0/cellSize), from.Add(line).Mul(1.0/cellSize)
 	delta := line.Mul(1.0 / cellSize)
@@ -116,7 +111,6 @@ func (w *World) cellsAlong(from, line Vec2, visit func(cell []*Body)) {
 	}
 }
 
-// traceNearest finds the first body on the segment. Water does not count.
 func (w *World) traceNearest(ignore *Body, from, line Vec2) (body *Body, hit, normal Vec2) {
 	rest := line
 	center := from.Add(line.Mul(0.5))
@@ -136,7 +130,6 @@ func (w *World) traceNearest(ignore *Body, from, line Vec2) (body *Body, hit, no
 	return body, hit, normal
 }
 
-// traceAll finds all bodies on the segment in the order of crossing.
 func (w *World) traceAll(from, line Vec2) []crossing {
 	w.crossings = w.crossings[:0]
 	center := from.Add(line.Mul(0.5))
@@ -158,8 +151,6 @@ func (w *World) traceAll(from, line Vec2) []crossing {
 	return found
 }
 
-// outstrip returns where to aim to hit a moving target. It reports false when
-// the target stands still or is too fast.
 func (w *World) outstrip(from Vec2, speed float32, target, velocity Vec2) (Vec2, bool) {
 	vt := velocity.Len()
 	if vt >= speed || vt < 1e-7 {

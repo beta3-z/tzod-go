@@ -1,8 +1,5 @@
 package sim
 
-// heap is a binary heap that gives the smallest key first. Elements with equal
-// keys come out in the same order as from std::priority_queue in the original,
-// which decides between equally good paths and simultaneous timers.
 type heap[K int | float64, T any] struct {
 	items []heapItem[K, T]
 }
@@ -34,7 +31,6 @@ func (h *heap[K, T]) up(i int) {
 	h.items[i] = x
 }
 
-// pop removes the top: the hole sinks to a leaf, then the last item fills it.
 func (h *heap[K, T]) pop() {
 	n := len(h.items)
 	hole := 0
@@ -55,7 +51,6 @@ func (h *heap[K, T]) pop() {
 	h.items = h.items[:last]
 }
 
-// timer runs a function at the given moment unless it is canceled.
 type timer struct{ run func() }
 
 func (t *timer) cancel() {
@@ -64,7 +59,6 @@ func (t *timer) cancel() {
 	}
 }
 
-// after calls run when the given number of seconds has passed.
 func (w *World) after(seconds float32, run func()) *timer {
 	t := &timer{run: run}
 	w.timers.push(w.time+float64(seconds), t)

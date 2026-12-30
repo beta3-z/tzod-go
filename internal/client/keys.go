@@ -7,7 +7,6 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
-// action is what a key does during the game.
 type action string
 
 const (
@@ -28,10 +27,9 @@ const (
 type actionInfo struct {
 	id    action
 	label string
-	keys  [2]ebiten.Key // by default, -1 is none
+	keys  [2]ebiten.Key
 }
 
-// actions are in the order of the settings.
 var actions = []actionInfo{
 	{actForward, "Forward", [2]ebiten.Key{ebiten.KeyW, ebiten.KeyArrowUp}},
 	{actBack, "Backward", [2]ebiten.Key{ebiten.KeyS, ebiten.KeyArrowDown}},
@@ -47,8 +45,6 @@ var actions = []actionInfo{
 	{actScores, "Scores", [2]ebiten.Key{ebiten.KeyTab, -1}},
 }
 
-// bindings are the keys that differ from the usual ones, by their names. An
-// empty name is no key.
 type bindings map[action][2]string
 
 func keyName(k ebiten.Key) string {
@@ -74,13 +70,10 @@ func (b bindings) keys(id action) [2]ebiten.Key {
 	return actions[i].keys
 }
 
-// reserved keys cannot be given to actions.
 func reserved(k ebiten.Key) bool {
 	return k == ebiten.KeyEscape || k == ebiten.KeyF3 || k == ebiten.KeyF11 || k == ebiten.KeyMeta || k == ebiten.KeyMetaLeft || k == ebiten.KeyMetaRight
 }
 
-// with returns bindings where the key does the action and nothing else. The
-// key -1 clears the place.
 func (b bindings) with(id action, place int, key ebiten.Key) bindings {
 	changed := bindings{}
 	for _, a := range actions {

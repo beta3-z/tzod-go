@@ -8,7 +8,7 @@ import (
 const (
 	pickupRadius   = 8
 	shieldTime     = 20
-	shieldBlink    = 2 // seconds before the end
+	shieldBlink    = 2
 	boosterTime    = 20
 	shockDelay     = 1.5
 	shockFade      = 0.2
@@ -16,7 +16,6 @@ const (
 	weaponStayTime = 15
 )
 
-// Pickup is an item or a weapon. It lies on the ground until a tank takes it.
 type Pickup struct {
 	ID   uint32
 	Kind Kind
@@ -24,31 +23,28 @@ type Pickup struct {
 	Pos  Vec2
 	Dir  Vec2
 
-	// OnPickup is a script to run when a tank takes the item.
 	OnPickup string
 
 	visible     bool
 	attached    bool
 	blinking    bool
-	defaultItem bool // comes with a new tank and never respawns
-	dropped     bool // its tank was destroyed, so it will not stay here long
+	defaultItem bool
+	dropped     bool
 	changedAt   float64
 	respawnTime float32
 	respawnPos  Vec2
 
-	tank     *Body   // carrier of a weapon, shield or shock
-	boosted  *Pickup // weapon that this booster is attached to
-	weapon   *weapon // only for weapons
-	charging bool    // shock: waiting for the discharge
+	tank     *Body
+	boosted  *Pickup
+	weapon   *weapon
+	charging bool
 
 	cell int
 	dead bool
 }
 
-// Visible reports whether the item can be seen and taken.
 func (p *Pickup) Visible() bool { return p.visible && !p.attached }
 
-// Blinking reports whether the item is about to end.
 func (p *Pickup) Blinking() bool { return p.blinking }
 
 func (p *Pickup) gone() bool { return p.dead }
@@ -95,7 +91,6 @@ func remove[T comparable](list []T, x T) []T {
 	return slices.Delete(list, i, i+1)
 }
 
-// takeItems lets a tank take what it touches.
 func (w *World) takeItems(b *Body) {
 	for _, cell := range w.cellsAround(b.Pos) {
 		if len(w.itemCells[cell]) == 0 {
@@ -115,7 +110,6 @@ func (w *World) takeItems(b *Body) {
 	}
 }
 
-// wantedBy reports whether the tank takes the item without asking.
 func (p *Pickup) wantedBy(b *Body) bool { return p.weapon == nil || b.tank.weapon == nil }
 
 func (w *World) attach(p *Pickup, b *Body) {
@@ -180,7 +174,6 @@ func (w *World) detach(p *Pickup) {
 	p.attached = false
 }
 
-// disappear hides the item until it respawns.
 func (w *World) disappear(p *Pickup) {
 	if p.dead {
 		return
@@ -276,7 +269,6 @@ func (w *World) stepShock(p *Pickup, age float64) {
 	}
 }
 
-// shockTarget returns the tank that a shock item would hit if owner had it.
 func (w *World) shockTarget(p *Pickup, owner *Body) *Body {
 	var best *Body
 	reach := float32(shockRange)

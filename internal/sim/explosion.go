@@ -9,7 +9,6 @@ var blasts = map[Kind]blast{
 	KindExplosionStandard: {150, 70, 0.03},
 }
 
-// explode starts an explosion. Zero amount means the usual damage.
 func (w *World) explode(kind Kind, pos Vec2, by *Player, amount float32) {
 	w.explodeAfter(blasts[kind].delay, kind, pos, by, amount)
 }
@@ -36,7 +35,6 @@ func (w *World) boom(pos Vec2, radius, amount float32, by *Player) {
 		}
 	}
 
-	// Around concrete walls the blast goes the long way.
 	wave := blastWave{nodes: map[[2]int]*blastNode{}}
 	for _, b := range affected {
 		if b.Kind == KindConcrete {
@@ -71,7 +69,7 @@ func blockOf(p Vec2) [2]int {
 }
 
 type blastNode struct {
-	distance int // 12 per block, 17 per diagonal
+	distance int
 	closed   bool
 	checked  bool
 }
@@ -89,10 +87,9 @@ func (f *blastWave) at(p [2]int) *blastNode {
 
 var (
 	blastSteps = [8][2]int{{0, -1}, {0, 1}, {-1, 0}, {1, 0}, {-1, -1}, {1, 1}, {1, -1}, {-1, 1}}
-	blastSides = [4][2]int{{0, 2}, {1, 3}, {3, 0}, {2, 1}} // of diagonal steps
+	blastSides = [4][2]int{{0, 2}, {1, 3}, {3, 0}, {2, 1}}
 )
 
-// distance returns the length of the way between two blocks, or -1.
 func (f *blastWave) distance(from, to [2]int, limit float32) float32 {
 	for _, n := range f.nodes {
 		n.checked = false

@@ -11,7 +11,6 @@ import (
 	"tzod/internal/sim"
 )
 
-// arm is a script that gives a weapon to the first player and reports its shots.
 type arm struct {
 	w       *sim.World
 	class   string
@@ -50,7 +49,7 @@ func (s arm) Step() {
 			continue
 		}
 		if !s.seen[p.ID] && p.Pos.Sub(tank.Pos).Len() > 90 {
-			s.seen[p.ID] = true // a splinter
+			s.seen[p.ID] = true
 		}
 		if !s.seen[p.ID] {
 			s.seen[p.ID] = true
@@ -61,8 +60,6 @@ func (s arm) Step() {
 func (arm) TakeMessages() []string { return nil }
 func (arm) Close()                 {}
 
-// TestShotsStayInCircle shoots every weapon on a real server and measures how far
-// from the mouse the shots pass.
 func TestShotsStayInCircle(t *testing.T) {
 	for _, class := range []string{"weap_rockets", "weap_autocannon", "weap_cannon", "weap_plazma", "weap_gauss", "weap_ram", "weap_bfg", "weap_ripper", "weap_minigun", "weap_zippo"} {
 		for _, boosted := range []bool{false, true} {
@@ -110,7 +107,7 @@ func TestShotsStayInCircle(t *testing.T) {
 					c.WeaponAngle = at - g.own.Dir.Angle() - g.predictor.Spinup()
 					c.Attack = n > 60
 				})
-				mu.Lock() // the server may be finishing its last step
+				mu.Lock()
 				defer mu.Unlock()
 				t.Logf("circle %.1f to %.1f, %d shots, the worst miss %.1f, outside %d", lo, hi, shots, miss, out)
 				if shots == 0 && class != "weap_ram" || out*20 > shots {

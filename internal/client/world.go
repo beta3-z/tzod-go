@@ -12,10 +12,8 @@ import (
 )
 
 const (
-	// renderDelay is how far the picture is behind the last snapshot, in ticks.
-	// Moving objects are drawn between two known states.
 	renderDelay = 4
-	maxLag      = 40 // ticks, a larger lag is skipped at once
+	maxLag      = 40
 	block       = sim.BlockSize
 )
 
@@ -23,19 +21,18 @@ type wall struct {
 	kind   sim.Kind
 	pos    sim.Vec2
 	corner int
-	damage float32 // from 0 to 1
-	look   string  // of a user object
+	damage float32
+	look   string
 }
 
-// tankView is what the picture needs to know about a tank besides its state.
 type tankView struct {
-	last         sim.Vec2 // position on the previous tick
+	last         sim.Vec2
 	lastDir      sim.Vec2
-	trackL       float32 // way until the next track mark
+	trackL       float32
 	trackR       float32
 	smoke        float32
-	shotAt       float64 // seconds
-	shotOffset   float32 // across the gun
+	shotAt       float64
+	shotOffset   float32
 	shots        int
 	health       float32
 	engine       *voice
@@ -47,9 +44,9 @@ type tankView struct {
 }
 
 type shot struct {
-	pos   sim.Vec2 // the end of its trail
+	pos   sim.Vec2
 	dir   sim.Vec2
-	left  float32 // way until the next trail particle
+	left  float32
 	kind  sim.Kind
 	boost bool
 	voice *voice
@@ -68,11 +65,10 @@ type message struct {
 	born float64
 }
 
-// game is one round as the client sees it.
 type game struct {
 	assets  *assets
-	still   bool   // a picture for the editor: no camera limits and labels
-	me      uint32 // player ID
+	still   bool
+	me      uint32
 	welcome *protocol.Welcome
 	players map[uint32]protocol.Player
 	order   []protocol.Player
@@ -80,43 +76,43 @@ type game struct {
 	left, top, right, bottom float32
 
 	walls  map[uint32]*wall
-	grid   map[[2]int][]uint32 // walls by blocks
+	grid   map[[2]int][]uint32
 	water  map[[2]int]bool
 	wood   map[[2]int]bool
 	lamps  []lamp
 	items  map[uint32]sim.ItemState
-	bodies map[uint32]sim.BodyState // tanks, turrets and crates now
+	bodies map[uint32]sim.BodyState
 	tanks  map[uint32]*tankView
 	shots  map[uint32]*shot
-	pred   map[uint32]*shot    // own shots predicted on this computer
-	ended  map[uint32]trailEnd // own shots with a finished trail
-	fired  map[uint32]ownShot  // own shots by the ID that the server gave them
+	pred   map[uint32]*shot
+	ended  map[uint32]trailEnd
+	fired  map[uint32]ownShot
 
-	queue  []*protocol.Snapshot // not shown yet
+	queue  []*protocol.Snapshot
 	shown  *protocol.Snapshot
 	latest uint64
-	heard  float64 // clock at the last snapshot
-	tick   float64 // what is on the screen
-	time   float64 // the same in seconds
+	heard  float64
+	tick   float64
+	time   float64
 
 	predictor *sim.Predictor
-	pending   []protocol.Input // not confirmed by the server
+	pending   []protocol.Input
 	seq       uint32
 	own       sim.BodyState
 	alive     bool
-	slip      sim.Vec2        // correction that has not been shown yet
-	attack    bool            // last attack that the server has applied
-	ownIDs    map[uint32]bool // our tanks in this round, for delayed events
+	slip      sim.Vec2
+	attack    bool
+	ownIDs    map[uint32]bool
 
 	effects  effects
 	texts    []floatingText
 	messages []message
-	banner   message // from the scenario
+	banner   message
 	camera   sim.Vec2
 	shake    float32
-	roundEnd int // seconds to the next round, 0 while playing
+	roundEnd int
 	endedAt  float64
-	clock    float64 // seconds on this computer
+	clock    float64
 }
 
 type lamp struct{ pos, dir sim.Vec2 }
@@ -132,21 +128,18 @@ type ownShot struct {
 	tick uint64
 }
 
-// welcomePath returns where the map of the round may be on this computer.
 func welcomePath(w *protocol.Welcome) string {
 	if strings.Contains(w.Map, "/") {
-		return w.Map // scenarios keep maps in their own directories
+		return w.Map
 	}
 	return mapPath(w.Map)
 }
 
-// hasMap reports whether the round can be started without asking for its map.
 func (a *assets) hasMap(w *protocol.Welcome) bool {
 	file := welcomePath(w)
-	return !fs.ValidPath(file) || a.sameMap(file, w.MapHash) != nil // newGame tells about the bad name
+	return !fs.ValidPath(file) || a.sameMap(file, w.MapHash) != nil
 }
 
-// newGame prepares the round described by the server.
 func newGame(a *assets, w *protocol.Welcome, clock float64) (*game, error) {
 	file := welcomePath(w)
 	if !fs.ValidPath(file) {
@@ -308,8 +301,6 @@ func (g *game) say(text string) {
 	}
 }
 
-// receive takes a new snapshot: it corrects the prediction at once and leaves
-// the rest for the time when it is shown.
 func (g *game) receive(s *protocol.Snapshot) {
 	if s.Tick <= g.latest {
 		return
@@ -337,7 +328,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 		g.pending = g.pending[1:]
 	}
 	if !g.alive {
-		g.predictor.Own(0) // the shots of the dead tank fly on
+		g.predictor.Own(0)
 	}
 	for _, e := range s.Events {
 		if e.Type == sim.EventLaunch && g.mine(e.Ref) {
@@ -373,7 +364,6 @@ func (g *game) receive(s *protocol.Snapshot) {
 	}
 }
 
-// control applies the input of the player and returns it for the server.
 func (g *game) control(c sim.Control) protocol.Input {
 	const maxPending = 120
 	g.seq++
@@ -382,7 +372,7 @@ func (g *game) control(c sim.Control) protocol.Input {
 	if extra := len(g.pending) - maxPending; extra > 0 {
 		g.pending = g.pending[extra:]
 	}
-	const silence = 0.5 // the world is frozen or the connection is lost
+	const silence = 0.5
 	if g.clock-g.heard < silence {
 		g.predictor.Step(c)
 		g.takePredicted()
@@ -394,7 +384,6 @@ func (g *game) control(c sim.Control) protocol.Input {
 	return in
 }
 
-// step moves the picture by one tick.
 func (g *game) step() {
 	const dt = sim.Step
 	g.clock += dt
@@ -409,7 +398,7 @@ func (g *game) step() {
 		g.queue = g.queue[1:]
 	}
 	if len(g.queue) == 0 {
-		g.tick = min(g.tick, float64(g.shown.Tick)) // nothing is known about the future
+		g.tick = min(g.tick, float64(g.shown.Tick))
 	}
 	g.time = g.tick / sim.TickRate
 
@@ -431,7 +420,6 @@ func (g *game) step() {
 	g.assets.sounds.listener = g.camera
 }
 
-// show applies a snapshot to the picture.
 func (g *game) show(s *protocol.Snapshot) {
 	for _, b := range s.Bodies {
 		g.setBody(b)
@@ -454,7 +442,7 @@ func (g *game) show(s *protocol.Snapshot) {
 	for _, p := range s.Projectiles {
 		live[p.ID] = true
 		if g.mine(p.Owner) {
-			continue // it is predicted
+			continue
 		}
 		if g.shots[p.ID] == nil {
 			g.shots[p.ID] = &shot{pos: p.Pos, kind: p.Kind, boost: p.Boosted}
@@ -470,7 +458,6 @@ func (g *game) show(s *protocol.Snapshot) {
 	g.shown = s
 }
 
-// next returns the snapshot after the shown one and the position between them.
 func (g *game) next() (*protocol.Snapshot, float32) {
 	if len(g.queue) == 0 {
 		return nil, 0
@@ -486,8 +473,6 @@ func mixAngle(a, b, k float32) float32 {
 	return a + d*k
 }
 
-// bodyNow returns the state of a body between two snapshots. The own tank is
-// drawn where it is predicted to be.
 func (g *game) bodyNow(s sim.BodyState) sim.BodyState {
 	if s.Kind == sim.KindTank && s.PlayerID == g.me && g.alive && g.own.ID == s.ID {
 		own := g.own
@@ -513,11 +498,8 @@ func (g *game) bodyNow(s sim.BodyState) sim.BodyState {
 	return s
 }
 
-// ownNow returns the state of the own tank with everything the server knows
-// about it. The predictor does not know the heat of the gun, for example.
 func (g *game) ownNow() sim.BodyState { return g.bodyNow(g.bodies[g.own.ID]) }
 
-// flying returns projectiles where they are now.
 func (g *game) flying(visit func(p protocol.Projectile)) {
 	n, k := g.next()
 	for _, p := range g.shown.Projectiles {
@@ -533,7 +515,7 @@ func (g *game) flying(visit func(p protocol.Projectile)) {
 					break
 				}
 			}
-			if !found { // it hits something on the way
+			if !found {
 				way := p.Velocity.Mul(k * float32(n.Tick-g.shown.Tick) * sim.Step)
 				for i := range n.Events {
 					if e := &n.Events[i]; e.Type == sim.EventHit && e.ID == p.ID {
@@ -550,12 +532,8 @@ func (g *game) flying(visit func(p protocol.Projectile)) {
 	}
 }
 
-// mine reports whether a projectile with this owner has been fired by the player.
-// Turrets have no owner, and a spectator has no ID.
 func (g *game) mine(owner uint32) bool { return owner != 0 && owner == g.me }
 
-// ownShotEvent reports whether an event of the server describes a shot that
-// this computer predicts itself.
 func (g *game) ownShotEvent(e sim.Event) bool {
 	switch e.Type {
 	case sim.EventShoot:
@@ -566,23 +544,19 @@ func (g *game) ownShotEvent(e sim.Event) bool {
 	return false
 }
 
-// takePredicted shows the firing events that the prediction has just made.
 func (g *game) takePredicted() {
 	for _, e := range g.predictor.TakeEvents() {
 		g.event(e)
 	}
 	for _, s := range g.predictor.TakeEnded() {
 		_, done := g.ended[s.ID]
-		if g.pred[s.ID] != nil || !done { // every correction ends the same shot again
+		if g.pred[s.ID] != nil || !done {
 			g.trailOwn(g.shifted(s))
 		}
 		g.ended[s.ID] = trailEnd{pos: s.Pos, dir: s.Velocity.Norm(), tick: g.latest}
 	}
 }
 
-// shifted moves an own shot together with the tank by the correction that has
-// not been shown yet. The further the shot is, the less it has to do with the
-// tank.
 func (g *game) shifted(s sim.ShotState) sim.ShotState {
 	const near, far = 128, 256
 	k := max(0, min(1, (far-s.Pos.Sub(g.own.Pos).Len())/(far-near)))
@@ -591,9 +565,8 @@ func (g *game) shifted(s sim.ShotState) sim.ShotState {
 	return s
 }
 
-// predictedShots returns the own projectiles at the predicted moment.
 func (g *game) predictedShots() []sim.ShotState {
-	if g.predictor == nil { // the editor draws a world without a game
+	if g.predictor == nil {
 		return nil
 	}
 	shots := g.predictor.Shots()
@@ -603,8 +576,6 @@ func (g *game) predictedShots() []sim.ShotState {
 	return shots
 }
 
-// eachProjectile visits every projectile that is drawn now: those of other
-// tanks from the snapshots, and the own ones from the prediction.
 func (g *game) eachProjectile(visit func(p protocol.Projectile)) {
 	g.flying(visit)
 	for _, s := range g.predictedShots() {

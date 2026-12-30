@@ -2,13 +2,12 @@ package sim
 
 import "slices"
 
-// Trigger runs scripts when a tank enters or leaves its area.
 type Trigger struct {
 	ID          uint32
 	Name        string
 	Pos         Vec2
-	Radius      float32 // in blocks
-	RadiusDelta float32 // is added while a tank is inside
+	Radius      float32
+	RadiusDelta float32
 	Team        int
 	Active      bool
 	OnlyVisible bool

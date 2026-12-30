@@ -2,14 +2,12 @@ package sim
 
 import "math"
 
-// overlap describes how a rectangle penetrates a body.
 type overlap struct {
 	point  Vec2
-	normal Vec2 // points from the body to the rectangle
+	normal Vec2
 	depth  float32
 }
 
-// Directions to the remaining half of a wall with a cut corner, by Corner-1.
 var cornerDiagonals = [4]Vec2{
 	{-math.Sqrt2 / 2, -math.Sqrt2 / 2},
 	{math.Sqrt2 / 2, -math.Sqrt2 / 2},
@@ -17,18 +15,14 @@ var cornerDiagonals = [4]Vec2{
 	{-math.Sqrt2 / 2, math.Sqrt2 / 2},
 }
 
-// Vertex of rectVertices that disappears with the given Corner-1.
 var cornerVertex = [4]int{0, 2, 3, 1}
 
-// rectVertices returns rectangle vertices relative to its center.
 func rectVertices(half, dir Vec2) [4]Vec2 {
 	x := dir.Mul(half.X)
 	y := Vec2{-dir.Y, dir.X}.Mul(half.Y)
 	return [4]Vec2{x.Add(y), x.Sub(y), y.Sub(x), x.Add(y).Neg()}
 }
 
-// intersectRect tests the body against a rectangle using separating axes.
-// half.X is measured along dir.
 func (b *Body) intersectRect(half, center, dir Vec2) (overlap, bool) {
 	const parallel = 1e-3
 
@@ -36,7 +30,6 @@ func (b *Body) intersectRect(half, center, dir Vec2) (overlap, bool) {
 	projL := abs(dir.Dot(b.Dir))
 	projW := abs(dir.Cross(b.Dir))
 
-	// Axes of the body.
 	bodyCross := delta.Cross(b.Dir)
 	depthBodyW := b.halfWidth + projW*half.X + projL*half.Y - abs(bodyCross)
 	if depthBodyW < 0 {
@@ -48,7 +41,6 @@ func (b *Body) intersectRect(half, center, dir Vec2) (overlap, bool) {
 		return overlap{}, false
 	}
 
-	// Extents of the body along the rectangle axes.
 	extentW := projL*b.halfWidth + projW*b.halfLength
 	extentL := projW*b.halfWidth + projL*b.halfLength
 	deltaW, deltaL := delta, delta
@@ -66,7 +58,6 @@ func (b *Body) intersectRect(half, center, dir Vec2) (overlap, bool) {
 			return overlap{}, false
 		}
 
-		// A triangle is shorter than its box and its middle is shifted.
 		full := extentW
 		extentW = max(projL*b.halfWidth, projW*b.halfLength, projLd*halfDiag)
 		deltaW = delta.Add(diagonal.Mul(full - extentW))
@@ -77,7 +68,6 @@ func (b *Body) intersectRect(half, center, dir Vec2) (overlap, bool) {
 		edgeToEdge = edgeToEdge || projLd < parallel || projWd < parallel
 	}
 
-	// Axes of the rectangle.
 	depthRectW := half.Y + extentW - abs(deltaW.Cross(dir))
 	if depthRectW < 0 {
 		return overlap{}, false
@@ -87,7 +77,6 @@ func (b *Body) intersectRect(half, center, dir Vec2) (overlap, bool) {
 		return overlap{}, false
 	}
 
-	// The axis with the smallest penetration gives the normal.
 	o := overlap{depth: depthRectW, normal: dir.Perp().Mul(-sign(delta.Cross(dir)))}
 	bodyVertices := true
 	if depthRectL < o.depth {
@@ -116,8 +105,6 @@ func (b *Body) intersectRect(half, center, dir Vec2) (overlap, bool) {
 	return o, true
 }
 
-// deepest returns the vertex that lies farthest against the normal. When edges
-// touch along their length it returns the middle between two such vertices.
 func deepest(vs [4]Vec2, skip int, normal Vec2, edgeToEdge bool) Vec2 {
 	find := func(skip1, skip2 int) int {
 		best, bestDot := -1, float32(math.MaxFloat32)

@@ -14,16 +14,14 @@ import (
 	"tzod/internal/server"
 )
 
-// link is a connection to a server and, maybe, the server itself.
 type link struct {
-	in     chan protocol.Message // closed when the connection ends
+	in     chan protocol.Message
 	out    chan protocol.Message
 	cancel context.CancelFunc
-	match  *server.Match // nil when the server is remote
-	err    error         // why in has been closed
+	match  *server.Match
+	err    error
 }
 
-// transport is a way to talk to a server.
 type transport interface {
 	Read(ctx context.Context) (protocol.Message, error)
 	Send(ctx context.Context, m protocol.Message) error
@@ -32,7 +30,7 @@ type transport interface {
 
 type remote struct {
 	*netclient.Conn
-	welcome protocol.Message // has come while joining
+	welcome protocol.Message
 }
 
 func (r *remote) Read(ctx context.Context) (protocol.Message, error) {
@@ -64,7 +62,6 @@ func (l local) Send(_ context.Context, m protocol.Message) error {
 	return nil
 }
 
-// normalizeAddress turns "host", "host:port" or a full address into a URL.
 func normalizeAddress(s string) string {
 	s = strings.TrimSpace(s)
 	if strings.HasPrefix(s, "ws://") || strings.HasPrefix(s, "wss://") {
@@ -76,7 +73,6 @@ func normalizeAddress(s string) string {
 	return "ws://" + s + "/ws"
 }
 
-// connect joins a remote server in the background.
 func connect(url, password string, hello protocol.Hello, lag time.Duration) *link {
 	ctx, cancel := context.WithCancel(context.Background())
 	return newLink(ctx, cancel, nil, lag, func(ctx context.Context) (transport, error) {
@@ -88,8 +84,6 @@ func connect(url, password string, hello protocol.Hello, lag time.Duration) *lin
 	})
 }
 
-// host starts a match in this process and joins it. If addr is not empty, other
-// players can join it too.
 func host(cfg server.Config, addr string, hello protocol.Hello, lag time.Duration) (*link, error) {
 	match, err := server.NewMatch(cfg)
 	if err != nil {
@@ -137,13 +131,12 @@ func (l *link) run(ctx context.Context, lag time.Duration, dial func(context.Con
 				return
 			case m := <-l.out:
 				if conn.Send(ctx, m) != nil {
-					return // the reader will report the reason
+					return
 				}
 			}
 		}
 	}()
 
-	// With an artificial lag messages wait here, keeping their order.
 	type late struct {
 		m  protocol.Message
 		at time.Time
@@ -178,7 +171,6 @@ func (l *link) run(ctx context.Context, lag time.Duration, dial func(context.Con
 	}
 }
 
-// send queues a message. If the network is stuck, it is better to lose some.
 func (l *link) send(m protocol.Message) {
 	select {
 	case l.out <- m:

@@ -1,6 +1,5 @@
 package sim
 
-// ShotState is a projectile that a client predicts for its own tank.
 type ShotState struct {
 	ID        uint32
 	Serial    uint32
@@ -13,10 +12,8 @@ type ShotState struct {
 }
 
 const (
-	localShot = 1 << 31 // IDs of the own shots
+	localShot = 1 << 31
 
-	// No weapon shoots so often. The limit matters when a server sends times
-	// so large that adding a reload does not change them.
 	maxShotsPerStep = 4
 )
 
@@ -26,9 +23,6 @@ type shotKey struct {
 	serial uint32
 }
 
-// Sync resets the prediction to the state of the server after the given tick.
-// The client then steps the predictor through the inputs that the server has
-// not confirmed yet. Shots are the projectiles of the own tank at that tick.
 func (p *Predictor) Sync(tick uint64, shots []ShotState, trigger bool, reload float32) {
 	p.w.tick = tick
 	p.w.time = float64(tick) * float64(Step)
@@ -55,7 +49,6 @@ func (p *Predictor) Sync(tick uint64, shots []ShotState, trigger bool, reload fl
 	}
 }
 
-// Shots returns the own projectiles at the predicted moment.
 func (p *Predictor) Shots() []ShotState {
 	shots := make([]ShotState, 0, len(p.w.projectiles))
 	for _, q := range p.w.projectiles {
@@ -67,24 +60,18 @@ func (p *Predictor) Shots() []ShotState {
 	return shots
 }
 
-// TakeEnded returns the projectiles that have ended since the last call, with
-// the point where they stopped. The client draws their trails up to that point.
 func (p *Predictor) TakeEnded() []ShotState {
 	ended := p.ends
 	p.ends = nil
 	return ended
 }
 
-// TakeEvents returns the firing events that the prediction has not reported
-// yet. Replaying the same ticks after a correction does not report them again.
 func (p *Predictor) TakeEvents() []Event {
 	events := p.notify
 	p.notify = nil
 	return events
 }
 
-// Step moves the chosen tank and its shots for one tick. Without a tank only
-// the shots move.
 func (p *Predictor) Step(c Control) {
 	p.w.tick++
 	p.w.time = float64(p.w.tick) * float64(Step)
@@ -170,8 +157,6 @@ func (p *Predictor) stepShots() {
 		}
 		live = append(live, q)
 	}
-	// Projectiles that appear during the step, such as shards of a disk, wait
-	// for the next tick, as do new actors of the server.
 	for _, q := range p.w.projectiles[n:] {
 		if !q.dead {
 			live = append(live, q)
@@ -191,7 +176,7 @@ func (p *Predictor) addShot(s ShotState) *Projectile {
 	}
 	q.setKindState(p.w, s.KindState)
 	if q.turns > 0 {
-		q.ignore = nil // a disk that comes back hits its own tank
+		q.ignore = nil
 	}
 	p.w.projectiles = append(p.w.projectiles, q)
 	return q

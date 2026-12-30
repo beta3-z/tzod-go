@@ -213,8 +213,6 @@ func polygon(b *Body) []Vec2 {
 	return out
 }
 
-// polygonsDepth is a textbook separating axis test: the smallest overlap of
-// projections over all edge normals, negative when polygons are apart.
 func polygonsDepth(a, b []Vec2) float32 {
 	depth := float32(math.MaxFloat32)
 	center := func(p []Vec2) (c Vec2) {
@@ -224,7 +222,6 @@ func polygonsDepth(a, b []Vec2) float32 {
 		return c
 	}
 	for _, p := range [][]Vec2{a, b} {
-		// Sort vertices by angle, so that neighbors make edges.
 		p, c := slices.Clone(p), center(p)
 		slices.SortFunc(p, func(u, v Vec2) int {
 			return int(sign(u.Sub(c).Angle() - v.Sub(c).Angle()))
@@ -247,8 +244,6 @@ func project(p []Vec2, n Vec2) (lo, hi float32) {
 	return lo, hi
 }
 
-// Only whole walls: for cut ones the original uses an approximation, which is
-// covered by TestCollisionsMatchOriginal.
 func TestIntersectRectAgainstPolygons(t *testing.T) {
 	rnd := rand.New(rand.NewPCG(1, 2))
 	hits := 0
@@ -261,7 +256,7 @@ func TestIntersectRectAgainstPolygons(t *testing.T) {
 		o, hit := wall.intersectRect(Vec2{other.halfLength, other.halfWidth}, other.Pos, other.Dir)
 		want := polygonsDepth(polygon(wall), polygon(other))
 		if abs(want) < 0.01 {
-			continue // touching, rounding decides
+			continue
 		}
 		if hit != (want > 0) {
 			t.Fatalf("rect at %v dir %v: hit %v, true depth %v", other.Pos, other.Dir, hit, want)
@@ -293,7 +288,6 @@ func allMaps(t testing.TB) []string {
 	return files
 }
 
-// TestAllMapsSurviveChaos drives tanks randomly over every map.
 func TestAllMapsSurviveChaos(t *testing.T) {
 	for _, name := range allMaps(t) {
 		t.Run(name, func(t *testing.T) {

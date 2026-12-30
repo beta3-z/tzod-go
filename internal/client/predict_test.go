@@ -28,9 +28,6 @@ func (s giveAutocannon) Step() {
 func (giveAutocannon) TakeMessages() []string { return nil }
 func (giveAutocannon) Close()                 {}
 
-// TestOwnShotsArePredicted drives and shoots an autocannon on a real server.
-// The own shots must start in front of the tank even when the network delays
-// every message.
 func TestOwnShotsArePredicted(t *testing.T) {
 	for _, lag := range []time.Duration{0, 150 * time.Millisecond} {
 		t.Run(lag.String(), func(t *testing.T) {
@@ -91,8 +88,6 @@ func (s giveRockets) Step() {
 func (giveRockets) TakeMessages() []string { return nil }
 func (giveRockets) Close()                 {}
 
-// TestRocketPredictionStable checks that a rocket keeps its predicted identity
-// when snapshots confirm it. Its sound and trail must not start again.
 func TestRocketPredictionStable(t *testing.T) {
 	for _, lag := range []time.Duration{0, 150 * time.Millisecond} {
 		t.Run(lag.String(), func(t *testing.T) {
@@ -229,8 +224,6 @@ func (s killShooter) Step() {
 func (killShooter) TakeMessages() []string { return nil }
 func (killShooter) Close()                 {}
 
-// TestShotsFlyOnAfterDeath kills a shooting tank. Shots that the player has
-// already seen must go on from where they are, not start again at the gun.
 func TestShotsFlyOnAfterDeath(t *testing.T) {
 	t.Parallel()
 	armed := 0
@@ -244,7 +237,7 @@ func TestShotsFlyOnAfterDeath(t *testing.T) {
 		dead = dead || wasAlive && !g.alive
 		wasAlive = g.alive
 		if dead && g.alive {
-			return // the next tank
+			return
 		}
 		now := map[uint32]sim.Vec2{}
 		g.eachProjectile(func(p protocol.Projectile) {
@@ -264,7 +257,6 @@ func TestShotsFlyOnAfterDeath(t *testing.T) {
 	}
 }
 
-// TestOwnTrails checks where the trails of own shots begin and end.
 func TestOwnTrails(t *testing.T) {
 	g := &game{
 		assets: silent(), me: 3, latest: 100,

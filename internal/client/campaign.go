@@ -14,10 +14,6 @@ import (
 	"tzod/internal/sim"
 )
 
-// The campaign is a list of deathmatches with certain opponents. A victory
-// gives as many stars as the difficulty is, from one to three. The next tier
-// opens when all maps of the previous one have at least one star.
-
 type tier struct {
 	title    string
 	missions []mission
@@ -32,7 +28,6 @@ type mission struct {
 
 const campaignFile = "dmcampaign.cfg"
 
-// loadCampaign reads the description, which is a program in Lua.
 func loadCampaign(data fs.FS) ([]tier, error) {
 	code, err := fs.ReadFile(data, campaignFile)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -41,7 +36,7 @@ func loadCampaign(data fs.FS) ([]tier, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := lua.NewState(lua.Options{SkipOpenLibs: true}) // tables only
+	l := lua.NewState(lua.Options{SkipOpenLibs: true})
 	defer l.Close()
 	if err := l.DoString(string(code)); err != nil {
 		return nil, err
@@ -86,7 +81,6 @@ func each(t *lua.LTable) []lua.LValue {
 
 func (t tier) key(i int) string { return t.title + "/" + t.missions[i].mapName }
 
-// open reports whether the tier can be played.
 func (s *settings) tierOpen(tiers []tier, i int) bool {
 	if i == 0 {
 		return true
@@ -99,14 +93,12 @@ func (s *settings) tierOpen(tiers []tier, i int) bool {
 	return s.tierOpen(tiers, i-1)
 }
 
-// campaignGame is the mission that is being played.
 type campaignGame struct{ tier, mission int }
 
-// startMission plays a map of the campaign.
 func (a *app) startMission(at campaignGame) {
 	a.leave("")
 	m := a.tiers[at.tier].missions[at.mission]
-	data, err := fs.ReadFile(a.assets.data, mapPath(m.mapName)) // not the map of the player
+	data, err := fs.ReadFile(a.assets.data, mapPath(m.mapName))
 	if err != nil {
 		a.fail(err)
 		return
@@ -120,20 +112,18 @@ func (a *app) startMission(at campaignGame) {
 	a.host("", hello, server.Config{
 		Maps: []server.MapFile{{Name: m.mapName, Data: data}}, Roster: bots, FragLimit: m.frags,
 		TimeLimit: time.Duration(m.minutes * float64(time.Minute)),
-		Break:     time.Hour, // there is no next round, the player chooses what to do
+		Break:     time.Hour,
 	})
 	if a.link != nil {
 		a.mission = &at
 	}
 }
 
-// victory reports whether the player has more points than every bot.
 func victory(players []protocol.Player, me uint32) bool {
 	i := slices.IndexFunc(players, func(p protocol.Player) bool { return p.ID == me })
 	return i >= 0 && !slices.ContainsFunc(players, func(p protocol.Player) bool { return p.Bot && p.Score >= players[i].Score })
 }
 
-// endMission remembers the result of the campaign.
 func (a *app) endMission() {
 
 	a.won = victory(a.game.order, a.game.me)
@@ -147,7 +137,6 @@ func (a *app) endMission() {
 	a.menu = (*shell).resultPage
 }
 
-// nextMission returns what to play after a victory, if there is anything.
 func (a *app) nextMission() (campaignGame, bool) {
 	at := *a.mission
 	if at.mission++; at.mission == len(a.tiers[at.tier].missions) {

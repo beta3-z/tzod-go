@@ -1,4 +1,3 @@
-// Command tzod-server hosts a match.
 package main
 
 import (
@@ -38,7 +37,7 @@ func main() {
 	scenario := flag.String("scenario", "", "play a scenario, e.g. \"campaign/Battle City.lua\", instead of maps")
 	flag.StringVar(&webDir, "web", "", "directory with the browser version, see tools/web.sh")
 	flag.Parse()
-	cfg.Password = os.Getenv("TZOD_PASSWORD") // arguments are seen by all users of the computer
+	cfg.Password = os.Getenv("TZOD_PASSWORD")
 	cfg.Difficulty = sim.Difficulty(*difficulty)
 
 	err := addScripts(&cfg, *data, *mod, *scenario)
@@ -51,7 +50,6 @@ func main() {
 	}
 }
 
-// addScripts makes the server run scripts of maps, a mod and a scenario.
 func addScripts(cfg *server.Config, data, mod, scenario string) error {
 	var code []byte
 	if mod != "" {
@@ -109,7 +107,7 @@ func run(addr, data, maps string, cfg server.Config) error {
 	}
 	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	context.AfterFunc(ctx, func() {
-		<-ended // players are being disconnected
+		<-ended
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		srv.Shutdown(ctx)

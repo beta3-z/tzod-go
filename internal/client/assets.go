@@ -1,4 +1,3 @@
-// Package client is the graphical client of the game.
 package client
 
 import (
@@ -15,18 +14,16 @@ import (
 	"tzod/internal/sim"
 )
 
-// sprite is an image cut into frames.
 type sprite struct {
 	frames        []*ebiten.Image
-	width, height float32 // of a frame, as it is drawn
+	width, height float32
 	pivot         sim.Vec2
-	leadChar      int // the first character of a font
+	leadChar      int
 	smooth        bool
 }
 
 type sprites map[string]*sprite
 
-// get returns a sprite, or an empty one if there is no such name.
 func (s sprites) get(name string) *sprite {
 	if sp := s[name]; sp != nil {
 		return sp
@@ -63,7 +60,6 @@ func loadSprites(data fs.FS) (sprites, error) {
 	return all, err
 }
 
-// parseMeta reads "name = value" lines that describe a sprite.
 func parseMeta(text string) map[string]string {
 	meta := map[string]string{}
 	for line := range strings.SplitSeq(text, "\n") {
@@ -101,8 +97,6 @@ func cutSprite(img *ebiten.Image, meta map[string]string) *sprite {
 	return s
 }
 
-// decodeTGA returns RGBA pixels as they are in the file. The art is made for
-// blending with premultiplied alpha, so colors may be brighter than alpha.
 func decodeTGA(data []byte) (width, height int, pixels []byte, err error) {
 	const headerSize = 18
 	if len(data) < headerSize {

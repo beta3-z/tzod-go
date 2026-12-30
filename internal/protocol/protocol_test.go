@@ -119,7 +119,6 @@ func FuzzDecode(f *testing.F) {
 	})
 }
 
-// TestLongTextIsCutBetweenCharacters uses texts longer than a string can be.
 func TestLongTextIsCutBetweenCharacters(t *testing.T) {
 	for _, char := range []string{"a", "я", "語", "😀"} {
 		for shift := range 4 {
@@ -136,8 +135,6 @@ func TestLongTextIsCutBetweenCharacters(t *testing.T) {
 	}
 }
 
-// TestSnapshotForPlayer checks that only the owner gets what the prediction of
-// the own shots needs, and that the common snapshot stays as it was.
 func TestSnapshotForPlayer(t *testing.T) {
 	s := &Snapshot{
 		Bodies:      []sim.BodyState{{ID: 1, PlayerID: 3, Shots: 1, Reload: 2, ShotSerial: 3, ProjSerial: 4}},

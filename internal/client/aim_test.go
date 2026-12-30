@@ -27,7 +27,7 @@ func TestAimShowsSpread(t *testing.T) {
 	if hot < 31 || hot > 35 {
 		t.Errorf("hot gun: radius %.1f", hot)
 	}
-	gun.Flags = 0 // the charge stays the same until the next shot
+	gun.Flags = 0
 	if radius := run(gun, 1.5); radius < 15 || radius > 24 {
 		t.Errorf("cooling gun: radius %.1f of %.1f", radius, hot)
 	}
@@ -42,7 +42,6 @@ func TestAimShowsSpread(t *testing.T) {
 	}
 }
 
-// giveMinigun is a script that arms the first player.
 type giveMinigun struct{ w *sim.World }
 
 func (s giveMinigun) Step() {
@@ -57,7 +56,6 @@ func (s giveMinigun) Step() {
 func (giveMinigun) TakeMessages() []string { return nil }
 func (giveMinigun) Close()                 {}
 
-// TestAimGrowsInMatch shoots a minigun on a real server.
 func TestAimGrowsInMatch(t *testing.T) {
 	t.Parallel()
 	cfg := server.Config{Seed: 4, StartScripts: func(w *sim.World, _ *mapfile.Map) (server.Scripts, error) {
@@ -88,7 +86,6 @@ func TestAimGrowsInMatch(t *testing.T) {
 	}
 }
 
-// TestAimShrinksAfterDeath destroys a tank with a hot minigun.
 func TestAimShrinksAfterDeath(t *testing.T) {
 	hot := sim.BodyState{Weapon: sim.KindMinigun, Charge: 1, Flags: sim.FlagFiring}
 	a := &app{assets: silent(), game: &game{welcome: &protocol.Welcome{}}}

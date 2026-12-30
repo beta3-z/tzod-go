@@ -5,11 +5,9 @@ import (
 	"slices"
 )
 
-// field is the map for the path search. Its nodes are corners of blocks, so a
-// tank going from node to node takes a 2x2 block square.
 type field struct {
 	width, height int
-	left, top     int // in blocks
+	left, top     int
 	cells         []fieldCell
 	session       uint32
 	open          heap[int, int]
@@ -20,8 +18,8 @@ type fieldCell struct {
 	flags   uint8
 	edge    bool
 	session uint32
-	before  int  // cost of the path to this node
-	from    int8 // step that has led here
+	before  int
+	from    int8
 }
 
 func newField(left, top, width, height int) *field {
@@ -82,7 +80,6 @@ func (f *field) remove(b *Body, a fieldArea) {
 	})
 }
 
-// freeCorner returns the node that is passable thanks to the cut corner.
 func (f *field) freeCorner(b *Body) *fieldCell {
 	if b.Corner == 0 {
 		return nil
@@ -112,14 +109,11 @@ const (
 )
 
 var (
-	pathDX = [8]int{1, 1, 0, -1, -1, -1, 0, 1}
-	pathDY = [8]int{0, 1, 1, 1, 0, -1, -1, -1}
-	// Cost of a turn by 45 degrees multiplied by the index.
+	pathDX   = [8]int{1, 1, 0, -1, -1, -1, 0, 1}
+	pathDY   = [8]int{0, 1, 1, 1, 0, -1, -1, -1}
 	turnCost = [8]int{0, stepCost / 5, stepCost, stepCost * 2, stepCost * 3, stepCost * 2, stepCost, stepCost / 5}
 )
 
-// findPath runs A* and returns the length of the path in blocks, or -1. Then
-// trace restores the path itself. Walls are passable if wallPenalty is not 0.
 func (f *field) findPath(from, dir, to Vec2, maxLength float32, wallPenalty int) float32 {
 	start, end := f.node(from), f.node(to)
 	mask := uint8(0xff)
@@ -150,7 +144,7 @@ func (f *field) findPath(from, dir, to Vec2, maxLength float32, wallPenalty int)
 		f.open.pop()
 		current := &f.cells[at]
 		for i := range 8 {
-			n := at + pathDY[i]*f.width + pathDX[i] // edges are closed, so it is inside
+			n := at + pathDY[i]*f.width + pathDX[i]
 			next := &f.cells[n]
 			if next.flags&mask != 0 {
 				continue
@@ -178,7 +172,6 @@ func (f *field) findPath(from, dir, to Vec2, maxLength float32, wallPenalty int)
 	return float32(f.cells[end].before) / stepCost
 }
 
-// trace returns the path found by findPath and what blocks it.
 func (f *field) trace(from, to Vec2, blocked func(*Body)) []Vec2 {
 	path := []Vec2{to}
 	start := f.node(from)
@@ -197,7 +190,6 @@ func (f *field) trace(from, to Vec2, blocked func(*Body)) []Vec2 {
 	return path
 }
 
-// smoothPath cuts corners of a path and turns it into a spline.
 func smoothPath(path []Vec2) []Vec2 {
 	if len(path) < 4 {
 		return path
@@ -223,8 +215,6 @@ func smoothPath(path []Vec2) []Vec2 {
 	return append(out, path[len(path)-1])
 }
 
-// nearPath returns the index of the path node nearest to p, the projection of
-// p to the path and its offset from the node, positive when it is behind.
 func nearPath(path []Vec2, p Vec2) (index int, projection Vec2, offset float32) {
 	nearest := float32(math.MaxFloat32)
 	for i, node := range path {

@@ -1,4 +1,3 @@
-// Package server runs matches and connects players to them.
 package server
 
 import (
@@ -19,15 +18,14 @@ import (
 
 const (
 	maxClientMessage = 1024
-	maxNick          = 24 // characters
+	maxNick          = 24
 	maxChat          = 100
 	helloTimeout     = 5 * time.Second
 	idleTimeout      = 15 * time.Second
 	writeTimeout     = 5 * time.Second
-	guessDelay       = time.Second // after a wrong password
+	guessDelay       = time.Second
 )
 
-// Handler serves the game over WebSocket at /ws.
 func Handler(m *Match) http.Handler {
 	mux := http.NewServeMux()
 	connections := newGate(m.cfg.MaxPlayers + spareConnections)
@@ -43,7 +41,7 @@ func Handler(m *Match) http.Handler {
 		defer leave()
 		ws, err := websocket.Accept(w, r, nil)
 		if err != nil {
-			return // Accept has already replied
+			return
 		}
 		defer ws.CloseNow()
 		ws.SetReadLimit(maxClientMessage)
@@ -54,7 +52,6 @@ func Handler(m *Match) http.Handler {
 	return mux
 }
 
-// serve handles one connection. The error is shown to the client.
 func serve(ctx context.Context, m *Match, ws *websocket.Conn, joined func(), log *slog.Logger) error {
 	challenge := &protocol.Challenge{Version: protocol.Version, Locked: m.key != nil}
 	rand.Read(challenge.Nonce[:])
@@ -74,7 +71,7 @@ func serve(ctx context.Context, m *Match, ws *websocket.Conn, joined func(), log
 	}
 	if m.key != nil && !m.key.Check(challenge.Nonce, hello.Proof) {
 		log.Warn("wrong password")
-		select { // the connection stays counted, so guessing is slow
+		select {
 		case <-time.After(guessDelay):
 		case <-ctx.Done():
 		}
@@ -97,7 +94,7 @@ func serve(ctx context.Context, m *Match, ws *websocket.Conn, joined func(), log
 		flow := bucket{rate: messageRate, burst: messageBurst}
 		for {
 			if wait := flow.delay(time.Now()); wait > 0 {
-				time.Sleep(wait) // a flood is slowed down
+				time.Sleep(wait)
 			}
 			msg, err := read(ctx, ws, idleTimeout)
 			if err != nil {
@@ -115,7 +112,6 @@ func serve(ctx context.Context, m *Match, ws *websocket.Conn, joined func(), log
 			break
 		}
 	}
-	// Say goodbye, but do not wait long for the answer.
 	const goodbye = time.Second
 	timer := time.AfterFunc(goodbye, func() { ws.CloseNow() })
 	defer timer.Stop()
@@ -124,8 +120,6 @@ func serve(ctx context.Context, m *Match, ws *websocket.Conn, joined func(), log
 	return nil
 }
 
-// handle takes a message of a player. It returns false if the client must not
-// send such messages.
 func (c *client) handle(msg protocol.Message) bool {
 	switch msg := msg.(type) {
 	case *protocol.Input:
@@ -158,7 +152,6 @@ func write(ctx context.Context, ws *websocket.Conn, data []byte) error {
 	return ws.Write(ctx, websocket.MessageBinary, data)
 }
 
-// cleanNick makes a nick safe to show in the game and in the log.
 func cleanNick(s string) string { return cmp.Or(cleanText(s, maxNick), "Player") }
 
 func cleanText(s string, limit int) string {

@@ -1,5 +1,3 @@
-// Command tzod-probe joins a server with several random drivers and reports
-// what it receives. It is a tool to check a server without the graphics.
 package main
 
 import (

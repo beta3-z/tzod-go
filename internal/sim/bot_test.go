@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// TestBotLevels plays with a tank that drives in circles and counts how often
-// the bots destroy it. Single games differ a lot, so there are many of them.
 func TestBotLevels(t *testing.T) {
 	const games, seconds = 60, 120
 	var kills [3]int64
@@ -52,7 +50,6 @@ func killsInGame(w *World, level Difficulty, ticks int) (kills int) {
 	return kills
 }
 
-// TestSpread shoots every weapon and compares the shots with what is promised.
 func TestSpread(t *testing.T) {
 	for _, kind := range []Kind{KindRockets, KindAutoCannon, KindCannon, KindPlasma, KindGauss, KindRipper, KindMinigun} {
 		w := emptyWorldSize(t, 200)
@@ -67,7 +64,6 @@ func TestSpread(t *testing.T) {
 			w.Step()
 			for _, e := range w.TakeEvents() {
 				if e.Type == EventLaunch {
-					// A hot minigun shakes the tank in the same step.
 					cos := max(e.Dir.Norm().Dot(before), e.Dir.Norm().Dot(b.tank.weapon.Dir))
 					worst = max(worst, float32(math.Acos(float64(min(cos, 1)))))
 				}

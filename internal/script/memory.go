@@ -11,28 +11,19 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// The interpreter does not count its memory. Everything that scripts keep can be
-// reached from their global variables, the queue and the stack, so the size of
-// one engine is found by walking there. This is slow, so it is done only after
-// a lot of memory has been allocated. The runtime counts that for the whole
-// process: other matches may cause an extra walk, but not change its result.
-
-// allocated returns how much the process has allocated since its start.
 func allocated() uint64 {
 	sample := [1]metrics.Sample{{Name: "/gc/heap/allocs:bytes"}}
 	metrics.Read(sample[:])
 	return sample[0].Value.Uint64()
 }
 
-// watch is the context of a call. The interpreter asks for Done before every
-// instruction, which is a good place to check the memory.
 type watch struct {
 	context.Context
 	stop  context.CancelCauseFunc
 	e     *Engine
 	steps int
-	began uint64 // allocated before the call or the last walk
-	hog   bool   // has broken the quota
+	began uint64
+	hog   bool
 }
 
 func (w *watch) Done() <-chan struct{} {
@@ -42,11 +33,8 @@ func (w *watch) Done() <-chan struct{} {
 	return w.Context.Done()
 }
 
-// Err tells the reason, it is shown in the log.
 func (w *watch) Err() error { return context.Cause(w.Context) }
 
-// check walks through the memory of the engine if it is time to. Walks take at
-// most a quarter of the time, even if other matches allocate a lot.
 func (w *watch) check() {
 	now := allocated()
 	if w.e.grown+now-w.began < memoryQuota/2 {
@@ -64,15 +52,13 @@ func (w *watch) check() {
 	w.e.nextWalk = time.Now().Add(3 * time.Since(start))
 }
 
-// watchCall prepares the limits of a call. The returned function removes them
-// and stops the scripts for good if they are hopeless.
 func (e *Engine) watchCall() (done func()) {
 	parent, stop := context.WithCancelCause(context.Background())
 	ctx, cancel := context.WithTimeout(parent, callTimeout)
 	e.watch = &watch{Context: ctx, stop: stop, e: e, began: allocated()}
 	e.L.SetContext(e.watch)
 	return func() {
-		e.watch.check() // a short call may not have reached it
+		e.watch.check()
 		cause, hog := context.Cause(ctx), e.watch.hog
 		cancel()
 		stop(nil)
@@ -88,8 +74,6 @@ func (e *Engine) watchCall() (done func()) {
 	}
 }
 
-// tooSlow counts a call that has run out of time. A busy computer may cause a
-// few of them, so only many in a short time matter.
 func (e *Engine) tooSlow(now time.Time) bool {
 	recent := e.timeouts[:0]
 	for _, t := range e.timeouts {
@@ -101,9 +85,6 @@ func (e *Engine) tooSlow(now time.Time) bool {
 	return len(e.timeouts) >= maxTimeouts
 }
 
-// charge is called by functions that take memory by themselves, without the
-// interpreter. It stops them if they have broken the limits. They must set
-// e.unseen to zero when their result is on the stack.
 func (e *Engine) charge(L *lua.LState, bytes int) {
 	const often = 1 << 20
 	e.unseen += bytes
@@ -126,13 +107,11 @@ func fieldOf(t reflect.Type, name string) reflect.StructField {
 	return f
 }
 
-// A table may hold a lot of empty places, only their capacity tells that.
 var (
 	tableArray = fieldOf(reflect.TypeFor[lua.LTable](), "array").Index
 	tableKeys  = fieldOf(reflect.TypeFor[lua.LTable](), "keys").Index
 )
 
-// The interpreter does not show its stack, so its place is found here.
 var (
 	stackField  = fieldOf(reflect.TypeFor[lua.LState](), "reg")
 	valuesField = fieldOf(stackField.Type.Elem(), "array")
@@ -144,16 +123,12 @@ func init() {
 	}
 }
 
-// stack returns all the values on the stack, also those that are not used any
-// more but still take memory.
 func stack(L *lua.LState) []lua.LValue {
 	registry := *(*unsafe.Pointer)(unsafe.Add(unsafe.Pointer(L), stackField.Offset))
 	return *(*[]lua.LValue)(unsafe.Add(registry, valuesField.Offset))
 }
 
-// size estimates how much memory the scripts use. It gives up above the limit.
 func (e *Engine) size(limit int) int {
-	// Sizes of the structures of the interpreter, a bit rounded up.
 	const table, item, entry, function, upvalue, data, object = 160, 24, 130, 100, 80, 80, 1000
 	total := e.unseen
 	type text struct {
@@ -172,7 +147,7 @@ func (e *Engine) size(limit int) int {
 	add := func(v lua.LValue) {
 		switch v := v.(type) {
 		case lua.LString:
-			const small = 64 // is counted every time
+			const small = 64
 			if len(v) <= small || first(text{unsafe.StringData(string(v)), len(v)}) {
 				total += 16 + len(v)
 			}
@@ -238,7 +213,7 @@ func (e *Engine) size(limit int) int {
 		case *lua.LUserData:
 			total += data
 			if v.Value != nil {
-				total += object // maybe only the script remembers it
+				total += object
 			}
 			add(v.Env)
 			add(v.Metatable)

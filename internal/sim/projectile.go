@@ -27,21 +27,17 @@ const (
 	sparkTrail       = 4.5
 )
 
-// Distance between trail particles. The value only matters for sparks, but
-// every projectile takes one random number for it, as in the original.
 var trailDensity = map[Kind]float32{
 	KindRocket: 1.5, KindBullet: 5, KindTankBullet: 5, KindPlasmaClod: 4, KindBFGCore: 2.5,
 	KindFireSpark: sparkTrail, KindACBullet: 5, KindGaussRay: 16, KindDisk: 5,
 }
 
-// damage is a hit to a body.
 type damage struct {
 	amount float32
 	hit    Vec2
 	by     *Player
 }
 
-// Projectile flies until it hits something.
 type Projectile struct {
 	ID      uint32
 	Kind    Kind
@@ -51,24 +47,23 @@ type Projectile struct {
 	Boosted bool
 
 	owner  *Player
-	ignore *Body  // the shooter, until the first hit
-	target *Body  // rocket, BFG
-	serial uint32 // number of the projectile of the player
-	start  Vec2   // where the projectile appeared
+	ignore *Body
+	target *Body
+	serial uint32
+	start  Vec2
 
 	age, life     float32
 	trail         float32
-	bounces       int     // disk: how many are left
-	turns         int     // disk: how many there were
-	power         float32 // gauss
-	heal, setFire bool    // fire
+	bounces       int
+	turns         int
+	power         float32
+	heal, setFire bool
 
 	dead bool
 }
 
 func (p *Projectile) gone() bool { return p.dead }
 
-// OwnerID returns the player who fired the projectile, or zero for a turret.
 func (p *Projectile) OwnerID() uint32 {
 	if p.owner == nil {
 		return 0
@@ -76,12 +71,8 @@ func (p *Projectile) OwnerID() uint32 {
 	return p.owner.ID
 }
 
-// Serial returns the number of the projectile of its player, or zero.
 func (p *Projectile) Serial() uint32 { return p.serial }
 
-// KindState returns the state that only some kinds of projectiles have: the bounces
-// of a disk, the power of a gauss ray, the remaining life of a fire spark, or
-// the player whose tank a rocket or a BFG core follows.
 func (p *Projectile) KindState() float32 {
 	switch p.Kind {
 	case KindDisk:
@@ -98,7 +89,6 @@ func (p *Projectile) KindState() float32 {
 	return 0
 }
 
-// setKindState restores what KindState has returned.
 func (p *Projectile) setKindState(w *World, x float32) {
 	switch p.Kind {
 	case KindDisk:
@@ -117,11 +107,8 @@ func (p *Projectile) setKindState(w *World, x float32) {
 }
 
 const (
-	diskTurns = 32 // more than the bounces that a disk may have left
+	diskTurns = 32
 
-	// Serials of shards have this bit. The rest tells which disk it was, how
-	// many times it had turned and which of the shards it is. The server and
-	// the client get the same number without counting shards.
 	shardBit   = 1 << 30
 	serialMask = shardBit - 1
 )
@@ -158,7 +145,7 @@ func (w *World) launchNumbered(serial uint32, kind Kind, pos, velocity Vec2, sho
 	if kind == KindBFGCore {
 		p.target = w.findBFGTarget(p)
 	}
-	if kind != KindFireSpark { // there are too many of them, snapshots are enough
+	if kind != KindFireSpark {
 		w.emit(Event{Type: EventLaunch, Kind: kind, Flag: boosted, ID: p.ID, Ref: p.OwnerID(), Pos: pos, Dir: velocity, Serial: serial})
 	}
 	return p
@@ -204,7 +191,7 @@ func (w *World) fly(p *Projectile, dt float32) {
 		}
 		p.ignore = nil
 		hit := p.Pos.Add(way.Mul(c.enter + 0.5))
-		part := float32(1) // of the body that was passed in this step
+		part := float32(1)
 		if depth := c.exit - c.enter; depth > epsilon {
 			part = (min(0.5, c.exit) - max(-0.5, c.enter)) / depth
 		}
@@ -222,19 +209,18 @@ func (w *World) moveProjectile(p *Projectile, pos Vec2) {
 	if p.Kind == KindFireSpark {
 		length := pos.Sub(p.Pos).Len()
 		for ; p.trail < length; p.trail += sparkTrail {
-			p.Dir = p.Dir.Add(p.Dir.Perp().Mul(w.randomFloat(2*spreadSpark) - spreadSpark)).Norm() // random walk
+			p.Dir = p.Dir.Add(p.Dir.Perp().Mul(w.randomFloat(2*spreadSpark) - spreadSpark)).Norm()
 		}
 		p.trail -= length
 	}
 	p.Pos = pos
 }
 
-// strike handles a hit. It returns false if the projectile goes on.
 func (w *World) strike(p *Projectile, b *Body, hit, normal Vec2, part float32) bool {
 	e := Event{Type: EventHit, Kind: p.Kind, Flag: p.Boosted, ID: p.ID, Ref: b.ID, Pos: hit, Dir: normal}
 	d := damage{hit: hit, by: p.owner}
 	p.dead = true
-	if w.ghost { // prediction needs the path, but no damage and no events
+	if w.ghost {
 		switch p.Kind {
 		case KindGaussRay:
 			if p.Boosted {
@@ -250,7 +236,7 @@ func (w *World) strike(p *Projectile, b *Body, hit, normal Vec2, part float32) b
 		case KindFireSpark:
 			w.bounceSpark(p, b, d, normal)
 		default:
-			p.Pos = hit // the trail ends here
+			p.Pos = hit
 		}
 		return true
 	}
@@ -311,8 +297,6 @@ func (w *World) strike(p *Projectile, b *Body, hit, normal Vec2, part float32) b
 	return true
 }
 
-// turnDisk sends a disk back from a body. Some hits break off shards, the last
-// one breaks the disk itself.
 func (w *World) turnDisk(p *Projectile, hit, normal Vec2) {
 	p.Dir = p.Dir.Sub(normal.Mul(2 * p.Dir.Dot(normal)))
 	p.Pos = hit.Add(normal)
@@ -404,7 +388,6 @@ func (w *World) bounceSpark(p *Projectile, b *Body, d damage, normal Vec2) {
 	}
 }
 
-// burnNear damages everything around a spark.
 func (w *World) burnNear(p *Projectile, dt float32) {
 	reach := (p.age + 0.2) * 50 * 1.5
 	for _, cell := range w.cellsAround(p.Pos) {
@@ -464,14 +447,12 @@ func (w *World) findBFGTarget(p *Projectile) *Body {
 	return w.aimedTank(p, 0.87, func(b *Body) (Vec2, bool) { return b.Pos, true })
 }
 
-// lockRocket makes a rocket follow a tank that is right ahead.
 func (w *World) lockRocket(p *Projectile) {
 	p.target = w.aimedTank(p, 0.94, func(b *Body) (Vec2, bool) {
 		return w.outstrip(p.Pos, p.Speed, b.Pos, b.dyn.lv)
 	})
 }
 
-// aimedTank returns the visible tank closest to the course of a projectile.
 func (w *World) aimedTank(p *Projectile, minCos float32, where func(*Body) (Vec2, bool)) *Body {
 	var best *Body
 	for _, b := range slices.Backward(w.tanks) {
@@ -491,11 +472,10 @@ func (w *World) aimedTank(p *Projectile, minCos float32, where func(*Body) (Vec2
 	return best
 }
 
-// burn hurts a body for some time.
 type burn struct {
 	victim *Body
 	by     *Player
-	rate   float32 // per second
+	rate   float32
 	left   float32
 }
 

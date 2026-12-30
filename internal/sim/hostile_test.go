@@ -9,10 +9,9 @@ import (
 	"tzod/internal/mapfile"
 )
 
-// useMap does with a received map what a client does.
 func useMap(t *testing.T, data []byte) {
 	if _, err := mapfile.Pack(data); err != nil {
-		return // the client refuses it as well
+		return
 	}
 	m, err := mapfile.Parse(data)
 	if err != nil {
@@ -45,12 +44,11 @@ func FuzzReceivedMap(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) { useMap(t, data) })
 }
 
-// TestWorstMapIsFast loads the heaviest maps that may come from the network.
 func TestWorstMapIsFast(t *testing.T) {
 	for _, class := range []string{"wall_brick", "crate", "turret_cannon", "pu_health", "weap_gauss", "trigger", "respawn_point"} {
 		m := &mapfile.Map{Attrs: map[string]mapfile.Value{"width": mapfile.Int(512), "height": mapfile.Int(512)}}
 		for i := range 150_000 {
-			at := i / 64 // 28 blocks in a row
+			at := i / 64
 			m.Objects = append(m.Objects, mapfile.NewObject(class).
 				With("x", mapfile.Float(float32(at%28*32+16))).With("y", mapfile.Float(float32(at/28*32+16))))
 		}
@@ -64,13 +62,12 @@ func TestWorstMapIsFast(t *testing.T) {
 		start := time.Now()
 		useMap(t, data)
 		t.Logf("%s: %v", class, time.Since(start))
-		if time.Since(start) > 20*time.Second { // with the race detector too
+		if time.Since(start) > 20*time.Second {
 			t.Errorf("%s: %v", class, time.Since(start))
 		}
 	}
 }
 
-// TestHostileStates gives the predictor what an honest server never sends.
 func TestHostileStates(t *testing.T) {
 	data, err := os.ReadFile("../../data/maps/dm1.tzod")
 	if err != nil {

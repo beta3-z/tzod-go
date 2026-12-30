@@ -15,10 +15,8 @@ import (
 	"tzod/internal/server"
 )
 
-// canHost tells that other players can join a game on this computer.
 const canHost = true
 
-// listen lets other players join the match.
 func listen(ctx context.Context, match *server.Match, addr string) error {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -38,7 +36,6 @@ func settingsPath() (string, error) {
 	return filepath.Join(dir, "tzod-go", "settings.json"), nil
 }
 
-// readSettings returns nil if nothing has been saved yet.
 func readSettings() ([]byte, error) {
 	file, err := settingsPath()
 	if err != nil {
@@ -62,7 +59,6 @@ func writeSettings(data []byte) error {
 	return os.WriteFile(file, data, 0o644)
 }
 
-// userFiles returns the directory for what the player makes.
 func userFiles() fs.FS {
 	file, err := settingsPath()
 	if err != nil {
@@ -71,7 +67,6 @@ func userFiles() fs.FS {
 	return os.DirFS(filepath.Dir(file))
 }
 
-// writeMap saves a map of the player. The old file stays if anything fails.
 func writeMap(name string, data []byte) error {
 	file, err := settingsPath()
 	if err != nil {
@@ -88,7 +83,7 @@ func writeWhole(file string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name()) // does nothing after the renaming
+	defer os.Remove(tmp.Name())
 	_, err = tmp.Write(data)
 	if err := errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
 		return err

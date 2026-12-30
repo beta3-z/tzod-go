@@ -36,7 +36,6 @@ func TestParseAllMaps(t *testing.T) {
 			total[o.Class()]++
 		}
 	}
-	// Counted by an independent parser.
 	want := map[string]int{"wall_concrete": 34061, "wall_brick": 9797, "water": 6185, "crate": 233, "respawn_point": 561}
 	if len(files) != 70 {
 		t.Errorf("got %d maps, want 70", len(files))
@@ -75,7 +74,6 @@ func FuzzParse(f *testing.F) {
 	})
 }
 
-// TestEncodeKeepsEverything writes all known maps and reads them again.
 func TestEncodeKeepsEverything(t *testing.T) {
 	files, _ := filepath.Glob("../../data/campaign/*/maps/*.map")
 	same := 0

@@ -12,7 +12,6 @@ const (
 	rotatorTurning
 )
 
-// rotator turns a gun to the target angle with limited speed and acceleration.
 type rotator struct {
 	angle    float32
 	velocity float32
@@ -70,7 +69,6 @@ func (r *rotator) step(dt float32) {
 }
 
 func (r *rotator) turn(dt float32) {
-	// Choose the shortest way.
 	xt := r.target
 	d0, d1, d2 := abs(r.angle-xt), abs(r.angle-(xt-fullTurn)), abs(r.angle-(xt+fullTurn))
 	forward := xt > r.angle
@@ -91,7 +89,7 @@ func (r *rotator) turn(dt float32) {
 		return
 	}
 	if !(xt > xc && vc >= 0 || xt < xc && vc <= 0) {
-		r.brakeThenTurn(dt, -brake) // wrong direction
+		r.brakeThenTurn(dt, -brake)
 		return
 	}
 	between := func(x float32) bool { return xc <= x && x <= xt || xc >= x && x >= xt }
@@ -101,11 +99,10 @@ func (r *rotator) turn(dt float32) {
 	case between(xc - vc*vc/(2*brake)):
 		r.withoutCruise(dt, accel, brake, xt)
 	default:
-		r.brakeThenTurn(dt, brake) // too late to stop at the target
+		r.brakeThenTurn(dt, brake)
 	}
 }
 
-// withCruise accelerates, turns at the maximum speed, then slows down.
 func (r *rotator) withCruise(t, ac, as, vl, xt float32) {
 	xc, vc := r.angle, r.velocity
 	dv := (vc - vl) * (vc - vl)
@@ -126,7 +123,6 @@ func (r *rotator) withCruise(t, ac, as, vl, xt float32) {
 	r.angle, r.velocity, r.state = xt, 0, rotatorStopped
 }
 
-// withoutCruise accelerates and immediately slows down.
 func (r *rotator) withoutCruise(t, ac, as, xt float32) {
 	xc, vc := r.angle, r.velocity
 	s := float32(-1)
@@ -148,7 +144,6 @@ func (r *rotator) withoutCruise(t, ac, as, xt float32) {
 	r.angle, r.velocity, r.state = xt, 0, rotatorStopped
 }
 
-// brakeThenTurn stops first and then starts again from zero speed.
 func (r *rotator) brakeThenTurn(t, as float32) {
 	stop := -r.velocity / as
 	if t <= stop {

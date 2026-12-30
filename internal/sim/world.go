@@ -1,5 +1,3 @@
-// Package sim is the game world: physics, tanks and rules. It knows nothing
-// about graphics, sound and network, so the server can run it headless.
 package sim
 
 import (
@@ -13,30 +11,24 @@ import (
 )
 
 const (
-	// TickRate is the number of simulation steps per second.
-	TickRate = 60
-	// Step is the duration of one simulation step in seconds.
-	Step = 1.0 / TickRate
-	// BlockSize is the size of one map block.
+	TickRate  = 60
+	Step      = 1.0 / TickRate
 	BlockSize = 32
 
-	cellSize     = 4 * BlockSize // must be larger than any body
+	cellSize     = 4 * BlockSize
 	maxBlocks    = 512
-	respawnDelay = 2 // seconds
-	// MaxTeam is the largest number of a team, 0 is no team.
-	MaxTeam = 5
+	respawnDelay = 2
+	MaxTeam      = 5
 )
 
-// Removed tells that a body has left the world.
 type Removed struct {
 	ID        uint32
 	Kind      Kind
 	Pos       Vec2
-	Destroyed bool   // false when the owner has left the game
-	By        uint32 // player who destroyed it, or 0
+	Destroyed bool
+	By        uint32
 }
 
-// Player takes part in the game. A player without a tank waits for respawn.
 type Player struct {
 	ID     uint32
 	Nick   string
@@ -46,10 +38,8 @@ type Player struct {
 	Score  int
 	Deaths int
 
-	// Local is set by a scenario for players driven by people.
 	Local bool
 
-	// Names of the player and the tank for scripts, and scripts to run.
 	Name      string
 	TankName  string
 	OnDie     string
@@ -59,15 +49,11 @@ type Player struct {
 	bot  *bot
 	left bool
 
-	// projSerial is the number of the last projectile, for stable IDs of the
-	// prediction. It goes on after a respawn: old projectiles may still fly.
 	projSerial uint32
 }
 
-// Tank returns the tank of the player, or nil while the player is dead.
 func (p *Player) Tank() *Body { return p.tank }
 
-// SpawnPoint is a place where tanks appear.
 type SpawnPoint struct {
 	Name     string
 	Pos, Dir Vec2
@@ -75,24 +61,20 @@ type SpawnPoint struct {
 	dead     bool
 }
 
-// actor is anything that changes with time. The newest actors move first, as
-// in the original.
 type actor interface {
 	step(w *World, dt float32)
 	gone() bool
 }
 
-// World is one match. It is not safe for concurrent use.
 type World struct {
-	// Rules of the match. Zero means no limit.
 	FragLimit int
-	TimeLimit float32 // seconds
+	TimeLimit float32
 
 	tick   uint64
 	time   float64
 	seed   uint32
 	nextID uint32
-	mapIDs uint32 // smaller IDs belong to objects of the map
+	mapIDs uint32
 	timers heap[float64, *timer]
 
 	left, top, right, bottom float32
@@ -105,9 +87,9 @@ type World struct {
 	bodies      map[uint32]*Body
 	pickups     map[uint32]*Pickup
 	names       map[string]any
-	classes     map[string]tankClass // added by scripts
+	classes     map[string]tankClass
 	actors      []actor
-	movable     []*Body // in order of creation, as well as the lists below
+	movable     []*Body
 	tanks       []*Body
 	turrets     []*Body
 	triggers    []*Trigger
@@ -126,12 +108,10 @@ type World struct {
 	removed   []Removed
 	events    []Event
 	touched   map[uint32]struct{}
-	ghost     bool // prediction: nobody gets hurt
+	ghost     bool
 	stepping  bool
 }
 
-// NewWorld builds a world from a map. Bodies placed on the map get the same IDs
-// every time, so the server and clients can refer to them.
 func NewWorld(m *mapfile.Map, seed uint32) (*World, error) {
 	width, okW := m.Int("width")
 	height, okH := m.Int("height")
@@ -174,8 +154,6 @@ func NewWorld(m *mapfile.Map, seed uint32) (*World, error) {
 	return w, nil
 }
 
-// place creates a body from a map object. Objects that are not supported yet
-// are skipped, as unknown classes were in the original.
 func (w *World) place(id uint32, o mapfile.Object) error {
 	pos := Vec2{o.Float("x", 0), o.Float("y", 0)}
 	const maxCoord = 1 << 22
@@ -225,7 +203,6 @@ func (w *World) place(id uint32, o mapfile.Object) error {
 		b.turret.team, b.turret.sight = min(max(o.Int("team", 0), 0), MaxTeam), sight
 	case kind == KindBrick || kind == KindConcrete:
 		b = newBody(kind, pos)
-		// Some maps have the attribute name in quotes.
 		b.Corner = max(0, o.Int("corner", o.Int(`"corner"`, 0))) % 5
 		b.Style = max(0, o.Int("style", 0)) % 4
 	case kind == KindWater:
@@ -236,7 +213,6 @@ func (w *World) place(id uint32, o mapfile.Object) error {
 	case kind == KindCrate:
 		b = newBody(kind, pos)
 		b.Dir = Direction(o.Float("rotation", 0))
-		// Viscous friction is not stored in the map, crates do not have it.
 		b.dyn = &dynamics{
 			invMass:    o.Float("inv_m", 1),
 			invInertia: o.Float("inv_i", 1),
@@ -251,7 +227,7 @@ func (w *World) place(id uint32, o mapfile.Object) error {
 			return errors.New("invalid physical properties")
 		}
 	default:
-		return nil // decorations are the business of the client
+		return nil
 	}
 
 	b.HealthMax = o.Float("health_max", b.HealthMax)
@@ -329,63 +305,47 @@ func (w *World) cellAt(p Vec2) int {
 	return w.cellIndex(floorInt(p.X/cellSize), floorInt(p.Y/cellSize))
 }
 
-// cellsAround returns the cells that may hold bodies touching a body at p.
 func (w *World) cellsAround(p Vec2) []int {
 	x, y := floorInt(p.X/cellSize-0.5), floorInt(p.Y/cellSize-0.5)
 	cells := [4]int{w.cellIndex(x, y), w.cellIndex(x+1, y), w.cellIndex(x, y+1), w.cellIndex(x+1, y+1)}
-	slices.Sort(cells[:]) // at the map edge some of them are the same cell
+	slices.Sort(cells[:])
 	return slices.Compact(cells[:])
 }
 
-// Tick returns the number of steps made since the start of the match.
 func (w *World) Tick() uint64 { return w.tick }
 
-// Body returns the body with the given ID, or nil.
 func (w *World) Body(id uint32) *Body { return w.bodies[id] }
 
-// FromMap reports whether the ID belongs to an object of the map file.
 func (w *World) FromMap(id uint32) bool { return id < w.mapIDs }
 
-// Bounds returns the edges of the map.
 func (w *World) Bounds() (left, top, right, bottom float32) {
 	return w.left, w.top, w.right, w.bottom
 }
 
-// Bodies calls visit for every body in the world.
 func (w *World) Bodies(visit func(*Body)) {
 	for _, b := range w.bodies {
 		visit(b)
 	}
 }
 
-// BodyCount returns the number of bodies in the world.
 func (w *World) BodyCount() int { return len(w.bodies) }
 
-// Movable returns all movable bodies. The slice is valid until the next step.
 func (w *World) Movable() []*Body { return w.movable }
 
-// Turrets returns all turrets. The slice is valid until the next step.
 func (w *World) Turrets() []*Body { return w.turrets }
 
-// Projectiles returns everything that is flying. The slice is valid until the
-// next step.
 func (w *World) Projectiles() []*Projectile { return w.projectiles }
 
-// Pickups returns all items by their IDs. The map must not be modified.
 func (w *World) Pickups() map[uint32]*Pickup { return w.pickups }
 
-// Players returns all players. The slice must not be modified.
 func (w *World) Players() []*Player { return w.players }
 
-// TakeRemoved returns the bodies removed since the previous call.
 func (w *World) TakeRemoved() []Removed {
 	r := w.removed
 	w.removed = nil
 	return r
 }
 
-// chooseTeam returns team if it has where to appear. Some maps have only team
-// spawn points, there the player joins the smallest of the available teams.
 func (w *World) chooseTeam(team int) int {
 	best, bestSize := team, -1
 	for _, s := range w.spawns {
@@ -405,7 +365,6 @@ func (w *World) chooseTeam(team int) int {
 	return best
 }
 
-// AddPlayer adds a player whose tank appears after a short delay.
 func (w *World) AddPlayer(nick, class, skin string, team int) *Player {
 	p := &Player{
 		ID: w.newID(), Nick: nick, Class: cmp.Or(class, DefaultTankClass), Skin: cmp.Or(skin, "red"),
@@ -424,7 +383,6 @@ func (w *World) scheduleRespawn(p *Player) {
 	})
 }
 
-// RemovePlayer removes a player together with the tank.
 func (w *World) RemovePlayer(p *Player) {
 	i := slices.Index(w.players, p)
 	if i < 0 {
@@ -439,20 +397,16 @@ func (w *World) RemovePlayer(p *Player) {
 	w.dropGone()
 }
 
-// SetControl sets what the player does from now on.
 func (w *World) SetControl(p *Player, c Control) {
 	if p.tank != nil && p.bot == nil {
 		p.tank.tank.control = c.sanitize()
 	}
 }
 
-// SetListener sets who reacts to events, normally the scripts of the map.
 func (w *World) SetListener(l Listener) { w.listener = l }
 
-// Time returns seconds since the start of the match.
 func (w *World) Time() float64 { return w.time }
 
-// Ended reports whether the time or frag limit has been reached.
 func (w *World) Ended() bool { return w.time >= w.endedAt }
 
 func (w *World) newID() uint32 {
@@ -461,7 +415,6 @@ func (w *World) newID() uint32 {
 	return id
 }
 
-// random returns a number in [0, 65535] from the generator of the original.
 func (w *World) random() int {
 	w.seed = w.seed*214013 + 2531011
 	return int(w.seed >> 16)
@@ -473,7 +426,6 @@ func (w *World) randomVec(length float32) Vec2 {
 	return Direction(w.randomFloat(twoPi)).Mul(length)
 }
 
-// Step advances the world by one tick.
 func (w *World) Step() {
 	const dt = Step
 	w.tick++
@@ -484,7 +436,6 @@ func (w *World) Step() {
 	w.runTimers(now)
 	w.time = now
 
-	// New actors wait for the next tick.
 	for _, a := range slices.Backward(w.actors) {
 		if !a.gone() {
 			a.step(w, dt)
@@ -505,7 +456,7 @@ func (w *World) contains(p Vec2) bool {
 func (w *World) respawn(p *Player) {
 	s := w.chooseSpawn(p.Team)
 	if s == nil {
-		w.scheduleRespawn(p) // everything is occupied, try later
+		w.scheduleRespawn(p)
 		return
 	}
 	b := newTank(p, w.class(p.Class), s.Pos)
@@ -526,8 +477,6 @@ func (w *World) respawn(p *Player) {
 	w.listener.OnRespawn(p)
 }
 
-// chooseSpawn picks a random point far from other tanks. If there is none, it
-// picks the farthest one.
 func (w *World) chooseSpawn(team int) *SpawnPoint {
 	const (
 		tooClose = 4 * BlockSize * BlockSize
@@ -540,7 +489,7 @@ func (w *World) chooseSpawn(team int) *SpawnPoint {
 		if s.dead || s.Team != 0 && s.Team != team {
 			continue
 		}
-		dist := float32(-1) // no tanks at all
+		dist := float32(-1)
 		for _, b := range w.tanks {
 			if d := b.Pos.Sub(s.Pos).Sqr(); !b.dead && (dist < 0 || d < dist) {
 				dist = d
@@ -562,7 +511,6 @@ func (w *World) chooseSpawn(team int) *SpawnPoint {
 	return best
 }
 
-// damage hurts a body.
 func (w *World) damage(b *Body, d damage) {
 	const visibleDamage = 4
 	if b.dead || b.destroyed || w.ghost {
@@ -591,7 +539,7 @@ func (w *World) damage(b *Body, d damage) {
 	}
 	b.Health -= d.amount
 	if b.dyn == nil && b.turret == nil {
-		w.touch(b) // walls show how much they are damaged
+		w.touch(b)
 	}
 	if b.Health <= 0 {
 		w.destroy(b, d.by)
@@ -618,7 +566,6 @@ func (w *World) destroy(b *Body, by *Player) {
 	w.remove(b, true, by)
 }
 
-// score applies the rules of deathmatch.
 func (w *World) score(b *Body, by *Player) {
 	victim := b.tank.player
 	kill := Event{Type: EventKill, ID: victim.ID}
@@ -654,7 +601,6 @@ func (w *World) score(b *Body, by *Player) {
 	}
 }
 
-// remove takes a body out of the world.
 func (w *World) remove(b *Body, destroyed bool, by *Player) {
 	if b.dead {
 		return
@@ -690,10 +636,9 @@ func (w *World) remove(b *Body, destroyed bool, by *Player) {
 	w.removed = append(w.removed, r)
 }
 
-// dropGone forgets dead objects, unless the lists are being iterated.
 func (w *World) dropGone() {
 	if w.stepping {
-		return // Step will do it
+		return
 	}
 	w.actors = slices.DeleteFunc(w.actors, actor.gone)
 	w.projectiles = slices.DeleteFunc(w.projectiles, (*Projectile).gone)
@@ -704,8 +649,6 @@ func (w *World) dropGone() {
 	w.spawns = slices.DeleteFunc(w.spawns, func(s *SpawnPoint) bool { return s.dead })
 }
 
-// SetName gives an object a name for scripts. An empty name removes it.
-// It returns false if the name is taken.
 func (w *World) SetName(object any, name string) bool {
 	if old, ok := w.names[name]; name != "" && ok && old != object {
 		return false
@@ -739,5 +682,4 @@ func (w *World) forget(name string) {
 	}
 }
 
-// Find returns the object with the given name, or nil.
 func (w *World) Find(name string) any { return w.names[name] }

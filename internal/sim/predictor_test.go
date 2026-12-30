@@ -8,8 +8,6 @@ import (
 	"tzod/internal/mapfile"
 )
 
-// TestPredictorFollowsServer drives a tank in the real world and repeats its
-// movement in the predictor with a delay, as the client does.
 func TestPredictorFollowsServer(t *testing.T) {
 	data, err := os.ReadFile("../../data/maps/dm2.tzod")
 	if err != nil {
@@ -27,7 +25,7 @@ func TestPredictorFollowsServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const delay = 8 // ticks
+	const delay = 8
 	pl := w.AddPlayer("", "heavy", "", 0)
 	p.SetClass(pl.ID, "heavy")
 	rnd := rand.New(rand.NewPCG(1, 1))
@@ -65,7 +63,6 @@ func TestPredictorFollowsServer(t *testing.T) {
 	if compared < 500 {
 		t.Fatalf("only %d comparisons", compared)
 	}
-	// Crates and explosions are unknown to the predictor, the rest is the same.
 	if worst > 25 {
 		t.Errorf("prediction is off by %v pixels", worst)
 	}

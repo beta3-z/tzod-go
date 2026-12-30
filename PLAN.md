@@ -68,6 +68,11 @@ Rules:
 - `go test -race ./...`: physics, maps, protocol, server with a client over a real WebSocket.
 - Comparison with the original: `tools/original/record.sh` records trajectories and collisions from C++, and
   `internal/sim/original_test.go` compares Go with them. Check new weapons the same way.
+  It needs the original in `../tzod`. Run `build` once, then:
+  - `record.sh collisions`
+  - `record.sh drive <map> <tanks> <seed> <default|heavy>`
+  - `record.sh range <weapon or turret class> <boosted: 0, 1> <seed>`
+  - `record.sh match <map> <players> <bot: 0 none, 1 medium, 2 hard> <seed> <ticks>`
 - Whole matches: `TestMatchLikeOriginal` also compares the state of the random generator with C++, so it catches any
   difference in logic. `TestRangeLikeOriginal` does the same for every weapon and turret.
 - Live server: `go run ./cmd/tzod-server`, then `go run ./cmd/tzod-probe`.

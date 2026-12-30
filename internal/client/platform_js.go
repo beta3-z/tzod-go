@@ -30,8 +30,6 @@ func writeSettings(data []byte) error {
 	return nil
 }
 
-// The editor needs files, so there is none in a browser yet.
-
 func userFiles() fs.FS { return nil }
 
 func writeMap(string, []byte) error { return errors.New("maps cannot be saved in a browser") }

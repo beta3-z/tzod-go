@@ -1,5 +1,3 @@
-// Package protocol defines messages between the client and the server.
-// A message is one type byte followed by little-endian fields.
 package protocol
 
 import (
@@ -13,10 +11,8 @@ import (
 	"tzod/internal/sim"
 )
 
-// Version changes with every incompatible change of the format.
 const Version = 8
 
-// Message is any of the types below.
 type Message interface {
 	kind() byte
 	append(b []byte) []byte
@@ -36,63 +32,52 @@ const (
 	kindMap
 )
 
-// Challenge is the first message of the server.
 type Challenge struct {
 	Version uint16
-	Locked  bool     // a password is needed
-	Nonce   [16]byte // is different for every connection
+	Locked  bool
+	Nonce   [16]byte
 }
 
-// Hello is the first message of a client, the answer to Challenge.
 type Hello struct {
 	Version uint16
-	Proof   [32]byte // see Key.Proof, zeros if there is no password
+	Proof   [32]byte
 	Nick    string
 	Class   string
 	Skin    string
-	Team    uint8 // 0 is none
+	Team    uint8
 }
 
-// Input is what the player does during one tick. The server applies inputs in
-// order, one per tick.
 type Input struct {
 	Seq     uint32
 	Control sim.Control
 }
 
-// Welcome starts a round. It is the first message of the server, and it comes
-// again when the next round begins.
 type Welcome struct {
 	PlayerID  uint32
 	TickRate  uint16
 	Tick      uint64
 	Map       string
-	MapHash   [32]byte // SHA-256 of the map file
+	MapHash   [32]byte
 	Night     bool
 	FragLimit uint16
-	TimeLimit uint16   // seconds
-	Removed   []uint32 // bodies of the map that do not exist any more
+	TimeLimit uint16
+	Removed   []uint32
 	Bodies    []sim.BodyState
 	Items     []sim.ItemState
 }
 
-// MapRequest asks for the map of the round if the client does not have it.
 type MapRequest struct {
 	Hash [32]byte
 }
 
-// Map is the answer to MapRequest. The server sends Welcome again after it,
-// so the client may skip everything until then.
 type Map struct {
-	Packed []byte // see mapfile.Unpack, empty if the map cannot be sent
+	Packed []byte
 }
 
-// Players is sent when the list of players or their data changes.
 type Players struct {
 	Players []Player
 }
 
-// Player describes a participant of the match.
 type Player struct {
 	ID     uint32
 	Nick   string
@@ -104,12 +89,9 @@ type Player struct {
 	Deaths uint32
 }
 
-// Snapshot is the state of the world after a tick. Bodies lists all tanks and
-// turrets that act, and other bodies that have changed since the previous
-// snapshot. Items lists only changes. Projectiles lists everything in flight.
 type Snapshot struct {
 	Tick        uint64
-	InputSeq    uint32 // last input applied for the receiver
+	InputSeq    uint32
 	Bodies      []sim.BodyState
 	Items       []sim.ItemState
 	Projectiles []Projectile
@@ -117,7 +99,6 @@ type Snapshot struct {
 	Events      []sim.Event
 }
 
-// Projectile is a flying projectile.
 type Projectile struct {
 	ID       uint32
 	Kind     sim.Kind
@@ -125,14 +106,11 @@ type Projectile struct {
 	Pos      sim.Vec2
 	Velocity sim.Vec2
 
-	// Only the shooter gets these, to predict the projectile. They are zero
-	// for everyone else.
-	Owner     uint32  // player ID
-	Serial    uint32  // number of the projectile, see sim.Projectile
-	KindState float32 // state of some kinds, see sim.Projectile
+	Owner     uint32
+	Serial    uint32
+	KindState float32
 }
 
-// Bits of the byte with the flags of a projectile.
 const (
 	projectileBoosted = 1 << iota
 	projectileOwn
@@ -143,8 +121,6 @@ const (
 	eventSerial
 )
 
-// For returns the snapshot for a player: what only the owner of a tank needs
-// for the prediction is left out for the rest.
 func (m *Snapshot) For(player uint32) *Snapshot {
 	s := *m
 	s.Bodies = slices.Clone(m.Bodies)
@@ -168,21 +144,17 @@ func (m *Snapshot) For(player uint32) *Snapshot {
 	return &s
 }
 
-// RoundEnd tells that the round is over.
 type RoundEnd struct {
-	NextIn uint16 // seconds before the next round
+	NextIn uint16
 }
 
-// Chat is a text of a player. The server fills in PlayerID, 0 is a scenario.
 type Chat struct {
 	PlayerID uint32
 	Text     string
 }
 
-// Encode returns the binary form of a message.
 func Encode(m Message) []byte { return m.append([]byte{m.kind()}) }
 
-// Decode parses a message received from the network.
 func Decode(data []byte) (Message, error) {
 	if len(data) == 0 {
 		return nil, errors.New("empty message")
@@ -502,8 +474,6 @@ func appendBool(b []byte, x bool) []byte {
 	return append(b, 0)
 }
 
-// appendString writes at most 255 bytes. Longer strings are cut between
-// characters.
 func appendString(b []byte, s string) []byte {
 	if n := math.MaxUint8; len(s) > n {
 		for n > math.MaxUint8-utf8.UTFMax && !utf8.RuneStart(s[n]) {
@@ -522,7 +492,6 @@ func appendList[T any](b []byte, list []T, item func([]byte, T) []byte) []byte {
 	return b
 }
 
-// reader returns zero values after the first read past the end.
 type reader struct {
 	data []byte
 	bad  bool
@@ -574,7 +543,6 @@ func (r *reader) vec() sim.Vec2 { return sim.Vec2{X: r.float(), Y: r.float()} }
 
 func (r *reader) string() string { return string(r.take(int(r.byte()))) }
 
-// readList grows the list while data lasts, so a forged length is harmless.
 func readList[T any](r *reader, item func() T) []T {
 	var list []T
 	for n := r.uint32(); n > 0; n-- {

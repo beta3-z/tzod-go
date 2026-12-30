@@ -13,7 +13,7 @@ const (
 	turretHidden
 	turretWakingUp
 	turretWakingDown
-	turretReturning // turns back before hiding
+	turretReturning
 )
 
 const (
@@ -24,7 +24,7 @@ const (
 
 type turret struct {
 	gun     rotator
-	home    float32 // initial direction
+	home    float32
 	team    int
 	sight   float32
 	state   turretState
@@ -33,7 +33,6 @@ type turret struct {
 	loading float32
 	shots   int
 
-	// Turrets that hide in a bunker.
 	bunker   bool
 	accuracy float32
 	wait     float32
@@ -64,8 +63,6 @@ func newTurret(kind Kind, pos Vec2, dir float32) *Body {
 	return b
 }
 
-// Turret returns the state of a turret to show: the direction of the gun, how
-// much it is open from 0 to 1, and whether it is firing.
 func (b *Body) Turret() (angle, open float32, firing bool) {
 	t := b.turret
 	if t == nil {
@@ -78,7 +75,6 @@ func (b *Body) Turret() (angle, open float32, firing bool) {
 	return t.gun.angle, open, t.firing
 }
 
-// Team returns the team of a tank or a turret, 0 is nobody's.
 func (b *Body) Team() int {
 	switch {
 	case b.turret != nil:
@@ -89,7 +85,6 @@ func (b *Body) Team() int {
 	return 0
 }
 
-// lookout lets idle turrets search for targets in turn, one per check.
 type lookout struct {
 	members []*Body
 	active  int
@@ -189,7 +184,6 @@ var turretProjectileSpeed = map[Kind]float32{
 	KindTurretMinigun: speedBullet, KindTurretGauss: speedGauss,
 }
 
-// thinkTurret changes the state and returns whether to fire.
 func (w *World) thinkTurret(b *Body, dt float32) bool {
 	t := b.turret
 	switch t.state {
@@ -282,7 +276,6 @@ func (w *World) sees(b, target *Body) bool {
 	return seen == target
 }
 
-// findTarget returns the nearest visible tank of another team.
 func (w *World) findTarget(b *Body) *Body {
 	t := b.turret
 	var best *Body

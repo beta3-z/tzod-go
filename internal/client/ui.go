@@ -11,17 +11,15 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
-// button of the mouse.
 type mouseButton struct{ down, pressed, released bool }
 
-// input is what the player does during one tick.
 type input struct {
 	x, y                float32
 	left, right, middle mouseButton
 	wheelX, wheelY      float32
 	held, pressed       func(ebiten.Key) bool
 	typed               []rune
-	keys                []ebiten.Key // pressed right now
+	keys                []ebiten.Key
 }
 
 func readInput() input {
@@ -37,7 +35,6 @@ func readInput() input {
 	}
 }
 
-// command reports whether the key of shortcuts is held.
 func (in *input) command() bool { return in.held(ebiten.KeyControl) || in.held(ebiten.KeyMeta) }
 
 type rect struct{ x, y, w, h float32 }
@@ -46,27 +43,24 @@ func (r rect) has(x, y float32) bool { return x >= r.x && y >= r.y && x < r.x+r.
 
 func (r rect) shrink(d float32) rect { return rect{r.x + d, r.y + d, r.w - 2*d, r.h - 2*d} }
 
-// ui makes panels with buttons. They are described anew every tick: a function
-// of a button tells whether it has been pressed and remembers how to draw it.
 type ui struct {
 	*assets
 	in      input
 	picture []func(dst *ebiten.Image)
-	over    bool   // the mouse is over a panel
-	grabbed bool   // the mouse was pressed over a panel
-	focus   string // name of the text field that is typed in
-	digits  string // of the number that is typed in
-	whole   bool   // the next digit replaces the number
+	over    bool
+	grabbed bool
+	focus   string
+	digits  string
+	whole   bool
 	tip     string
-	modal   bool // only the last window works
-	clicked bool // a button has been pressed
+	modal   bool
+	clicked bool
 	sliding string
 
-	// Buttons can be chosen by arrows, if nav is set.
 	nav    bool
-	byKeys bool   // the keyboard was used after the mouse
-	spot   int    // the chosen one
-	spots  []rect // all of them on this and on the previous tick
+	byKeys bool
+	spot   int
+	spots  []rect
 	before []rect
 }
 
@@ -84,7 +78,6 @@ func (u *ui) begin(in input) {
 	}
 }
 
-// walk goes to the nearest button in the direction of an arrow.
 func (u *ui) walk() {
 	var dx, dy float32
 	switch {
@@ -109,7 +102,7 @@ func (u *ui) walk() {
 		u.spot = 0
 	}
 	if !u.byKeys || len(u.before) == 0 {
-		u.byKeys = true // the first press only shows where we are
+		u.byKeys = true
 		return
 	}
 	from := u.before[u.spot]
@@ -118,7 +111,7 @@ func (u *ui) walk() {
 		x, y := r.x+r.w/2-from.x-from.w/2, r.y+r.h/2-from.y-from.h/2
 		along, across := x*dx+y*dy, abs(x*dy)+abs(y*dx)
 		if dy != 0 && r.x < from.x+from.w && from.x < r.x+r.w {
-			across = 0 // straight above or below
+			across = 0
 		}
 		if along < 1 {
 			continue
@@ -129,8 +122,6 @@ func (u *ui) walk() {
 	}
 }
 
-// choose registers a button and reports whether the keyboard has chosen it,
-// and whether it is pressed by the keyboard.
 func (u *ui) choose(r rect) (chosen, pressed bool) {
 	if !u.nav {
 		return false, false
@@ -139,7 +130,7 @@ func (u *ui) choose(r rect) (chosen, pressed bool) {
 	u.spots = append(u.spots, r)
 	if u.byKeys && i == u.spot && u.focus == "" {
 		if u.in.pressed(ebiten.KeyEnter) || u.in.pressed(ebiten.KeySpace) {
-			u.in.pressed = func(ebiten.Key) bool { return false } // the key is used
+			u.in.pressed = func(ebiten.Key) bool { return false }
 			return true, true
 		}
 		return true, false
@@ -193,12 +184,10 @@ func (u *ui) label(x, y float32, text string, a align, tone tint) {
 	u.draw(func(dst *ebiten.Image) { drawText(dst, u.font(), text, x, y, a, tone) })
 }
 
-// fit cuts a text to the width.
 func (u *ui) fit(text string, width float32) string {
 	return shorten(text, max(3, int(width/(u.font().width-1))))
 }
 
-// press is the common part of all buttons.
 func (u *ui) press(r rect, on bool, tip string) (pressed bool) {
 	chosen, byKey := u.choose(r)
 	over := r.has(u.in.x, u.in.y) && !u.modal && !u.byKeys
@@ -228,7 +217,6 @@ func (u *ui) press(r rect, on bool, tip string) (pressed bool) {
 	return false
 }
 
-// bigButton has large letters.
 func (u *ui) bigButton(r rect, text string, on bool, tip string) bool {
 	pressed := u.press(r, on, tip)
 	font := u.sprites.get("font_default")
@@ -239,7 +227,6 @@ func (u *ui) bigButton(r rect, text string, on bool, tip string) bool {
 	return pressed
 }
 
-// slider sets a number by the mouse.
 func (u *ui) slider(id string, r rect, value *int, most int) (changed bool) {
 	if r.has(u.in.x, u.in.y) && u.in.left.pressed {
 		u.sliding = id
@@ -273,7 +260,6 @@ func (u *ui) picturePress(r rect, on bool, tip string, picture func(dst *ebiten.
 	return pressed
 }
 
-// stepper shows a value between two buttons and returns -1, 0 or 1.
 func (u *ui) stepper(r rect, value string, tone tint) int {
 	less := u.button(rect{r.x, r.y, r.h, r.h}, "-", false, "")
 	more := u.button(rect{r.x + r.w - r.h, r.y, r.h, r.h}, "+", false, "")
@@ -291,9 +277,6 @@ func (u *ui) stepper(r rect, value string, tone tint) int {
 	return 0
 }
 
-// number is a stepper that can also be typed in after a click on the value.
-// Other text may be shown while it is not. It returns true when the value has
-// changed.
 func (u *ui) number(id string, r rect, value *int, lo, hi int, shown string) (changed bool) {
 	typed, k := u.typedStepper(id, r, value, lo, hi, shown)
 	if k != 0 {
@@ -305,8 +288,6 @@ func (u *ui) number(id string, r rect, value *int, lo, hi int, shown string) (ch
 	return typed
 }
 
-// typedStepper tells separately whether the value has been typed and which
-// button has been pressed.
 func (u *ui) typedStepper(id string, r rect, value *int, lo, hi int, shown string) (typed bool, k int) {
 	before := *value
 	middle := rect{r.x + r.h + 2, r.y, r.w - 2*r.h - 4, r.h}
@@ -339,7 +320,7 @@ func (u *ui) typedStepper(id string, r rect, value *int, lo, hi int, shown strin
 		}
 		if u.in.pressed(ebiten.KeyEnter) || u.in.pressed(ebiten.KeyEscape) {
 			focused, u.focus = false, ""
-			u.in.pressed = func(ebiten.Key) bool { return false } // the key is used
+			u.in.pressed = func(ebiten.Key) bool { return false }
 		}
 	}
 	u.draw(func(dst *ebiten.Image) {
@@ -362,12 +343,10 @@ func (u *ui) typedStepper(id string, r rect, value *int, lo, hi int, shown strin
 	return *value != before, u.stepper(r, text, tone)
 }
 
-// field is a line of text. It returns true when the text has changed.
 func (u *ui) field(id string, r rect, text *string, limit int) (changed bool) {
 	return u.textField(id, r, text, limit, false)
 }
 
-// secret is a field for a password.
 func (u *ui) secret(id string, r rect, text *string, limit int) (changed bool) {
 	return u.textField(id, r, text, limit, true)
 }
@@ -399,7 +378,7 @@ func (u *ui) textField(id string, r rect, text *string, limit int, hidden bool) 
 		changed = *text != before
 		if u.in.pressed(ebiten.KeyEnter) || u.in.pressed(ebiten.KeyEscape) {
 			u.focus = ""
-			u.in.pressed = func(ebiten.Key) bool { return false } // the key is used
+			u.in.pressed = func(ebiten.Key) bool { return false }
 		}
 	}
 	shown := []rune(*text)
@@ -428,7 +407,6 @@ func (u *ui) textField(id string, r rect, text *string, limit int, hidden bool) 
 	return changed
 }
 
-// window is a panel in the middle that must be answered first.
 func (u *ui) window(width, height, w, h float32, title string) rect {
 	r := rect{(width - w) / 2, (height - h) / 2, w, h}
 	u.draw(func(dst *ebiten.Image) { fillRect(dst, rect{0, 0, width, height}, color.RGBA{0, 0, 0, 140}) })
@@ -439,7 +417,6 @@ func (u *ui) window(width, height, w, h float32, title string) rect {
 	return rect{r.x + 16, r.y + 36, r.w - 32, r.h - 52}
 }
 
-// showTip draws the explanation of what is under the mouse.
 func (u *ui) showTip(width float32) {
 	if u.tip == "" {
 		return
@@ -454,7 +431,6 @@ func (u *ui) showTip(width float32) {
 	})
 }
 
-// scrolled moves the offset of a list by the wheel.
 func (u *ui) scrolled(r rect, offset *int, rows, visible int) {
 	if r.has(u.in.x, u.in.y) && u.in.wheelY != 0 {
 		*offset -= int(u.in.wheelY * 2)

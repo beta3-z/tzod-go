@@ -1,6 +1,5 @@
 //go:build !js
 
-// Command tzod is the game itself.
 package main
 
 import (

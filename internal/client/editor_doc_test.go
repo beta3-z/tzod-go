@@ -74,7 +74,6 @@ func TestClicksTurnObjects(t *testing.T) {
 	}
 }
 
-// TestUndoRestoresMap makes many random changes and takes all of them back.
 func TestUndoRestoresMap(t *testing.T) {
 	data, err := fs.ReadFile(testData, "maps/dm1.tzod")
 	if err != nil {
@@ -133,7 +132,6 @@ func TestUndoRestoresMap(t *testing.T) {
 	}
 }
 
-// TestBrushesArePlayable builds a world with every object of the palette.
 func TestBrushesArePlayable(t *testing.T) {
 	d := newDoc(emptyMap(60, 40, true))
 	for i, c := range mapClasses {

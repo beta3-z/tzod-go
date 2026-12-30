@@ -19,7 +19,6 @@ import (
 	"tzod/internal/sim"
 )
 
-// arena returns a map that the game does not have.
 func arena(t *testing.T, author string) []byte {
 	t.Helper()
 	m := &mapfile.Map{Attrs: map[string]mapfile.Value{
@@ -51,8 +50,6 @@ func (v *visitor) wait(what string, ok func() bool) {
 	}
 }
 
-// TestUnknownMapsAreReceived plays two rounds on maps of the server. One of
-// them has the name of a usual map.
 func TestUnknownMapsAreReceived(t *testing.T) {
 	v := newVisitor(t)
 	a := v.a
@@ -90,7 +87,6 @@ func TestUnknownMapsAreReceived(t *testing.T) {
 	}
 }
 
-// TestHostileMapAnswers checks what a bad server may answer.
 func TestHostileMapAnswers(t *testing.T) {
 	good := arena(t, "a")
 	for name, packed := range map[string][]byte{
@@ -149,7 +145,6 @@ func TestPasswordIsTyped(t *testing.T) {
 	}
 }
 
-// TestHostileSnapshots sends wild numbers and draws what is accepted.
 func TestHostileSnapshots(t *testing.T) {
 	v := newVisitor(t)
 	a := v.a
@@ -199,7 +194,6 @@ func TestHostileSnapshots(t *testing.T) {
 	}
 }
 
-// TestUsualMapsArePossible makes sure that the checks do not stop honest games.
 func TestUsualMapsArePossible(t *testing.T) {
 	a := silent()
 	if err := a.findMaps(); err != nil {

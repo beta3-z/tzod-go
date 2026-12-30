@@ -15,12 +15,11 @@ import (
 	"tzod/internal/sim"
 )
 
-// hand works with the editor like a player does, without a window.
 type hand struct {
 	t      *testing.T
 	e      *editor
 	x, y   float32
-	keys   []ebiten.Key // are held
+	keys   []ebiten.Key
 	screen *ebiten.Image
 }
 
@@ -96,12 +95,11 @@ func TestEditorMouse(t *testing.T) {
 	if e.doc.changed() {
 		t.Error("a new map is already changed")
 	}
-	// A fast stroke has no gaps.
 	h.drag(leftButton, at2(3.5, 5.5), at2(12.5, 5.5))
 	for x := float32(3.5); x < 13; x++ {
 		h.is(at2(x, 5.5), "wall_concrete")
 	}
-	h.press(ebiten.KeyZ) // without Ctrl it does nothing
+	h.press(ebiten.KeyZ)
 	h.keys = []ebiten.Key{ebiten.KeyControl}
 	h.press(ebiten.KeyZ)
 	h.is(at2(8.5, 5.5), "")
@@ -109,7 +107,6 @@ func TestEditorMouse(t *testing.T) {
 	h.is(at2(8.5, 5.5), "wall_concrete")
 	h.keys = nil
 
-	// A click turns, and the next walls have the same shape.
 	h.drag(leftButton, at2(8.5, 5.5))
 	h.drag(leftButton, at2(8.5, 8.5))
 	for _, y := range []float32{5.5, 8.5} {
@@ -129,7 +126,6 @@ func TestEditorMouse(t *testing.T) {
 		t.Errorf("%d blocks of water, want 24", n)
 	}
 
-	// Move an object, then delete it.
 	e.class = classOf("weap_bfg")
 	h.drag(leftButton, at2(5, 15))
 	h.press(ebiten.KeyV)
@@ -142,16 +138,14 @@ func TestEditorMouse(t *testing.T) {
 	h.press(ebiten.KeyZ)
 	h.press(ebiten.KeyZ)
 	h.keys = nil
-	h.is(at2(5, 15), "weap_bfg") // the whole way is one step
+	h.is(at2(5, 15), "weap_bfg")
 
-	// A brush from an object keeps its properties.
 	h.keys = []ebiten.Key{ebiten.KeyAlt}
 	h.drag(leftButton, at2(8.5, 5.5))
 	h.keys = nil
 	if e.tool != toolBrush || e.class.name != "wall_concrete" || e.brush().Int("corner", 0) != 1 {
 		t.Errorf("the brush is %s", e.class.name)
 	}
-	// Clicks in one place go through everything that is there.
 	p := at2(25.5, 15.5)
 	for _, class := range []string{"wall_brick", "wood"} {
 		e.doc.place(classOf(class).brush(), p)
@@ -163,12 +157,11 @@ func TestEditorMouse(t *testing.T) {
 			t.Errorf("chosen %s, want %s", got, want)
 		}
 	}
-	h.drag(leftButton, p) // the wall again
+	h.drag(leftButton, p)
 	h.drag(leftButton, p, at2(26, 16), at2(27.5, 17.5))
 	h.is(p, "wood")
 	h.is(at2(27.5, 17.5), "wall_brick")
 
-	// Clicks on panels do not paint.
 	before := len(e.doc.undo)
 	h.x, h.y = 900, 700
 	h.tick(input{left: mouseButton{down: true, pressed: true}})
@@ -176,7 +169,6 @@ func TestEditorMouse(t *testing.T) {
 	if len(e.doc.undo) != before {
 		t.Error("a click on the panel changes the map")
 	}
-	// The point under the mouse stays when the scale changes.
 	h.moveTo(at2(10, 10))
 	p = e.toWorld(h.x, h.y)
 	h.tick(input{wheelY: 1})
@@ -193,7 +185,6 @@ func TestEditorSavesAndPlays(t *testing.T) {
 		h.press(k)
 		h.keys = nil
 	}
-	// A map without respawn points is not played.
 	h.press(ebiten.KeyF5)
 	if a.link != nil || !e.bad {
 		t.Error("a map without respawn points is started")
@@ -201,7 +192,6 @@ func TestEditorSavesAndPlays(t *testing.T) {
 	e.class = classOf("respawn_point")
 	h.drag(leftButton, at2(10, 10))
 
-	// Names of the game are not taken.
 	ctrl(ebiten.KeyS)
 	h.write("dm2")
 	h.press(ebiten.KeyEnter)
@@ -217,7 +207,6 @@ func TestEditorSavesAndPlays(t *testing.T) {
 		t.Error("a temporary file is left")
 	}
 
-	// Change it, save it again and open it.
 	h.drag(leftButton, at2(14, 10))
 	ctrl(ebiten.KeyS)
 	ctrl(ebiten.KeyO)
@@ -228,9 +217,8 @@ func TestEditorSavesAndPlays(t *testing.T) {
 		t.Errorf("%d respawn points in the file", n)
 	}
 
-	// Leaving with changes asks first.
 	h.drag(leftButton, at2(18, 10))
-	h.press(ebiten.KeyEscape) // to the selection
+	h.press(ebiten.KeyEscape)
 	h.press(ebiten.KeyEscape)
 	if a.editor == nil || e.dialog == nil {
 		t.Fatal("changes are lost")
@@ -240,7 +228,6 @@ func TestEditorSavesAndPlays(t *testing.T) {
 		t.Fatal("the window is not closed")
 	}
 
-	// Play what is on the screen, not in the file.
 	h.press(ebiten.KeyF5)
 	if a.link == nil {
 		t.Fatalf("not started: %s", e.message)
@@ -276,8 +263,6 @@ func must[T any](x T, err error) T {
 	return x
 }
 
-// TestStockMapsAreCopied opens a map of the game and one with the same name on
-// a server.
 func TestStockMapsAreCopied(t *testing.T) {
 	h, a := newHand(t)
 	if err := h.e.open("dm2"); err != nil {
@@ -359,7 +344,6 @@ func TestNumbersAreTyped(t *testing.T) {
 	}
 	e.showNew()
 	h.tick(input{})
-	// The window is 340 by 230, the row is the first one in it.
 	x, y := float32((1024-340)/2+16+150+70), float32((viewHeight-230)/2+36+12)
 	click(x, y)
 	h.write("6")
@@ -375,16 +359,15 @@ func TestNumbersAreTyped(t *testing.T) {
 	}
 	click(x, y)
 	h.write("40")
-	click(x+60, y) // the button of the stepper
+	click(x+60, y)
 	size(41, "plus after typing")
 	click(x, y)
 	h.write("50")
-	click(float32((1024+340)/2-16-120-8-60), float32((viewHeight+230)/2-16-14)) // Create
+	click(float32((1024+340)/2-16-120-8-60), float32((viewHeight+230)/2-16-14))
 	if e.dialog != nil || e.doc.number("width") != 50 {
 		t.Errorf("the width of the map is %d, want 50", e.doc.number("width"))
 	}
 
-	// A property of an object, all digits are one step.
 	i := e.doc.place(classOf("pu_health").brush(), at2(10, 10))
 	h.tick(input{})
 	e.tool, e.chosen = toolSelect, i
@@ -419,7 +402,7 @@ func TestDirectionIsTyped(t *testing.T) {
 	if got := e.doc.objects[i].Float("dir", 0); math.Abs(float64(got)-100*math.Pi/180) > 1e-5 {
 		t.Errorf("the direction is %v", got)
 	}
-	h.x = 1024 - 18 // plus
+	h.x = 1024 - 18
 	h.tick(input{left: mouseButton{down: true, pressed: true}})
 	if got := e.doc.objects[i].Float("dir", 0); math.Abs(float64(got)-112.5*math.Pi/180) > 1e-5 {
 		t.Errorf("the next direction is %v", got*180/math.Pi)

@@ -17,7 +17,6 @@ func (e *Engine) wrap(object any) lua.LValue {
 	return u
 }
 
-// find returns the object given by a reference or by a name.
 func (e *Engine) find(L *lua.LState, n int) any {
 	switch v := L.Get(n).(type) {
 	case *lua.LUserData:
@@ -65,7 +64,6 @@ func (e *Engine) register() {
 		"ai_march": e.missing, "ai_attack": e.missing, "ai_stop": e.missing, "ai_pickup": e.missing,
 	}
 	L.SetGlobal("world", L.SetFuncs(L.NewTable(), world))
-	// In old scripts "object" is a function, now it is a module: let it be both.
 	module := L.SetFuncs(L.NewTable(), object)
 	call := L.NewTable()
 	call.RawSetString("__call", L.NewFunction(func(L *lua.LState) int { L.Remove(1); return e.object(L) }))
@@ -94,12 +92,10 @@ func (e *Engine) register() {
 	L.SetGlobal("conf", L.NewTable())
 	L.SetGlobal("random_names", L.NewTable())
 	if err := L.DoString(tankClasses); err != nil {
-		panic(err) // the text is a constant
+		panic(err)
 	}
 }
 
-// tankClasses is how scripts see the classes of tanks. The units are those of
-// the old versions, where a tank had 400 points of health.
 const tankClasses = `
 classes = {
   default = {
@@ -112,7 +108,6 @@ classes = {
   },
 }`
 
-// useClass passes a class changed by a script to the world.
 func (e *Engine) useClass(L *lua.LState, name string) {
 	if name == "" || name == sim.DefaultTankClass || name == "heavy" {
 		return
@@ -143,7 +138,6 @@ func (e *Engine) useClass(L *lua.LState, name string) {
 		Mass: number(t.RawGetString("mass")), Inertia: number(t.RawGetString("inertia")),
 		Dry: list("dry_fric"), Viscous: list("vis_fric"), MaxSpeed: speed[0], MaxRotSpeed: speed[1],
 	}
-	// Now the speed defines the power of the engine, it used to be the opposite.
 	if c.Viscous[0] > 0 && c.Mass > 0 {
 		c.MaxSpeed = min(c.MaxSpeed, (power[0]/c.Mass-c.Dry[0])/c.Viscous[0])
 	}
@@ -207,13 +201,11 @@ func (e *Engine) setProperty(L *lua.LState, o any, name string, value lua.LValue
 	L.RaiseError("object of type '%s' has no property '%s'", sim.ClassOf(o), name)
 }
 
-// setProperties applies a table given to actor or service.
 func (e *Engine) setProperties(L *lua.LState, n int, o any, special ...string) {
 	if L.GetTop() < n {
 		return
 	}
 	table := L.CheckTable(n)
-	// Go through the known names first, because their order matters.
 	for _, p := range e.theWorld(L).Properties(o) {
 		if v := table.RawGetString(p.Name); v != lua.LNil {
 			e.setProperty(L, o, p.Name, v)
@@ -261,7 +253,6 @@ func (e *Engine) tostring(L *lua.LState) int {
 	return 1
 }
 
-// actor("type name", x, y [, properties])
 func (e *Engine) actor(L *lua.LState) int {
 	o, err := e.theWorld(L).Create(L.CheckString(1), checkPoint(L, 2))
 	if err != nil {
@@ -276,7 +267,6 @@ func checkPoint(L *lua.LState, n int) sim.Vec2 {
 	return sim.Vec2{X: float32(L.CheckNumber(n)), Y: float32(L.CheckNumber(n + 1))}
 }
 
-// service("type name" [, properties])
 func (e *Engine) service(L *lua.LState) int {
 	w := e.theWorld(L)
 	params := L.OptTable(2, L.NewTable())
@@ -291,14 +281,12 @@ func (e *Engine) service(L *lua.LState) int {
 		p.Local = true
 	case "ai", "player_ai":
 		e.checkPlayers(L)
-		// There were five levels, now there are three.
 		difficulty := sim.Medium
 		if level, ok := params.RawGetString("level").(lua.LNumber); ok && level >= 3 {
 			difficulty = sim.Hard
 		}
 		p = w.AddBot("Bot", field("class"), "", team, difficulty)
 	case "msgbox":
-		// There are no dialogs in a network game: the first option is chosen.
 		e.message(decode(field("text")))
 		if code := field("on_select"); code != "" {
 			f, err := e.load("return function(n) "+decode(code)+"\nend", "on_select")
@@ -336,7 +324,6 @@ func (e *Engine) exists(L *lua.LState) int {
 	return 1
 }
 
-// damage(victim, hp), in old scripts damage(hp, victim)
 func (e *Engine) damage(L *lua.LState) int {
 	victim, hp := 1, 2
 	if L.Get(1).Type() == lua.LTNumber {
@@ -384,7 +371,7 @@ func (e *Engine) equip(L *lua.LState) int {
 }
 
 func (e *Engine) missing(L *lua.LState) int {
-	L.RaiseError("not implemented") // as in the last version of the original
+	L.RaiseError("not implemented")
 	return 0
 }
 
@@ -402,7 +389,6 @@ func (e *Engine) showMessage(L *lua.LState) int {
 	return 0
 }
 
-// pushcmd(function [, delay])
 func (e *Engine) pushCmd(L *lua.LState) int {
 	f := L.CheckFunction(1)
 	if len(e.queue) >= maxDelayed {
@@ -424,13 +410,11 @@ func (e *Engine) freeze(L *lua.LState) int {
 	return 0
 }
 
-// reset is called by scenarios before they begin.
 func (e *Engine) reset(*lua.LState) int {
 	e.queue = nil
 	return 0
 }
 
-// tcopy makes a deep copy of a table.
 func (e *Engine) tcopy(L *lua.LState) int {
 	seen := map[*lua.LTable]*lua.LTable{}
 	var copyOf func(t *lua.LTable) *lua.LTable

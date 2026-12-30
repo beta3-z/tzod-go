@@ -16,7 +16,6 @@ func repeated(key ebiten.Key) bool {
 	return d == 1 || d >= delay && (d-delay)%interval == 0
 }
 
-// edit lets the player type a text.
 func edit(text *string, limit int) {
 	runes := []rune(*text)
 	for _, r := range ebiten.AppendInputChars(nil) {
@@ -42,7 +41,6 @@ func yesNo(b bool) string {
 	return "no"
 }
 
-// shorten cuts a long text in the middle of the menu.
 func shorten(s string, limit int) string {
 	if r := []rune(s); len(r) > limit {
 		return strings.TrimSpace(string(r[:limit-2])) + ".."

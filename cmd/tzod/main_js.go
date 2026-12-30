@@ -1,4 +1,3 @@
-// Command tzod in a browser. The page must be in one directory with data.zip.
 package main
 
 import (

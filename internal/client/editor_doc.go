@@ -10,7 +10,6 @@ import (
 	"tzod/internal/sim"
 )
 
-// mapLayer tells which objects cannot be in one place.
 type mapLayer int
 
 const (
@@ -32,7 +31,6 @@ const (
 	propText
 )
 
-// mapProp is a property that can be changed in the editor.
 type mapProp struct {
 	name, label  string
 	kind         propKind
@@ -40,13 +38,12 @@ type mapProp struct {
 	lo, hi, step float32
 }
 
-// mapClass describes a kind of objects for the editor.
 type mapClass struct {
 	name, label   string
 	layer         mapLayer
 	size          float32
 	align, offset float32
-	turn          int // directions to go through by clicks
+	turn          int
 	props         []mapProp
 }
 
@@ -72,7 +69,6 @@ func itemClass(name, label string, respawn float32) mapClass {
 		props: []mapProp{{name: "respawn_time", label: "Comes back, s", kind: propFloat, def: respawn, hi: 600, step: 1}, propName, {name: "on_pickup", label: "On pickup", kind: propText}}}
 }
 
-// mapClasses are in the order of the palette.
 var mapClasses = []mapClass{
 	wallClass("wall_concrete", "Concrete"),
 	wallClass("wall_brick", "Brick"),
@@ -109,7 +105,7 @@ var mapClasses = []mapClass{
 func classOf(name string) *mapClass {
 	i := slices.IndexFunc(mapClasses, func(c mapClass) bool { return c.name == name })
 	if i < 0 {
-		return nil // an unknown object is kept, but cannot be changed
+		return nil
 	}
 	return &mapClasses[i]
 }
@@ -121,15 +117,13 @@ func (c *mapClass) snap(p sim.Vec2) sim.Vec2 {
 	return sim.Vec2{X: near(p.X), Y: near(p.Y)}
 }
 
-// brush returns an object of the class with usual properties. They are written
-// in full for the original game.
 func (c *mapClass) brush() mapfile.Object {
 	o := mapfile.NewObject(c.name).With("x", mapfile.Float(0)).With("y", mapfile.Float(0))
 	for _, p := range c.props {
 		o = o.With(p.name, p.value(p.def))
 	}
 	switch c.name {
-	case "crate": // as in the maps of the original
+	case "crate":
 		for _, p := range []struct {
 			name string
 			x    float32
@@ -152,7 +146,6 @@ func (p mapProp) value(x float32) mapfile.Value {
 	return mapfile.Int(int(x))
 }
 
-// get returns a number, whatever its type in the file is.
 func (p mapProp) get(o mapfile.Object) float32 {
 	v, ok := o.Get(p.name)
 	switch {
@@ -170,7 +163,6 @@ func at(o mapfile.Object, p sim.Vec2) mapfile.Object {
 	return o.With("x", mapfile.Float(p.X)).With("y", mapfile.Float(p.Y))
 }
 
-// turned returns the object after a click on it: the next shape or direction.
 func (c *mapClass) turned(o mapfile.Object) mapfile.Object {
 	if len(c.props) > 0 && c.props[0].kind == propCorner {
 		return o.With("corner", mapfile.Int((o.Int("corner", 0)+1)%5))
@@ -183,10 +175,9 @@ func (c *mapClass) turned(o mapfile.Object) mapfile.Object {
 	return o
 }
 
-// change is a step that can be undone. The index is -1 for the attributes.
 type change struct {
 	index         int
-	before, after *mapfile.Object // nil if there is none
+	before, after *mapfile.Object
 	attrs         [2]map[string]mapfile.Value
 }
 
@@ -195,20 +186,17 @@ type step struct {
 	changes []change
 }
 
-// mapDoc is a map that is being edited. Deleted objects leave empty places, so
-// indexes do not change.
 type mapDoc struct {
 	attrs   map[string]mapfile.Value
 	objects []*mapfile.Object
-	cells   map[[2]int][]int // indexes by blocks
+	cells   map[[2]int][]int
 
-	// show is called for everything that has changed.
 	show func(index int, o *mapfile.Object)
 
-	now        []change // not finished yet
+	now        []change
 	undo, redo []step
 	steps      int
-	saved      int // the step that is in the file
+	saved      int
 }
 
 func newDoc(m *mapfile.Map) *mapDoc {
@@ -220,7 +208,6 @@ func newDoc(m *mapfile.Map) *mapDoc {
 	return d
 }
 
-// emptyMap returns a map with concrete around it.
 func emptyMap(width, height int, border bool) *mapfile.Map {
 	m := &mapfile.Map{Attrs: map[string]mapfile.Value{
 		"type": mapfile.Text("deathmatch"), "version": mapfile.Text("tzod-go"),
@@ -274,7 +261,6 @@ func (d *mapDoc) put(i int, o *mapfile.Object) {
 	d.show(i, o)
 }
 
-// set changes an object, or deletes it if o is nil.
 func (d *mapDoc) set(i int, o *mapfile.Object) {
 	before := d.objects[i]
 	if before == o || before != nil && o != nil && before.Equal(*o) {
@@ -299,7 +285,6 @@ func (d *mapDoc) setAttrs(attrs map[string]mapfile.Value) {
 	d.show(-1, nil)
 }
 
-// commit makes everything since the last call one step.
 func (d *mapDoc) commit() {
 	if len(d.now) == 0 {
 		return
@@ -352,7 +337,6 @@ func (d *mapDoc) markSaved() { d.commit(); d.saved = d.current() }
 
 func (d *mapDoc) changed() bool { return len(d.now) > 0 || d.current() != d.saved }
 
-// near calls f for objects whose centers are within two blocks from a point.
 func (d *mapDoc) near(p sim.Vec2, f func(i int, o mapfile.Object, c *mapClass)) {
 	cell := blockAt(p)
 	for y := cell[1] - 2; y <= cell[1]+2; y++ {
@@ -368,7 +352,6 @@ func (d *mapDoc) near(p sim.Vec2, f func(i int, o mapfile.Object, c *mapClass)) 
 	}
 }
 
-// all returns the objects at a point, the top one first.
 func (d *mapDoc) all(p sim.Vec2) []int {
 	var list []int
 	d.near(p, func(i int, o mapfile.Object, c *mapClass) {
@@ -384,7 +367,6 @@ func (d *mapDoc) all(p sim.Vec2) []int {
 
 func (d *mapDoc) classAt(i int) *mapClass { return classOf(d.objects[i].Class()) }
 
-// find returns the top object at a point, or -1.
 func (d *mapDoc) find(p sim.Vec2) int {
 	if list := d.all(p); len(list) > 0 {
 		return list[0]
@@ -392,7 +374,6 @@ func (d *mapDoc) find(p sim.Vec2) int {
 	return -1
 }
 
-// findClass returns an object of the class at a point, or -1.
 func (d *mapDoc) findClass(p sim.Vec2, c *mapClass) int {
 	list := d.all(p)
 	if i := slices.IndexFunc(list, func(i int) bool { return d.classAt(i) == c }); i >= 0 {
@@ -403,8 +384,6 @@ func (d *mapDoc) findClass(p sim.Vec2, c *mapClass) int {
 
 func abs(x float32) float32 { return max(x, -x) }
 
-// conflicts returns objects that cannot stay together with an object of the
-// class at p. It reports false if they are not to be replaced.
 func (d *mapDoc) conflicts(c *mapClass, p sim.Vec2) (replace []int, ok bool) {
 	ok = d.inside(p)
 	d.near(p, func(i int, o mapfile.Object, other *mapClass) {
@@ -424,8 +403,6 @@ func (d *mapDoc) conflicts(c *mapClass, p sim.Vec2) (replace []int, ok bool) {
 	return replace, ok
 }
 
-// place puts an object to the nearest place of the grid instead of others of
-// its layer. It returns the index of the object, or -1 if there is no room.
 func (d *mapDoc) place(o mapfile.Object, p sim.Vec2) int {
 	c := classOf(o.Class())
 	p = c.snap(p)
@@ -443,7 +420,6 @@ func (d *mapDoc) place(o mapfile.Object, p sim.Vec2) int {
 	return d.add(o)
 }
 
-// resize changes the size of the map and deletes what is outside.
 func (d *mapDoc) resize(attrs map[string]mapfile.Value) {
 	d.setAttrs(attrs)
 	left, top, right, bottom := d.bounds()
@@ -457,7 +433,6 @@ func (d *mapDoc) resize(attrs map[string]mapfile.Value) {
 	}
 }
 
-// problems returns what makes the map unplayable.
 func (d *mapDoc) problems() []string {
 	points := 0
 	for _, o := range d.objects {

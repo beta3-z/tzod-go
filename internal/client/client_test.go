@@ -68,7 +68,6 @@ func TestAddress(t *testing.T) {
 	}
 }
 
-// playSession joins a real server and plays without a window.
 func playSession(t *testing.T, cfg server.Config, lag, duration time.Duration, tick func(g *game, c *sim.Control)) *game {
 	t.Helper()
 	for _, name := range []string{"dm2", "dm1"} {
@@ -103,8 +102,6 @@ func playSession(t *testing.T, cfg server.Config, lag, duration time.Duration, t
 	return a.game
 }
 
-// TestMovementUnderLag checks that with a delay of 150 ms the own tank answers
-// at once and is rarely corrected.
 func TestMovementUnderLag(t *testing.T) {
 	t.Parallel()
 	rnd := rand.New(rand.NewPCG(1, 2))
@@ -129,7 +126,7 @@ func TestMovementUnderLag(t *testing.T) {
 			worst = max(worst, slip)
 		}
 		now := g.own.Pos.Add(g.slip)
-		if was && now.Sub(last).Len() > 12 { // the fastest tank passes 7 pixels per tick
+		if was && now.Sub(last).Len() > 12 {
 			jumps++
 		}
 		last, was = now, true
@@ -143,8 +140,6 @@ func TestMovementUnderLag(t *testing.T) {
 	}
 }
 
-// TestBattleSession plays a short round with bots and checks that the client
-// does not lose objects.
 func TestBattleSession(t *testing.T) {
 	t.Parallel()
 	seen := map[string]bool{}
@@ -198,7 +193,6 @@ func TestSounds(t *testing.T) {
 			t.Errorf("%s has only %d samples", name, len(s))
 		}
 	}
-	// Every sound that the game asks for must exist.
 	for _, name := range shootSounds {
 		if bank.sounds[name] == nil {
 			t.Errorf("no sound %q", name)
@@ -224,7 +218,6 @@ func TestSounds(t *testing.T) {
 	}
 }
 
-// trackingListener can break all its connections.
 type trackingListener struct {
 	net.Listener
 	mu    sync.Mutex
@@ -249,7 +242,6 @@ func (l *trackingListener) dropAll() {
 	}
 }
 
-// TestReconnect drops the player and expects the client to come back.
 func TestReconnect(t *testing.T) {
 	t.Parallel()
 	data, err := fs.ReadFile(testData, "maps/dm1.tzod")

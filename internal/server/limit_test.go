@@ -14,7 +14,6 @@ import (
 	"tzod/internal/script"
 )
 
-// TestSpectatorChat checks a client that a scenario has no player for yet.
 func TestSpectatorChat(t *testing.T) {
 	data := os.DirFS("../../data")
 	code, err := os.ReadFile("../../data/campaign/Demo.lua")
@@ -36,7 +35,6 @@ func TestSpectatorChat(t *testing.T) {
 	}
 	c.addChat("hello")
 	m.step()
-	// The text must not look like a message of the scenario.
 	for len(c.out) > 0 {
 		msg, err := protocol.Decode(<-c.out)
 		if chat, ok := msg.(*protocol.Chat); err != nil || ok {
@@ -45,7 +43,6 @@ func TestSpectatorChat(t *testing.T) {
 	}
 }
 
-// TestSilentConnectionsAreLimited opens connections that never say hello.
 func TestSilentConnectionsAreLimited(t *testing.T) {
 	t.Parallel()
 	const players = 2
@@ -65,7 +62,7 @@ func TestSilentConnectionsAreLimited(t *testing.T) {
 		t.Fatalf("one more connection: %v, %v", answer, err)
 	}
 	open[0].CloseNow()
-	for ctx.Err() == nil { // the server needs a moment to notice
+	for ctx.Err() == nil {
 		if ws, _, err := websocket.Dial(ctx, s.url, nil); err == nil {
 			ws.CloseNow()
 			return
@@ -94,14 +91,14 @@ func TestGateCountsAddresses(t *testing.T) {
 	}
 	enter("192.0.2.1:2000", false)
 	enter("[::ffff:192.0.2.1]:2000", false)
-	enter("[2001:db8:1:2::6]:2000", false) // the same network
+	enter("[2001:db8:1:2::6]:2000", false)
 	enter("192.0.2.2:1000", true)
 	enter("[2001:db8:1:3::5]:1000", true)
 	for range maxPerAddress + 1 {
-		enter("127.0.0.1:1000", true) // maybe a proxy
+		enter("127.0.0.1:1000", true)
 	}
 	leaves[0]()
-	leaves[0]() // the second call changes nothing
+	leaves[0]()
 	enter("192.0.2.1:3000", true)
 	enter("192.0.2.1:3000", false)
 	for _, leave := range leaves {
@@ -112,7 +109,6 @@ func TestGateCountsAddresses(t *testing.T) {
 	}
 }
 
-// TestManyPlayersShareAnAddress lets in more players than may join at once.
 func TestManyPlayersShareAnAddress(t *testing.T) {
 	g := newGate(16)
 	for i := range 16 {
@@ -136,7 +132,7 @@ func TestMessageRate(t *testing.T) {
 			t.Fatalf("input %d waits for %v", i, d)
 		}
 	}
-	for range 15 * sim.TickRate { // arrive at once after a stall
+	for range 15 * sim.TickRate {
 		if d := honest.delay(now); d != 0 {
 			t.Fatalf("inputs after a stall wait for %v", d)
 		}
@@ -162,7 +158,6 @@ func TestChatFloodIsDropped(t *testing.T) {
 	}
 }
 
-// TestStoppedScenarioIsRestarted breaks the limits of scripts once.
 func TestStoppedScenarioIsRestarted(t *testing.T) {
 	runs := 0
 	m, err := NewMatch(Config{MaxPlayers: 4, Break: 100 * time.Millisecond, StartScenario: func() (Scenario, error) {

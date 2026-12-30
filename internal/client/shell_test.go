@@ -13,7 +13,6 @@ import (
 	"tzod/internal/sim"
 )
 
-// visitor uses the pages of the menu.
 type visitor struct {
 	t      *testing.T
 	a      *app
@@ -51,14 +50,13 @@ func (v *visitor) click(x, y float32) {
 	v.tick(input{left: mouseButton{released: true}})
 }
 
-// TestPagesByKeyboard opens every page without the mouse.
 func TestPagesByKeyboard(t *testing.T) {
 	v := newVisitor(t)
 	names := map[int]string{0: "campaign", 1: "setup", 2: "join", 3: "host", 5: "settings"}
 	for i, name := range names {
 		v.a.open((*shell).mainPage)
 		v.press()
-		v.press(ebiten.KeyArrowDown) // shows where we are
+		v.press(ebiten.KeyArrowDown)
 		for range i {
 			v.press(ebiten.KeyArrowDown)
 		}
@@ -71,7 +69,6 @@ func TestPagesByKeyboard(t *testing.T) {
 		if len(before) < 2 {
 			t.Errorf("%s: %d buttons", name, len(before))
 		}
-		// Every button can be reached by arrows or Tab, and nothing breaks.
 		for range 40 {
 			v.press(ebiten.KeyTab)
 			v.press(ebiten.KeyArrowDown)
@@ -80,7 +77,7 @@ func TestPagesByKeyboard(t *testing.T) {
 		v.a.shell.focus = ""
 		v.press(ebiten.KeyEscape)
 		v.press()
-		if n := len(v.a.shell.spots); n != 8 { // seven buttons and the tank
+		if n := len(v.a.shell.spots); n != 8 {
 			t.Errorf("%s: not back in the main menu, %d buttons", name, n)
 		}
 	}
@@ -98,19 +95,18 @@ func TestSetupPage(t *testing.T) {
 	for range 20 {
 		v.press(ebiten.KeyPageUp)
 	}
-	// The first card of the grid.
 	v.click(100, 160)
 	if a.set.Map != a.assets.maps[0] {
 		t.Errorf("chosen %q, want %q", a.set.Map, a.assets.maps[0])
 	}
-	v.click(150, 72) // search
+	v.click(150, 72)
 	v.tick(input{typed: []rune("dm3")})
 	v.press(ebiten.KeyEnter)
 	v.click(100, 160)
 	if !strings.Contains(strings.ToLower(a.set.Map), "dm3") {
 		t.Errorf("chosen %q after the search", a.set.Map)
 	}
-	for range 20 { // there is a limit
+	for range 20 {
 		s := &a.shell
 		last := s.spots[len(s.spots)-2]
 		v.click(last.x+last.w/2, last.y+last.h/2)
@@ -158,7 +154,7 @@ func TestKeysAreBound(t *testing.T) {
 	s.tab = 1
 	v.press()
 	s.binding, s.place = actPickup, 0
-	v.press(ebiten.KeyF11) // cannot be used
+	v.press(ebiten.KeyF11)
 	if s.binding == "" {
 		t.Error("a reserved key is taken")
 	}
@@ -216,7 +212,6 @@ func TestCampaignRules(t *testing.T) {
 	}
 }
 
-// TestMission plays a battle of the campaign on a server to its end.
 func TestMission(t *testing.T) {
 	v := newVisitor(t)
 	a := v.a
@@ -232,7 +227,6 @@ func TestMission(t *testing.T) {
 		}
 	}
 	v.press()
-	// Without opponents it is a victory.
 	if !a.won || a.set.Stars["T/dm1"] != 2 || a.mission == nil {
 		t.Errorf("won %v, stars %v", a.won, a.set.Stars)
 	}

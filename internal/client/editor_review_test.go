@@ -13,7 +13,6 @@ import (
 	"tzod/internal/sim"
 )
 
-// TestChangesWhileDragging changes the map by keys while the button is held.
 func TestChangesWhileDragging(t *testing.T) {
 	for name, keys := range map[string][]ebiten.Key{
 		"delete": {ebiten.KeyDelete}, "escape": {ebiten.KeyEscape},
@@ -55,7 +54,6 @@ func TestChangesWhileDragging(t *testing.T) {
 	}
 }
 
-// TestRejectedDraftIsForgotten plays a changed map and does not save it.
 func TestRejectedDraftIsForgotten(t *testing.T) {
 	h, a := newHand(t)
 	saved := must(classOfMap(true).Encode())
@@ -89,7 +87,6 @@ func TestSimilarNamesAreNoticed(t *testing.T) {
 	if err := writeMap("Arena", must(classOfMap(true).Encode())); err != nil {
 		t.Fatal(err)
 	}
-	// What the file system itself thinks about the case of letters.
 	probe := filepath.Join(t.TempDir(), "X")
 	if err := os.WriteFile(probe, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -102,7 +99,6 @@ func TestSimilarNamesAreNoticed(t *testing.T) {
 	}
 }
 
-// TestSaveOverSimilarName types a name that differs by the case only.
 func TestSaveOverSimilarName(t *testing.T) {
 	h, a := newHand(t)
 	old := must(classOfMap(true).Encode())
@@ -136,7 +132,6 @@ func TestLargestMapsCanBeSent(t *testing.T) {
 	t.Logf("%d bytes, %d packed", len(data), len(packed))
 }
 
-// TestMapsThatCannotBeSent plays them alone, but not on a server.
 func TestMapsThatCannotBeSent(t *testing.T) {
 	h, a := newHand(t)
 	m := classOfMap(true)

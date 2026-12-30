@@ -6,10 +6,6 @@ import (
 	"math"
 )
 
-// This file is the interface of the world for scripts. An object is one of
-// *Body, *Pickup, *Trigger, *SpawnPoint and *Player.
-
-// Property is a named value of an object. The value is a float64 or a string.
 type Property struct {
 	Name string
 	Get  func() any
@@ -86,7 +82,6 @@ func inverse(name string, p *float32) Property {
 	})
 }
 
-// Properties returns the properties of an object.
 func (w *World) Properties(object any) []Property {
 	const huge = 100000
 	name := func(get func() string) Property {
@@ -106,7 +101,6 @@ func (w *World) Properties(object any) []Property {
 		list := []Property{
 			name(func() string { return o.Name }),
 			text("on_destroy", &o.OnDestroy), text("on_damage", &o.OnDamage),
-			// The order matters: max_health limits health.
 			number("max_health", 0, huge, func() float64 { return float64(o.HealthMax) }, func(x float64) {
 				o.HealthMax = float32(x)
 				o.Health = min(o.Health, o.HealthMax)
@@ -186,7 +180,6 @@ func (w *World) changed(b *Body) {
 	}
 }
 
-// ClassOf returns the class name of an object, or "".
 func ClassOf(object any) string {
 	switch o := object.(type) {
 	case *Body:
@@ -203,7 +196,6 @@ func ClassOf(object any) string {
 	return ""
 }
 
-// Alive reports whether the object is still in the world.
 func Alive(object any) bool {
 	switch o := object.(type) {
 	case *Body:
@@ -220,13 +212,12 @@ func Alive(object any) bool {
 	return false
 }
 
-// Create adds an object of the given class.
 func (w *World) Create(class string, pos Vec2) (any, error) {
 	kind := kindNames[class]
 	if !pos.finite() || max(abs(pos.X), abs(pos.Y)) > 1<<20 {
 		return nil, errors.New("invalid position")
 	}
-	const maxObjects = 20000 // a script may go mad
+	const maxObjects = 20000
 	if len(w.bodies)+len(w.pickups)+len(w.triggers)+len(w.spawns) > maxObjects {
 		return nil, errors.New("too many objects")
 	}
@@ -261,7 +252,6 @@ func (w *World) Create(class string, pos Vec2) (any, error) {
 	return nil, fmt.Errorf("unknown type '%s'", class)
 }
 
-// Kill removes an object. The tank of a player appears again.
 func (w *World) Kill(object any) {
 	switch o := object.(type) {
 	case *Body:
@@ -279,14 +269,12 @@ func (w *World) Kill(object any) {
 	}
 }
 
-// Damage hurts a body on behalf of nobody.
 func (w *World) Damage(b *Body, amount float32) {
 	if finite(amount) {
 		w.damage(b, damage{amount: amount, hit: b.Pos})
 	}
 }
 
-// Position returns where an object is, if it has a place at all.
 func Position(object any) (Vec2, bool) {
 	switch o := object.(type) {
 	case *Body:
@@ -301,7 +289,6 @@ func Position(object any) (Vec2, bool) {
 	return Vec2{}, false
 }
 
-// Move puts an object to another place.
 func (w *World) Move(object any, pos Vec2) error {
 	if !pos.finite() || max(abs(pos.X), abs(pos.Y)) > 1<<20 {
 		return errors.New("invalid position")
@@ -322,7 +309,6 @@ func (w *World) Move(object any, pos Vec2) error {
 	return nil
 }
 
-// Equip gives an item to a tank.
 func (w *World) Equip(tank *Body, p *Pickup) error {
 	if tank.tank == nil {
 		return errors.New("incompatible object type")
@@ -337,17 +323,15 @@ func (w *World) Equip(tank *Body, p *Pickup) error {
 	return nil
 }
 
-// TankClass describes how a kind of tanks drives. See tankClasses for units.
 type TankClass struct {
 	Health                float32
 	Percussion, Fragility float32
 	Length, Width         float32
 	Mass, Inertia         float32
-	Dry, Viscous          [3]float32 // along, across, angular
+	Dry, Viscous          [3]float32
 	MaxSpeed, MaxRotSpeed float32
 }
 
-// SetClass adds or replaces a class of tanks in this world.
 func (w *World) SetClass(name string, c TankClass) error {
 	for _, x := range [...]float32{c.Health, c.Length, c.Width, c.Mass, c.Inertia, c.MaxSpeed, c.MaxRotSpeed} {
 		if !(x > 0 && x < 1e6) {
@@ -370,7 +354,6 @@ func (w *World) SetClass(name string, c TankClass) error {
 	return nil
 }
 
-// class returns the characteristics of tanks of a class.
 func (w *World) class(name string) tankClass {
 	if c, ok := w.classes[name]; ok {
 		return c

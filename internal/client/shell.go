@@ -8,20 +8,18 @@ import (
 	"tzod/internal/sim"
 )
 
-// page draws a screen of the menu and does what the player asks for.
 type page func(*shell)
 
-// shell shows the pages of the menu.
 type shell struct {
 	ui
 	a             *app
 	width, height float32
 	filter        string
 	scroll        int
-	reveal        bool // scroll to what is chosen
+	reveal        bool
 	tab           int
-	from          page   // where the settings have been opened
-	binding       action // waits for a key
+	from          page
+	binding       action
 	place         int
 	spin          float64
 }
@@ -46,7 +44,6 @@ func (s *shell) update(in input, width, height int) {
 	s.clicked = false
 }
 
-// escape reports whether the player wants to go back.
 func (s *shell) escape() bool {
 	return s.focus == "" && s.binding == "" && s.in.pressed(ebiten.KeyEscape)
 }
@@ -60,8 +57,6 @@ const (
 	margin     = 24
 )
 
-// head draws the title of a page with a button to go back. It returns the
-// place for the page and whether to leave it.
 func (s *shell) head(title string) (area rect, leave bool) {
 	s.dim(205)
 	leave = s.bigButton(rect{margin, 14, 120, 34}, s.tr("Back"), false, "Esc")
@@ -75,12 +70,10 @@ func (s *shell) title(x, y float32, text string, a align) {
 	})
 }
 
-// caption is a small title of a group.
 func (s *shell) caption(x, y float32, text string) {
 	s.label(x, y, text, alignLeft, tint{0.5, 0.95, 1, 1})
 }
 
-// tank draws a tank with a skin.
 func (s *shell) tank(skin string, x, y, size float32, dir sim.Vec2) {
 	s.draw(func(dst *ebiten.Image) {
 		sp := s.sprites.get("skin/" + skin)
@@ -89,7 +82,6 @@ func (s *shell) tank(skin string, x, y, size float32, dir sim.Vec2) {
 	})
 }
 
-// mapPicture fits the picture of a map into the place.
 func (s *shell) mapPicture(name string, r rect, tone tint) {
 	img := s.preview(name)
 	s.draw(func(dst *ebiten.Image) {

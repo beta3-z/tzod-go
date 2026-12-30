@@ -1,6 +1,3 @@
-// Package script runs Lua scripts of maps, mods and scenarios. It supports the
-// names of functions both from the last version of the original game (modules
-// "world" and "object") and from the older ones, which most mods were made for.
 package script
 
 import (
@@ -21,15 +18,14 @@ import (
 )
 
 const (
-	maxDelayed  = 10000 // functions in the queue of pushcmd
-	maxMessages = 20    // to show at once
+	maxDelayed  = 10000
+	maxMessages = 20
 )
 
-// Engine runs scripts for one match.
 type Engine struct {
 	L        *lua.LState
 	log      *slog.Logger
-	files    fs.FS // nil if scripts may not change maps
+	files    fs.FS
 	world    *sim.World
 	night    bool
 	mapName  string
@@ -39,20 +35,20 @@ type Engine struct {
 	messages []string
 	seed     uint32
 
-	watch    *watch      // of the current call
-	charged  int         // bytes since the last check
-	nextWalk time.Time   // not earlier
-	own      int         // bytes that are surely its own since the last walk
-	unseen   int         // bytes taken by a Go function that is running
-	grown    uint64      // bytes allocated since the last measurement
-	given    int         // bytes of texts given to objects
-	timeouts []time.Time // recent
-	stopped  bool        // the scripts have broken the limits
+	watch    *watch
+	charged  int
+	nextWalk time.Time
+	own      int
+	unseen   int
+	grown    uint64
+	given    int
+	timeouts []time.Time
+	stopped  bool
 }
 
 type delayed struct {
 	run  *lua.LFunction
-	left float64 // seconds
+	left float64
 }
 
 func newEngine(log *slog.Logger, files fs.FS) *Engine {
@@ -65,7 +61,6 @@ func newEngine(log *slog.Logger, files fs.FS) *Engine {
 		e.L.Push(lua.LString(name))
 		e.L.Call(1, 0)
 	}
-	// Scripts may come with maps, so they must not reach files.
 	for _, name := range []string{"dofile", "loadfile", "require", "module"} {
 		e.L.SetGlobal(name, lua.LNil)
 	}
@@ -74,8 +69,6 @@ func newEngine(log *slog.Logger, files fs.FS) *Engine {
 	return e
 }
 
-// StartMap runs the scripts of one round: the scripts of the map and maybe a
-// mod, which is executed first.
 func StartMap(w *sim.World, m *mapfile.Map, mod string, log *slog.Logger) (*Engine, error) {
 	e := newEngine(log, nil)
 	e.setWorld(w)
@@ -85,7 +78,6 @@ func StartMap(w *sim.World, m *mapfile.Map, mod string, log *slog.Logger) (*Engi
 	return e, e.execute("on_init", m.Attrs["on_init"].Text)
 }
 
-// StartScenario runs a scenario that chooses maps by itself.
 func StartScenario(code string, files fs.FS, seed uint32, log *slog.Logger) (*Engine, error) {
 	e := newEngine(log, files)
 	e.seed = seed
@@ -100,26 +92,18 @@ func StartScenario(code string, files fs.FS, seed uint32, log *slog.Logger) (*En
 	return e, nil
 }
 
-// Close frees the memory.
 func (e *Engine) Close() { e.L.Close() }
 
-// World returns the current world. A scenario may replace it at any moment.
 func (e *Engine) World() *sim.World { return e.world }
 
-// Map returns the current map of a scenario.
 func (e *Engine) Map() (name string, data []byte) { return e.mapName, e.mapData }
 
-// Night reports whether the scenario has asked for the night.
 func (e *Engine) Night() bool { return e.night }
 
-// Frozen reports whether the world must stand still.
 func (e *Engine) Frozen() bool { return e.frozen }
 
-// Stopped reports whether the scripts have broken the limits and do not run any
-// more.
 func (e *Engine) Stopped() bool { return e.stopped }
 
-// TakeMessages returns texts to show to all players.
 func (e *Engine) TakeMessages() []string {
 	m := e.messages
 	e.messages = nil
@@ -137,8 +121,6 @@ func (e *Engine) setWorld(w *sim.World) {
 	w.SetListener(&listener{e: e, w: w})
 }
 
-// Step runs delayed functions. It is called after every tick of the world. If
-// they take too long, the rest of them wait for the next tick.
 func (e *Engine) Step() {
 	const dt = sim.Step
 	for i := range e.queue {
@@ -155,14 +137,12 @@ func (e *Engine) Step() {
 	}
 }
 
-// delay queues a function. It never runs before the next tick.
 func (e *Engine) delay(f *lua.LFunction, seconds float64) {
 	e.queue = append(e.queue, delayed{f, max(seconds, math.SmallestNonzeroFloat64)})
 }
 
-// call runs a function with limits of time and memory.
 func (e *Engine) call(f *lua.LFunction, results int, result func(), args ...lua.LValue) error {
-	if e.L.Context() == nil { // otherwise a script has caused it
+	if e.L.Context() == nil {
 		defer e.watchCall()()
 	}
 	top := e.L.GetTop()
@@ -193,7 +173,6 @@ func (e *Engine) report(name string, err error) {
 	}
 }
 
-// decode turns texts of old scripts and maps from Windows-1251 into UTF-8.
 func decode(s string) string {
 	if utf8.ValidString(s) {
 		return s
@@ -218,14 +197,11 @@ func decode(s string) string {
 	return b.String()
 }
 
-// listener runs scripts of objects. Events of a world that the scenario has
-// already left are ignored.
 type listener struct {
 	e *Engine
 	w *sim.World
 }
 
-// run executes code with the given names bound to objects.
 func (l *listener) run(name, code string, params string, objects ...any) {
 	if code == "" || l.e.stopped || l.e.world != l.w {
 		return
@@ -269,7 +245,6 @@ func (l *listener) OnEnter(t *sim.Trigger, tank *sim.Body) {
 }
 func (l *listener) OnLeave(t *sim.Trigger) { l.run("on_leave", t.OnLeave, "") }
 
-// loadMap replaces the world.
 func (e *Engine) loadMap(name string) error {
 	if e.files == nil {
 		return errors.New("maps can be changed only by a scenario")

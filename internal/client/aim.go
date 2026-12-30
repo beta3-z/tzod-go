@@ -10,19 +10,15 @@ import (
 	"tzod/internal/sim"
 )
 
-// aim is the crosshair, which is drawn instead of the mouse cursor. Shots go
-// inside its circle at this distance.
 type aim struct {
 	weapon sim.Kind
-	heat   float32 // of a minigun
-	radius float32 // pixels
+	heat   float32
+	radius float32
 	img    *ebiten.Image
 }
 
-const smallest = 6 // pixels, or the circle of an accurate gun would vanish
+const smallest = 6
 
-// step follows the weapon of the player. The distance is from the tank to the
-// mouse.
 func (a *aim) step(own sim.BodyState, distance float32) {
 	if own.Weapon != a.weapon {
 		a.weapon, a.heat = own.Weapon, 0
@@ -30,7 +26,6 @@ func (a *aim) step(own sim.BodyState, distance float32) {
 	if own.Flags&sim.FlagFiring != 0 {
 		a.heat = own.Charge
 	} else {
-		// The server counts the heat only when the gun shoots.
 		a.heat = max(0, a.heat-sim.Step/sim.MinigunCooling)
 	}
 	if own.Weapon == sim.KindMinigun {
@@ -40,8 +35,6 @@ func (a *aim) step(own sim.BodyState, distance float32) {
 	a.radius += (max(smallest, side) + stray - a.radius) * 0.3
 }
 
-// draw is dim while there is nothing to shoot with. The scale is of the final
-// screen, because the picture of the game has fewer pixels than some screens.
 func (a *aim) draw(screen *ebiten.Image, x, y, scale float32, ready bool) {
 	const line, edge = 1.5, 1
 	light, dark := color.NRGBA{70, 240, 255, 255}, color.NRGBA{0, 0, 0, 150}
@@ -54,7 +47,6 @@ func (a *aim) draw(screen *ebiten.Image, x, y, scale float32, ready bool) {
 		a.img = ebiten.NewImage(size+64, size+64)
 	}
 	a.img.Clear()
-	// The dark edge keeps it visible on light walls.
 	vector.StrokeCircle(a.img, center, center, radius, (line+2*edge)*scale, dark, true)
 	vector.FillCircle(a.img, center, center, (line+edge)*scale, dark, true)
 	vector.StrokeCircle(a.img, center, center, radius, line*scale, light, true)

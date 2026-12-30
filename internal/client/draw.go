@@ -12,8 +12,6 @@ import (
 	"tzod/internal/sim"
 )
 
-// tint multiplies colors of an image. The art uses premultiplied alpha, so a
-// half-transparent image has all four components at 0.5.
 type tint struct{ r, g, b, a float32 }
 
 var (
@@ -27,11 +25,10 @@ func subImage(img *ebiten.Image, x, y, w, h float32) *ebiten.Image {
 	return img.SubImage(image.Rect(int(x), int(y), int(x+w), int(y+h))).(*ebiten.Image)
 }
 
-// canvas draws in the coordinates of the world.
 type canvas struct {
 	dst     *ebiten.Image
 	sprites sprites
-	origin  sim.Vec2 // world point in the top left corner
+	origin  sim.Vec2
 }
 
 func (c *canvas) visible(p sim.Vec2, margin float32) bool {
@@ -69,7 +66,6 @@ func (c *canvas) sized(s *sprite, frame int, tone tint, pos, dir sim.Vec2, width
 	c.dst.DrawImage(img, op)
 }
 
-// indicator draws the left part of a bar.
 func (c *canvas) indicator(name string, pos sim.Vec2, value float32) {
 	s := c.sprites.get(name)
 	value = max(0, min(1, value))
@@ -92,7 +88,6 @@ func subImageLeft(img *ebiten.Image, part float32) *ebiten.Image {
 	return img.SubImage(r).(*ebiten.Image)
 }
 
-// tile fills a world rectangle with a repeated image.
 func (c *canvas) tile(name string, left, top, right, bottom float32) {
 	img := c.sprites.get(name).frames[0]
 	size := img.Bounds().Size()
@@ -115,7 +110,6 @@ func (c *canvas) tile(name string, left, top, right, bottom float32) {
 	}
 }
 
-// line draws a repeated image along a segment.
 func (c *canvas) line(name string, tone tint, from, to sim.Vec2, phase float32) {
 	s := c.sprites.get(name)
 	img := s.frames[0]
@@ -148,7 +142,6 @@ const (
 	alignRight
 )
 
-// drawText draws a line with a bitmap font.
 func drawText(dst *ebiten.Image, font *sprite, text string, x, y float32, a align, tone tint) {
 	x -= textWidth(font, text) * float32(a) / 2
 	x, y = float32(math.Round(float64(x))), float32(math.Round(float64(y)))
@@ -173,7 +166,6 @@ func (c *canvas) text(font, text string, pos sim.Vec2, a align, tone tint) {
 	drawText(c.dst, c.sprites.get(font), text, p.X, p.Y, a, tone)
 }
 
-// cp1251 returns the code of a character in the encoding of the fonts.
 func cp1251(r rune) int {
 	switch {
 	case r < 0x80:
@@ -194,7 +186,6 @@ func cp1251(r rune) int {
 	return '?'
 }
 
-// lights collects light and then darkens the picture where there is none.
 type lights struct {
 	img      *ebiten.Image
 	origin   sim.Vec2
@@ -202,7 +193,6 @@ type lights struct {
 	indices  []uint16
 }
 
-// whitePixel returns an image to draw plain colors with.
 var whitePixel = sync.OnceValue(func() *ebiten.Image {
 	img := ebiten.NewImage(3, 3)
 	img.Fill(color.White)
@@ -220,7 +210,6 @@ func (l *lights) begin(size image.Point, origin sim.Vec2) {
 	l.origin = origin
 }
 
-// fan adds a light that fades from the center to the edge.
 func (l *lights) fan(center sim.Vec2, intensity float32, edge []sim.Vec2) {
 	size := l.img.Bounds().Size()
 	inside := false
@@ -272,7 +261,6 @@ func (l *lights) spot(pos, dir sim.Vec2, radius, intensity, offset, aspect float
 	l.fan(pos, intensity, edge[:])
 }
 
-// beam lights up a segment.
 func (l *lights) beam(from, to sim.Vec2, radius, intensity float32) {
 	way := to.Sub(from)
 	for at, length := float32(0), way.Len(); at <= length; at += radius / 2 {
@@ -280,7 +268,6 @@ func (l *lights) beam(from, to sim.Vec2, radius, intensity float32) {
 	}
 }
 
-// apply multiplies the picture by the collected light.
 func (l *lights) apply(dst *ebiten.Image) {
 	l.flush()
 	dst.DrawImage(l.img, &ebiten.DrawImageOptions{Blend: ebiten.Blend{

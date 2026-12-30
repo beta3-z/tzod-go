@@ -35,9 +35,6 @@ func ownShotStates(w *World, pl *Player) []ShotState {
 	return shots
 }
 
-// TestPredictorFollowsShots checks every weapon against the real simulation.
-// The predictor starts from a snapshot that is delay ticks old and repeats the
-// inputs of those ticks, as the client does.
 func TestPredictorFollowsShots(t *testing.T) {
 	classes := []string{
 		"weap_rockets", "weap_autocannon", "weap_cannon", "weap_plazma", "weap_gauss",
@@ -152,8 +149,6 @@ func TestPredictorFollowsShots(t *testing.T) {
 							emptyPred++
 						}
 					}
-					// Shards fly in random directions, the rest must be where
-					// the server has it.
 					known := map[uint32]ShotState{}
 					for _, s := range server {
 						known[s.Serial] = s
@@ -207,8 +202,6 @@ func TestPredictorFollowsShots(t *testing.T) {
 	}
 }
 
-// TestPredictorShotIDs checks that a projectile keeps its ID when a snapshot
-// confirms it and that the RNG of a shot repeats after a correction.
 func TestPredictorShotIDs(t *testing.T) {
 	m := loadPredictorMap(t)
 	w, err := NewWorld(m, 5)
@@ -258,8 +251,6 @@ func TestPredictorShotIDs(t *testing.T) {
 	if muzzle == 0 {
 		t.Fatal("no rockets are in flight")
 	}
-	// A correction at the current tick must keep the IDs and the directions of
-	// the shots that the server already knows.
 	pred.Sync(w.Tick(), ownShotStates(w, pl), c.Attack, w.ReloadTime(pl.Tank()))
 	for range 6 {
 		pred.Step(c)
@@ -286,7 +277,6 @@ func TestPredictorShotIDs(t *testing.T) {
 	}
 }
 
-// predictTank returns a predictor with an own tank that has a weapon.
 func predictTank(t *testing.T, weapon Kind) (*Predictor, BodyState) {
 	t.Helper()
 	p, err := NewPredictor(loadPredictorMap(t))
@@ -301,8 +291,6 @@ func predictTank(t *testing.T, weapon Kind) (*Predictor, BodyState) {
 	return p, s
 }
 
-// TestHostileTimes checks that times without room for a reload do not make the
-// prediction shoot forever.
 func TestHostileTimes(t *testing.T) {
 	for _, tick := range []uint64{1 << 53, 1<<60 + 120, math.MaxUint64 - 10} {
 		p, _ := predictTank(t, KindZippo)
@@ -313,8 +301,6 @@ func TestHostileTimes(t *testing.T) {
 	}
 }
 
-// TestShotsEndWhereTheyHit compares the last point of every predicted shot with
-// the hit on the server: the client draws the trail up to it.
 func TestShotsEndWhereTheyHit(t *testing.T) {
 	for _, class := range []string{"weap_cannon", "weap_plazma", "weap_autocannon"} {
 		m := loadPredictorMap(t)
@@ -377,8 +363,6 @@ func TestShotsEndWhereTheyHit(t *testing.T) {
 	}
 }
 
-// TestMinigunShakeIsNotGuessed checks that the prediction does not turn the tank
-// at random: the server turns it another way.
 func TestMinigunShakeIsNotGuessed(t *testing.T) {
 	p, s := predictTank(t, KindMinigun)
 	s.Charge = 1
@@ -392,8 +376,6 @@ func TestMinigunShakeIsNotGuessed(t *testing.T) {
 	}
 }
 
-// TestShotsOutliveTheTank checks that shots fly on after the death of the tank,
-// and that the shots of the next one have other numbers.
 func TestShotsOutliveTheTank(t *testing.T) {
 	p, s := predictTank(t, KindRockets)
 	p.Sync(1, nil, true, 0)
@@ -424,8 +406,6 @@ func TestShotsOutliveTheTank(t *testing.T) {
 	}
 }
 
-// TestRocketFollowsOnlyItsTarget checks that a correction does not give a target
-// to a rocket that has none.
 func TestRocketFollowsOnlyItsTarget(t *testing.T) {
 	p, own := predictTank(t, KindRockets)
 	enemy := BodyState{ID: 1<<20 + 1, Kind: KindTank, PlayerID: 2, Pos: own.Pos.Add(Vec2{100, 15}), Dir: Vec2{1, 0}, Velocity: Vec2{0, 50}, Health: 1, HealthMax: 1}

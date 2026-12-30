@@ -1,4 +1,3 @@
-// Package mapfile reads and writes .tzod maps of the original game.
 package mapfile
 
 import (
@@ -9,7 +8,6 @@ import (
 	"slices"
 )
 
-// Type is the type of an attribute stored in a map.
 type Type uint32
 
 const (
@@ -18,7 +16,6 @@ const (
 	TypeString Type = 3
 )
 
-// Chunk signatures, little-endian.
 const (
 	chunkHeaderOpen  = "hdr{"
 	chunkAttr        = "attr"
@@ -29,7 +26,6 @@ const (
 
 var errTruncated = errors.New("unexpected end of file")
 
-// Value is one attribute. Text is kept as raw bytes: old maps use Windows-1251.
 type Value struct {
 	Type  Type
 	Int   int32
@@ -47,19 +43,16 @@ type property struct {
 	name string
 }
 
-// Object is a single game object placed on the map.
 type Object struct {
 	class  *class
 	values []Value
 }
 
-// Map is a parsed map file.
 type Map struct {
 	Attrs   map[string]Value
 	Objects []Object
 }
 
-// Class returns the object class name, e.g. "wall_brick".
 func (o Object) Class() string { return o.class.name }
 
 func (o Object) lookup(name string, typ Type) (Value, bool) {
@@ -70,7 +63,6 @@ func (o Object) lookup(name string, typ Type) (Value, bool) {
 	return o.values[i], true
 }
 
-// Float returns a float attribute, or def when the object does not have it.
 func (o Object) Float(name string, def float32) float32 {
 	if v, ok := o.lookup(name, TypeFloat); ok {
 		return v.Float
@@ -78,7 +70,6 @@ func (o Object) Float(name string, def float32) float32 {
 	return def
 }
 
-// Int returns an integer attribute, or def when the object does not have it.
 func (o Object) Int(name string, def int) int {
 	if v, ok := o.lookup(name, TypeInt); ok {
 		return int(v.Int)
@@ -86,19 +77,16 @@ func (o Object) Int(name string, def int) int {
 	return def
 }
 
-// String returns a string attribute, or "" when the object does not have it.
 func (o Object) String(name string) string {
 	v, _ := o.lookup(name, TypeString)
 	return v.Text
 }
 
-// Int returns an integer attribute of the map itself.
 func (m *Map) Int(name string) (int, bool) {
 	v, ok := m.Attrs[name]
 	return int(v.Int), ok && v.Type == TypeInt
 }
 
-// Parse decodes a map file.
 func Parse(data []byte) (*Map, error) {
 	r := &reader{data: data}
 	m := &Map{Attrs: map[string]Value{}}
@@ -157,7 +145,6 @@ func Parse(data []byte) (*Map, error) {
 	return m, nil
 }
 
-// reader keeps the first error; every read after it returns zero values.
 type reader struct {
 	data []byte
 	pos  int

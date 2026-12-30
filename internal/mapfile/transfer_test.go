@@ -80,7 +80,6 @@ func TestHostileMapsAreRefused(t *testing.T) {
 	}
 }
 
-// spread spreads objects evenly.
 func spread(n int) []Object {
 	list := make([]Object, n)
 	for i := range list {

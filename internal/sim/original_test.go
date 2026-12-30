@@ -31,7 +31,6 @@ func loadWorld(t testing.TB, name string) *World {
 	return w
 }
 
-// putTank places a tank that does not respawn.
 func putTank(w *World, class string, pos, dir Vec2) *Body {
 	b := newTank(&Player{ID: w.newID(), Class: class, left: true}, w.class(class), pos)
 	b.ID, b.Dir = w.newID(), dir
@@ -39,8 +38,6 @@ func putTank(w *World, class string, pos, dir Vec2) *Body {
 	return b
 }
 
-// keepOnly removes other objects, they were not in the world when the records
-// were made.
 func keepOnly(w *World, kinds ...Kind) {
 	for _, b := range w.bodies {
 		if !slices.Contains(kinds, b.Kind) {
@@ -54,10 +51,6 @@ func keepOnly(w *World, kinds ...Kind) {
 	w.dropGone()
 }
 
-// TestMatchesOriginal replays trajectories recorded from the C++ physics.
-// File names are "map,tanks,seed,class.txt". Collisions amplify rounding
-// errors: even the original built with other compiler flags drifts away from
-// itself in several hundred ticks, so the records are short.
 func TestMatchesOriginal(t *testing.T) {
 	files, _ := filepath.Glob("testdata/original/*.txt")
 	if len(files) == 0 {
@@ -120,7 +113,6 @@ func TestMatchesOriginal(t *testing.T) {
 	}
 }
 
-// TestCollisionsMatchOriginal compares single collisions with the C++ code.
 func TestCollisionsMatchOriginal(t *testing.T) {
 	f, err := os.Open("testdata/collisions.txt")
 	if err != nil {
@@ -151,10 +143,6 @@ func TestCollisionsMatchOriginal(t *testing.T) {
 	}
 }
 
-// TestMatchLikeOriginal replays whole matches with weapons, items, turrets and
-// bots. File names are "map,players,bot,seed.txt". The random generator is used
-// by almost all the logic, so its state differs as soon as anything does. The
-// records end before rounding errors in collisions become visible.
 func TestMatchLikeOriginal(t *testing.T) {
 	files, _ := filepath.Glob("testdata/match/*.txt")
 	if len(files) == 0 {
@@ -229,11 +217,9 @@ func TestMatchLikeOriginal(t *testing.T) {
 	}
 }
 
-// TestRangeLikeOriginal shoots from every weapon, with and without a booster,
-// and lets every turret shoot. File names are "class,boosted,seed.txt".
 func TestRangeLikeOriginal(t *testing.T) {
 	files, _ := filepath.Glob("testdata/range/*.txt")
-	if len(files) != 24 { // 10 weapons twice and 4 turrets
+	if len(files) != 24 {
 		t.Fatalf("%d records", len(files))
 	}
 	for _, file := range files {
