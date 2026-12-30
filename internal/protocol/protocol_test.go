@@ -187,11 +187,12 @@ func TestShotNumberIsHiddenFromOthers(t *testing.T) {
 			{Type: sim.EventShoot, ID: deadTank, Ref: 8, Owner: 3},
 			{Type: sim.EventShoot, ID: aliveTank, Ref: 9, Owner: 4},
 			{Type: sim.EventShoot, ID: turret},
+			{Type: sim.EventReload, ID: aliveTank, Ref: 9, Owner: 4},
 		},
 	}
-	for player, want := range map[uint32][3]uint32{3: {8, 0, 0}, 4: {0, 9, 0}, 5: {}, 0: {}} {
+	for player, want := range map[uint32][4]uint32{3: {8, 0, 0, 0}, 4: {0, 9, 0, 9}, 5: {}, 0: {}} {
 		got := s.For(player).Events
-		if refs := [3]uint32{got[0].Ref, got[1].Ref, got[2].Ref}; refs != want {
+		if refs := [4]uint32{got[0].Ref, got[1].Ref, got[2].Ref, got[3].Ref}; refs != want {
 			t.Errorf("player %d gets %v, want %v", player, refs, want)
 		}
 	}

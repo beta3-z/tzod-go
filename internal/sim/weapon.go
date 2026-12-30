@@ -58,6 +58,8 @@ type weaponSpec struct {
 	adjust func(c *tankClass)
 	shoot  func(w *World, p *Pickup, b *Body, dir Vec2, boosted bool)
 	aim    aim
+
+	reportsReload bool
 }
 
 func always(x float32) func(bool) float32 { return func(bool) float32 { return x } }
@@ -93,8 +95,9 @@ func init() {
 				c.inertia *= 1.2
 				c.maxSpeed *= 0.83
 			},
-			shoot: shootRocket,
-			aim:   aim{maxAngle: cos(0.2), speed: speedRocket, near: 100, far: 600, critical: 40, wallPenalty: 4, wallPenaltyB: 2},
+			shoot:         shootRocket,
+			reportsReload: true,
+			aim:           aim{maxAngle: cos(0.2), speed: speedRocket, near: 100, far: 600, critical: 40, wallPenalty: 4, wallPenaltyB: 2},
 		},
 		KindAutoCannon: {
 			name: "weap_autocannon", muzzle: Vec2{17, 0},
@@ -114,8 +117,9 @@ func init() {
 				c.health *= 0.8
 				c.maxSpeed *= 1.33
 			},
-			shoot: shootAutoCannon,
-			aim:   aim{maxAngle: cos(0.1), speed: speedACBullet, near: 100, far: 500, wallPenalty: 13, wallPenaltyB: 3},
+			shoot:         shootAutoCannon,
+			reportsReload: true,
+			aim:           aim{maxAngle: cos(0.1), speed: speedACBullet, near: 100, far: 500, wallPenalty: 13, wallPenaltyB: 3},
 		},
 		KindCannon: {
 			name: "weap_cannon", muzzle: Vec2{21, 0},
@@ -421,7 +425,11 @@ func (w *World) shoot(p *Pickup) (reload float32, ok bool) {
 	g.shots++
 	g.lastShot = w.time
 	if g.shots >= length {
-		return g.spec.reload(boosted), true
+		reload = g.spec.reload(boosted)
+		if g.spec.reportsReload && length > 1 {
+			w.emit(Event{Type: EventReload, Kind: p.Kind, ID: p.tank.ID, Ref: p.tank.tank.shotSerial, Value: reload, Pos: p.Pos, Owner: p.tank.tank.player.ID})
+		}
+		return reload, true
 	}
 	return seriesReload, true
 }

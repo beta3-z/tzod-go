@@ -193,6 +193,9 @@ func TestSounds(t *testing.T) {
 			t.Errorf("%s has only %d samples", name, len(s))
 		}
 	}
+	if bank.sounds["pickup/ac_reload"] == nil {
+		t.Error("no sound of the reload")
+	}
 	for _, name := range shootSounds {
 		if bank.sounds[name] == nil {
 			t.Errorf("no sound %q", name)

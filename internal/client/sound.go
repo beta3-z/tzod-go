@@ -142,13 +142,15 @@ func (b *soundBank) start(name string, pos sim.Vec2, volume float32, loop bool) 
 	}
 	v := &voice{bank: b, samples: samples, pitch: 1, loop: loop}
 	v.left, v.right = b.gain(pos, volume)
-	player, err := b.ctx.NewPlayer(v)
-	if err != nil {
-		return nil
+	if b.ctx != nil {
+		player, err := b.ctx.NewPlayer(v)
+		if err != nil {
+			return nil
+		}
+		player.SetBufferSize(50 * time.Millisecond)
+		player.Play()
+		v.player = player
 	}
-	player.SetBufferSize(50 * time.Millisecond)
-	player.Play()
-	v.player = player
 	b.voices = append(b.voices, v)
 	return v
 }

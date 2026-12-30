@@ -19,6 +19,7 @@ const (
 	EventShock
 	EventImpact
 	EventTurretState
+	EventReload
 )
 
 type Event struct {

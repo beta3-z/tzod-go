@@ -20,7 +20,12 @@ const (
 	sameShotTicks   = 6
 )
 
-type shotKey struct{ id, serial uint32 }
+type shotKey struct {
+	event      EventType
+	id, serial uint32
+}
+
+func keyOf(e Event) shotKey { return shotKey{event: e.Type, id: e.ID, serial: e.Ref} }
 
 func (p *Predictor) Sync(tick uint64, shots []ShotState, applied Control, reload float64) {
 	p.w.tick = tick
@@ -192,7 +197,7 @@ func (p *Predictor) fire(gun *Pickup, now float64) {
 	}
 	w.time = time
 	for _, e := range w.events[before:] {
-		if e.Type == EventShoot {
+		if e.Type == EventShoot || e.Type == EventReload {
 			p.note(e)
 		}
 	}
@@ -200,13 +205,13 @@ func (p *Predictor) fire(gun *Pickup, now float64) {
 }
 
 func (p *Predictor) Reported(e Event, tick uint64) bool {
-	at, ok := p.reported[shotKey{id: e.ID, serial: e.Ref}]
+	at, ok := p.reported[keyOf(e)]
 	return ok && max(at, tick)-min(at, tick) <= sameShotTicks
 }
 
 func (p *Predictor) note(e Event) {
 	known := p.Reported(e, p.w.tick)
-	p.reported[shotKey{id: e.ID, serial: e.Ref}] = p.w.tick
+	p.reported[keyOf(e)] = p.w.tick
 	if !known {
 		p.notify = append(p.notify, e)
 	}

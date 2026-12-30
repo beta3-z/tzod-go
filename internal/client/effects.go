@@ -324,6 +324,10 @@ func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 	loud := s.Weapon == sim.KindMinigun || s.Weapon == sim.KindZippo || s.Weapon == sim.KindRam
 	sounds.keep(&v.fire, firing && loud, name, s.Pos, 1, 1)
 	sounds.keep(&v.boost, s.Flags&sim.FlagBooster != 0, "pickup/b_loop", s.Pos, 1, 1)
+	if s.Weapon != sim.KindAutoCannon || s.Flags&sim.FlagBooster != 0 {
+		v.stopReload()
+	}
+	v.reload.move(s.Pos, 1, 1)
 
 	if lit := s.Flags&sim.FlagLight != 0; lit != v.wasLit {
 		if v.seen && g.welcome.Night {
@@ -385,6 +389,8 @@ func (g *game) event(e sim.Event) {
 		g.shots[e.ID] = v
 	case sim.EventShoot:
 		g.shoot(e)
+	case sim.EventReload:
+		g.reload(e)
 	case sim.EventHit:
 		g.hit(e)
 	case sim.EventExplosion:
@@ -413,6 +419,9 @@ func (g *game) event(e sim.Event) {
 	case sim.EventShieldExpiring:
 		sounds.play("pickup/inv_end", e.Pos)
 	case sim.EventPickup:
+		if v := g.tanks[e.Ref]; v != nil && e.Kind.IsWeapon() {
+			v.stopReload()
+		}
 		switch {
 		case e.Kind.IsWeapon():
 			sounds.play("pickup/w_pickup", e.Pos)
@@ -480,6 +489,20 @@ var shootSounds = map[sim.Kind]string{
 	sim.KindPlasma: "pickup/plazma1", sim.KindRipper: "pickup/ripper", sim.KindRockets: "pickup/rocketshoot",
 	sim.KindTurretCannon: "pickup/Shoot", sim.KindTurretRocket: "pickup/rocketshoot", sim.KindTurretGauss: "pickup/boltshoot",
 	sim.KindTurretMinigun: "pickup/MinigunFire",
+}
+
+func (g *game) reload(e sim.Event) {
+	v := g.tanks[e.ID]
+	if v == nil || e.Kind != sim.KindAutoCannon {
+		return
+	}
+	v.stopReload()
+	v.reload = g.assets.sounds.start("pickup/ac_reload", e.Pos, 1, false)
+}
+
+func (v *tankView) stopReload() {
+	v.reload.stop()
+	v.reload = nil
 }
 
 func (g *game) shoot(e sim.Event) {

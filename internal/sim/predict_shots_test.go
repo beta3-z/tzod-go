@@ -133,6 +133,9 @@ func TestPredictorFollowsShots(t *testing.T) {
 					for k := T + 1; k <= tick; k++ {
 						pred.Step(controls[k])
 						for _, e := range pred.TakeEvents() {
+							if e.Type != EventShoot {
+								continue
+							}
 							events++
 							if seenEvents[e.Ref] {
 								repeated++
@@ -839,5 +842,102 @@ func TestEventsKnowTheOwner(t *testing.T) {
 	}
 	if found != 2 {
 		t.Errorf("%d events", found)
+	}
+}
+
+func TestReloadIsReportedAfterTheSeries(t *testing.T) {
+	const ticks = 720
+	for _, c := range []struct {
+		class   string
+		boosted bool
+		series  uint32
+		reload  float32
+	}{
+		{"weap_autocannon", false, 30, 3.7},
+		{"weap_autocannon", true, 0, 0},
+		{"weap_rockets", false, 6, 2},
+		{"weap_rockets", true, 0, 0},
+		{"weap_bfg", false, 0, 0},
+		{"weap_bfg", true, 0, 0},
+		{"weap_cannon", false, 0, 0},
+	} {
+		name := c.class
+		if c.boosted {
+			name += ", boosted"
+		}
+		t.Run(name, func(t *testing.T) {
+			w, _, pl := armed(t, c.class, c.boosted, false)
+			var shots, reloads uint32
+			for tick := range ticks {
+				w.SetControl(pl, Control{Attack: tick/40%4 != 3})
+				w.Step()
+				tank := pl.Tank()
+				tank.Health, tank.HealthMax = 1e6, 1e6
+				for _, e := range w.TakeEvents() {
+					switch e.Type {
+					case EventShoot:
+						shots++
+					case EventReload:
+						reloads++
+						want := Event{Type: EventReload, Kind: tank.State().Weapon, ID: tank.ID, Ref: reloads * c.series, Value: c.reload, Pos: e.Pos, Owner: pl.ID}
+						if e != want || shots != e.Ref || e.Pos.Sub(tank.Pos).Len() > 10 {
+							t.Errorf("after %d shots: %+v, want %+v", shots, e, want)
+						}
+					}
+				}
+			}
+			var want uint32
+			if c.series != 0 {
+				want = shots / c.series
+			}
+			if shots < 5 || reloads != want || c.series != 0 && reloads == 0 {
+				t.Errorf("%d reloads after %d shots, want %d", reloads, shots, want)
+			}
+		})
+	}
+}
+
+func TestPredictedReloadIsReportedOnce(t *testing.T) {
+	const lag, ticks = 9, 400
+	w, p, pl := armed(t, "weap_autocannon", false, false)
+	attack := Control{Attack: true}
+	type snapshot struct {
+		tank  BodyState
+		shots []ShotState
+	}
+	history := make([]snapshot, ticks+1)
+	real := 0
+	for tick := 1; tick <= ticks; tick++ {
+		w.SetControl(pl, attack)
+		w.Step()
+		tank := pl.Tank()
+		tank.Health, tank.HealthMax = 1e6, 1e6
+		history[tick] = snapshot{w.State(tank), ownShotStates(w, pl)}
+		for _, e := range w.TakeEvents() {
+			if e.Type == EventReload {
+				real++
+			}
+		}
+	}
+	var reloads []Event
+	for now := 1; now+lag <= ticks; now++ {
+		from := history[now]
+		p.Set(from.tank)
+		p.Own(from.tank.ID)
+		p.Sync(uint64(now), from.shots, attack, from.tank.Reload)
+		for range lag {
+			p.Step(attack)
+			for _, e := range p.TakeEvents() {
+				if e.Type == EventReload {
+					reloads = append(reloads, e)
+				}
+			}
+		}
+	}
+	if real != 1 || len(reloads) != 1 {
+		t.Fatalf("%d reloads are predicted, the server has %d", len(reloads), real)
+	}
+	if e := reloads[0]; e.Ref != 30 || e.Value != 3.7 {
+		t.Errorf("reload %+v", e)
 	}
 }

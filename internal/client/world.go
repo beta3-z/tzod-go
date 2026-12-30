@@ -39,6 +39,7 @@ type tankView struct {
 	fire         *voice
 	turn         *voice
 	boost        *voice
+	reload       *voice
 	drawn        sim.BodyState
 	seen, wasLit bool
 }
@@ -296,6 +297,7 @@ func (g *game) removeBody(id uint32) {
 		v.fire.stop()
 		v.turn.stop()
 		v.boost.stop()
+		v.reload.stop()
 		delete(g.tanks, id)
 	}
 }
@@ -594,7 +596,7 @@ func (g *game) mine(owner uint32) bool { return owner != 0 && owner == g.me }
 
 func (g *game) ownShotEvent(e sim.Event, tick uint64) bool {
 	switch e.Type {
-	case sim.EventShoot:
+	case sim.EventShoot, sim.EventReload:
 		return g.ownIDs[e.ID] && g.predictor.Reported(e, tick)
 	case sim.EventLaunch:
 		return g.mine(e.Ref)
