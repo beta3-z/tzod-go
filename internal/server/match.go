@@ -22,7 +22,6 @@ const (
 	snapshotEvery = 2
 	maxCatchUp    = 6
 	sendQueue     = 128
-	maxInputs     = 4
 )
 
 var (
@@ -87,8 +86,7 @@ type client struct {
 	quit  chan struct{}
 
 	mu     sync.Mutex
-	inputs []protocol.Input
-	last   uint32
+	inputs InputQueue
 	chat   []string
 	talk   bucket
 	asked  [32]byte
@@ -105,23 +103,13 @@ func newClient(hello protocol.Hello) *client {
 func (c *client) addInput(in protocol.Input) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if in.Seq <= c.last {
-		return
-	}
-	c.last = in.Seq
-	c.inputs = append(c.inputs, in)
-	if extra := len(c.inputs) - maxInputs; extra > 0 {
-		c.inputs = append(c.inputs[:0], c.inputs[extra:]...)
-	}
+	c.inputs.Add(in)
 }
 
 func (c *client) nextInput() protocol.Input {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.inputs) > 0 {
-		c.applied = c.inputs[0]
-		c.inputs = append(c.inputs[:0], c.inputs[1:]...)
-	}
+	c.applied = c.inputs.Next()
 	return c.applied
 }
 
@@ -449,6 +437,9 @@ func (m *Match) step() {
 		}
 	}
 	if m.breakLeft > 0 {
+		for _, c := range m.clients {
+			c.nextInput()
+		}
 		if m.breakLeft--; m.breakLeft == 0 {
 			m.round++
 			if err := m.startRound(); err != nil {
