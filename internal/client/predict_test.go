@@ -141,9 +141,9 @@ func TestOnlyReportedShotsAreHidden(t *testing.T) {
 	g, tank := predictedGame(t)
 	g.receive(&protocol.Snapshot{Tick: 102, Bodies: []sim.BodyState{tank}})
 	g.control(sim.Control{Attack: true})
-	predicted := sim.Event{Type: sim.EventShoot, Kind: sim.KindPlasma, ID: tank.ID, Ref: 1}
+	predicted := sim.Event{Type: sim.EventShoot, Kind: sim.KindPlasma, ID: tank.ID, Shot: 1}
 	missed := predicted
-	missed.Ref = 2
+	missed.Shot = 2
 	for _, alive := range []bool{true, false} {
 		g.alive = alive
 		if !g.ownShotEvent(predicted, 104) {
@@ -152,7 +152,7 @@ func TestOnlyReportedShotsAreHidden(t *testing.T) {
 		if g.ownShotEvent(missed, 104) {
 			t.Errorf("alive %v: a shot without a prediction is not heard", alive)
 		}
-		if !g.ownShotEvent(sim.Event{Type: sim.EventLaunch, Ref: g.me}, 104) {
+		if !g.ownShotEvent(sim.Event{Type: sim.EventLaunch, Player: g.me}, 104) {
 			t.Errorf("alive %v: the server copy of an own projectile is shown", alive)
 		}
 	}
@@ -164,7 +164,7 @@ func TestUnpredictedTrailStartsAtTheMuzzle(t *testing.T) {
 	velocity := sim.Vec2{X: 800}
 	g.receive(&protocol.Snapshot{
 		Tick: 102, Bodies: []sim.BodyState{tank},
-		Events:      []sim.Event{{Type: sim.EventLaunch, Kind: sim.KindPlasmaClod, ID: 9000, Ref: g.me, Serial: 1, Pos: muzzle, Dir: velocity}},
+		Events:      []sim.Event{{Type: sim.EventLaunch, Kind: sim.KindPlasmaClod, ID: 9000, Player: g.me, Serial: 1, Pos: muzzle, Dir: velocity}},
 		Projectiles: []protocol.Projectile{{ID: 9000, Owner: g.me, Serial: 1, Kind: sim.KindPlasmaClod, Pos: now, Velocity: velocity}},
 	})
 	g.animatePredictedShots()
@@ -275,7 +275,7 @@ func TestReportedShotsAreForgottenInTime(t *testing.T) {
 	g, tank := predictedGame(t)
 	const first, step, shots = 102, 20, 700
 	shoot := func(serial uint32) (sim.Event, uint64) {
-		return sim.Event{Type: sim.EventShoot, Kind: tank.Weapon, ID: tank.ID, Ref: serial}, first + step*uint64(serial-1) + 2
+		return sim.Event{Type: sim.EventShoot, Kind: tank.Weapon, ID: tank.ID, Shot: serial}, first + step*uint64(serial-1) + 2
 	}
 	for serial := range uint32(shots) {
 		tank.ShotSerial = serial
@@ -398,7 +398,7 @@ func (c tickSession) play(t *testing.T, ticks int) (fired, seen int) {
 			}
 		}
 		for _, e := range w.TakeEvents() {
-			if e.Type == sim.EventShoot && e.Owner == pl.ID {
+			if e.Type == sim.EventShoot && e.Player == pl.ID {
 				fired++
 			}
 			events = append(events, e)

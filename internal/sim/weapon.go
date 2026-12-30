@@ -420,14 +420,14 @@ func (w *World) shoot(p *Pickup) (reload float32, ok bool) {
 	}
 
 	p.tank.tank.shotSerial++
-	w.emit(Event{Type: EventShoot, Kind: p.Kind, Flag: boosted, ID: p.tank.ID, Ref: p.tank.tank.shotSerial, Value: float32(g.shots), Pos: p.Pos, Dir: p.Dir, Owner: p.tank.tank.player.ID})
+	w.emit(Event{Type: EventShoot, Kind: p.Kind, Flag: boosted, ID: p.tank.ID, Shot: p.tank.tank.shotSerial, Value: float32(g.shots), Pos: p.Pos, Dir: p.Dir, Player: p.tank.tank.player.ID})
 	w.seeded(p.tank.ID, p.tank.tank.shotSerial, func() { g.spec.shoot(w, p, p.tank, p.Dir, boosted) })
 	g.shots++
 	g.lastShot = w.time
 	if g.shots >= length {
 		reload = g.spec.reload(boosted)
 		if g.spec.reportsReload && length > 1 {
-			w.emit(Event{Type: EventReload, Kind: p.Kind, ID: p.tank.ID, Ref: p.tank.tank.shotSerial, Value: reload, Pos: p.Pos, Owner: p.tank.tank.player.ID})
+			w.emit(Event{Type: EventReload, Kind: p.Kind, ID: p.tank.ID, Shot: p.tank.tank.shotSerial, Value: reload, Pos: p.Pos, Player: p.tank.tank.player.ID})
 		}
 		return reload, true
 	}

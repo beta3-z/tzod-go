@@ -146,7 +146,7 @@ func (w *World) launchNumbered(serial uint32, kind Kind, pos, velocity Vec2, sho
 		p.target = w.findBFGTarget(p)
 	}
 	if kind != KindFireSpark {
-		w.emit(Event{Type: EventLaunch, Kind: kind, Flag: boosted, ID: p.ID, Ref: p.OwnerID(), Pos: pos, Dir: velocity, Serial: serial, Owner: p.OwnerID()})
+		w.emit(Event{Type: EventLaunch, Kind: kind, Flag: boosted, ID: p.ID, Pos: pos, Dir: velocity, Serial: serial, Player: p.OwnerID()})
 	}
 	return p
 }
@@ -217,7 +217,7 @@ func (w *World) moveProjectile(p *Projectile, pos Vec2) {
 }
 
 func (w *World) strike(p *Projectile, b *Body, hit, normal Vec2, part float32) bool {
-	e := Event{Type: EventHit, Kind: p.Kind, Flag: p.Boosted, ID: p.ID, Ref: b.ID, Pos: hit, Dir: normal}
+	e := Event{Type: EventHit, Kind: p.Kind, Flag: p.Boosted, ID: p.ID, Body: b.ID, Pos: hit, Dir: normal}
 	d := damage{hit: hit, by: p.owner}
 	p.dead = true
 	if w.ghost {

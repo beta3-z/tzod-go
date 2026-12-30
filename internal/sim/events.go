@@ -27,13 +27,18 @@ type Event struct {
 	Kind  Kind
 	Flag  bool
 	ID    uint32
-	Ref   uint32
 	Pos   Vec2
 	Dir   Vec2
 	Value float32
 
+	Player uint32
+	Body   uint32
+	Shot   uint32
 	Serial uint32
-	Owner  uint32
+}
+
+func (e Event) OfShooter() bool {
+	return e.Type == EventShoot || e.Type == EventLaunch || e.Type == EventReload
 }
 
 func (w *World) emit(e Event) { w.events = append(w.events, e) }

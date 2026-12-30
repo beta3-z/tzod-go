@@ -371,7 +371,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 		g.predictor.Own(0)
 	}
 	for _, e := range s.Events {
-		if e.Type == sim.EventLaunch && g.mine(e.Ref) {
+		if e.Type == sim.EventLaunch && g.mine(e.Player) {
 			g.fired[e.ID] = ownShot{id: sim.ShotID(e.Serial), last: e.Pos, tick: s.Tick}
 		}
 	}
@@ -603,7 +603,7 @@ func (g *game) ownShotEvent(e sim.Event, tick uint64) bool {
 	case sim.EventShoot, sim.EventReload:
 		return g.ownIDs[e.ID] && g.predictor.Reported(e, tick)
 	case sim.EventLaunch:
-		return g.mine(e.Ref)
+		return g.mine(e.Player)
 	}
 	return false
 }

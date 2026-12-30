@@ -117,7 +117,7 @@ func (w *World) attach(p *Pickup, b *Body) {
 	p.attached = true
 	w.movePickup(p, b.Pos)
 	if !p.defaultItem {
-		w.emit(Event{Type: EventPickup, Kind: p.Kind, ID: p.ID, Ref: b.ID, Pos: p.Pos})
+		w.emit(Event{Type: EventPickup, Kind: p.Kind, ID: p.ID, Body: b.ID, Pos: p.Pos})
 	}
 	w.listener.OnPickup(p, b)
 	if b.dead || p.dead || !p.attached {
@@ -264,7 +264,7 @@ func (w *World) stepShock(p *Pickup, age float64) {
 			return
 		}
 		p.charging = false
-		w.emit(Event{Type: EventShock, ID: p.tank.ID, Ref: target.ID, Pos: p.Pos, Dir: target.Pos})
+		w.emit(Event{Type: EventShock, ID: p.tank.ID, Body: target.ID, Pos: p.Pos, Dir: target.Pos})
 		w.damage(target, damage{amount: 1000, hit: target.Pos, by: p.tank.tank.player})
 	}
 }

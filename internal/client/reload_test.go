@@ -60,7 +60,7 @@ func TestReloadSoundFollowsTheTank(t *testing.T) {
 		"the same weapon again": {func(_ *game, tank *sim.BodyState) *protocol.Snapshot {
 			return &protocol.Snapshot{
 				Bodies: []sim.BodyState{*tank},
-				Events: []sim.Event{{Type: sim.EventPickup, Kind: sim.KindAutoCannon, ID: 9000, Ref: tank.ID, Pos: tank.Pos}},
+				Events: []sim.Event{{Type: sim.EventPickup, Kind: sim.KindAutoCannon, ID: 9000, Body: tank.ID, Pos: tank.Pos}},
 			}
 		}, true},
 		"removal": {func(_ *game, tank *sim.BodyState) *protocol.Snapshot {

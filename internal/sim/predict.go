@@ -25,7 +25,7 @@ type shotKey struct {
 	id, serial uint32
 }
 
-func keyOf(e Event) shotKey { return shotKey{event: e.Type, id: e.ID, serial: e.Ref} }
+func keyOf(e Event) shotKey { return shotKey{event: e.Type, id: e.ID, serial: e.Shot} }
 
 func (p *Predictor) Sync(tick uint64, shots []ShotState, applied Control, reload float64) {
 	p.w.tick = tick

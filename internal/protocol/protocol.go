@@ -118,8 +118,21 @@ const (
 
 const (
 	eventFlag = 1 << iota
+	eventPlayer
+	eventBody
+	eventShot
 	eventSerial
 )
+
+func eventNumbers(e *sim.Event) [4]struct {
+	bit   byte
+	value *uint32
+} {
+	return [...]struct {
+		bit   byte
+		value *uint32
+	}{{eventPlayer, &e.Player}, {eventBody, &e.Body}, {eventShot, &e.Shot}, {eventSerial, &e.Serial}}
+}
 
 func BodiesFor(bodies []sim.BodyState, player uint32) []sim.BodyState {
 	own := slices.Clone(bodies)
@@ -142,8 +155,8 @@ func (m *Snapshot) For(player uint32) *Snapshot {
 	}
 	s.Events = slices.Clone(m.Events)
 	for i := range s.Events {
-		if e := &s.Events[i]; e.Owner != 0 && e.Owner != player {
-			e.Ref, e.Serial, e.Owner = 0, 0, 0
+		if e := &s.Events[i]; e.OfShooter() && e.Player != player {
+			e.Player, e.Shot, e.Serial = 0, 0, 0
 		}
 	}
 	return &s
@@ -363,15 +376,18 @@ func (m *Snapshot) append(b []byte) []byte {
 		if x.Flag {
 			flags |= eventFlag
 		}
-		if x.Serial != 0 {
-			flags |= eventSerial
+		for _, n := range eventNumbers(&x) {
+			if *n.value != 0 {
+				flags |= n.bit
+			}
 		}
 		b = append(b, flags)
 		b = le.AppendUint32(b, x.ID)
-		b = le.AppendUint32(b, x.Ref)
 		b = appendFloat(appendVec(appendVec(b, x.Pos), x.Dir), x.Value)
-		if x.Serial != 0 {
-			b = le.AppendUint32(b, x.Serial)
+		for _, n := range eventNumbers(&x) {
+			if *n.value != 0 {
+				b = le.AppendUint32(b, *n.value)
+			}
 		}
 		return b
 	})
@@ -399,9 +415,11 @@ func (m *Snapshot) read(r *reader) {
 		x := sim.Event{Type: sim.EventType(r.byte()), Kind: sim.Kind(r.byte())}
 		flags := r.byte()
 		x.Flag = flags&eventFlag != 0
-		x.ID, x.Ref, x.Pos, x.Dir, x.Value = r.uint32(), r.uint32(), r.vec(), r.vec(), r.float()
-		if flags&eventSerial != 0 {
-			x.Serial = r.uint32()
+		x.ID, x.Pos, x.Dir, x.Value = r.uint32(), r.vec(), r.vec(), r.float()
+		for _, n := range eventNumbers(&x) {
+			if flags&n.bit != 0 {
+				*n.value = r.uint32()
+			}
 		}
 		return x
 	})

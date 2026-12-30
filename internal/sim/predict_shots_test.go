@@ -137,10 +137,10 @@ func TestPredictorFollowsShots(t *testing.T) {
 								continue
 							}
 							events++
-							if seenEvents[e.Ref] {
+							if seenEvents[e.Shot] {
 								repeated++
 							}
-							seenEvents[e.Ref] = true
+							seenEvents[e.Shot] = true
 						}
 					}
 					server, own := shotsAt[tick], pred.Shots()
@@ -341,7 +341,7 @@ func TestShotsEndWhereTheyHit(t *testing.T) {
 			w.Step()
 			for _, e := range w.TakeEvents() {
 				switch {
-				case e.Type == EventLaunch && e.Ref == pl.ID:
+				case e.Type == EventLaunch && e.Player == pl.ID:
 					launched++
 					serials[e.ID] = launched
 				case e.Type == EventHit && e.Value == 0:
@@ -835,8 +835,8 @@ func TestEventsKnowTheOwner(t *testing.T) {
 	for _, e := range w.TakeEvents() {
 		if e.Type == EventShoot || e.Type == EventLaunch {
 			found++
-			if e.Owner != pl.ID {
-				t.Errorf("event %d of player %d", e.Type, e.Owner)
+			if e.Player != pl.ID {
+				t.Errorf("event %d of player %d", e.Type, e.Player)
 			}
 		}
 	}
@@ -879,8 +879,8 @@ func TestReloadIsReportedAfterTheSeries(t *testing.T) {
 						shots++
 					case EventReload:
 						reloads++
-						want := Event{Type: EventReload, Kind: tank.State().Weapon, ID: tank.ID, Ref: reloads * c.series, Value: c.reload, Pos: e.Pos, Owner: pl.ID}
-						if e != want || shots != e.Ref || e.Pos.Sub(tank.Pos).Len() > 10 {
+						want := Event{Type: EventReload, Kind: tank.State().Weapon, ID: tank.ID, Shot: reloads * c.series, Value: c.reload, Pos: e.Pos, Player: pl.ID}
+						if e != want || shots != e.Shot || e.Pos.Sub(tank.Pos).Len() > 10 {
 							t.Errorf("after %d shots: %+v, want %+v", shots, e, want)
 						}
 					}
@@ -937,7 +937,7 @@ func TestPredictedReloadIsReportedOnce(t *testing.T) {
 	if real != 1 || len(reloads) != 1 {
 		t.Fatalf("%d reloads are predicted, the server has %d", len(reloads), real)
 	}
-	if e := reloads[0]; e.Ref != 30 || e.Value != 3.7 {
+	if e := reloads[0]; e.Shot != 30 || e.Value != 3.7 {
 		t.Errorf("reload %+v", e)
 	}
 }

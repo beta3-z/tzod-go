@@ -29,8 +29,10 @@ func samples() []Message {
 			Projectiles: []Projectile{{ID: 1, Owner: 3, Serial: 4, Kind: sim.KindDisk, Boosted: true, Pos: sim.Vec2{X: 1}, Velocity: sim.Vec2{Y: 2}, KindState: 2.5}},
 			Removed:     []sim.Removed{{ID: 1, By: 2, Kind: sim.KindBrick, Pos: sim.Vec2{X: 3, Y: 4}, Destroyed: true}},
 			Events: []sim.Event{
-				{Type: sim.EventHit, Kind: sim.KindRocket, Flag: true, ID: 1, Ref: 2, Pos: sim.Vec2{X: 1}, Dir: sim.Vec2{Y: 1}, Value: 3},
-				{Type: sim.EventLaunch, Kind: sim.KindRocket, ID: 1, Ref: 3, Serial: 5},
+				{Type: sim.EventHit, Kind: sim.KindRocket, Flag: true, ID: 1, Body: 2, Pos: sim.Vec2{X: 1}, Dir: sim.Vec2{Y: 1}, Value: 3},
+				{Type: sim.EventLaunch, Kind: sim.KindRocket, ID: 1, Player: 3, Serial: 5},
+				{Type: sim.EventShoot, Kind: sim.KindRockets, ID: 1, Player: 3, Shot: 7},
+				{Type: sim.EventKill, ID: 4, Player: 3},
 			}},
 		&RoundEnd{NextIn: 8},
 		&Chat{PlayerID: 3, Text: "привет"},
@@ -159,9 +161,10 @@ func TestSnapshotForPlayer(t *testing.T) {
 }
 
 func TestLaunchHidesItsOwner(t *testing.T) {
-	launch := sim.Event{Type: sim.EventLaunch, ID: 5, Ref: 3, Serial: 6, Owner: 3}
-	hit := sim.Event{Type: sim.EventHit, ID: 5, Ref: 3}
-	s := &Snapshot{Events: []sim.Event{launch, hit}}
+	launch := sim.Event{Type: sim.EventLaunch, ID: 5, Player: 3, Serial: 6}
+	hit := sim.Event{Type: sim.EventHit, ID: 5, Body: 3}
+	kill := sim.Event{Type: sim.EventKill, ID: 4, Player: 3}
+	s := &Snapshot{Events: []sim.Event{launch, hit, kill}}
 	if got := s.For(3).Events; got[0] != launch {
 		t.Errorf("the owner gets %+v", got[0])
 	}
@@ -169,6 +172,9 @@ func TestLaunchHidesItsOwner(t *testing.T) {
 		got := s.For(player).Events
 		if got[0] != (sim.Event{Type: sim.EventLaunch, ID: 5}) {
 			t.Errorf("player %d gets %+v", player, got[0])
+		}
+		if got[2] != kill {
+			t.Errorf("player %d does not know the killer: %+v", player, got[2])
 		}
 		if got[1] != hit {
 			t.Errorf("player %d: another event has changed to %+v", player, got[1])
@@ -184,15 +190,15 @@ func TestShotNumberIsHiddenFromOthers(t *testing.T) {
 	s := &Snapshot{
 		Bodies: []sim.BodyState{{ID: aliveTank, PlayerID: 4}},
 		Events: []sim.Event{
-			{Type: sim.EventShoot, ID: deadTank, Ref: 8, Owner: 3},
-			{Type: sim.EventShoot, ID: aliveTank, Ref: 9, Owner: 4},
+			{Type: sim.EventShoot, ID: deadTank, Shot: 8, Player: 3},
+			{Type: sim.EventShoot, ID: aliveTank, Shot: 9, Player: 4},
 			{Type: sim.EventShoot, ID: turret},
-			{Type: sim.EventReload, ID: aliveTank, Ref: 9, Owner: 4},
+			{Type: sim.EventReload, ID: aliveTank, Shot: 9, Player: 4},
 		},
 	}
 	for player, want := range map[uint32][4]uint32{3: {8, 0, 0, 0}, 4: {0, 9, 0, 9}, 5: {}, 0: {}} {
 		got := s.For(player).Events
-		if refs := [4]uint32{got[0].Ref, got[1].Ref, got[2].Ref, got[3].Ref}; refs != want {
+		if refs := [4]uint32{got[0].Shot, got[1].Shot, got[2].Shot, got[3].Shot}; refs != want {
 			t.Errorf("player %d gets %v, want %v", player, refs, want)
 		}
 	}

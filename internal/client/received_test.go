@@ -181,7 +181,7 @@ func TestHostileSnapshots(t *testing.T) {
 				send(&protocol.Snapshot{})
 				send(&protocol.Snapshot{Projectiles: []protocol.Projectile{{ID: 1, Kind: kind, Pos: p, Velocity: p}}})
 				send(&protocol.Snapshot{Projectiles: []protocol.Projectile{{ID: 1, Kind: kind, Velocity: sim.Vec2{X: 1}}}})
-				send(&protocol.Snapshot{Events: []sim.Event{{Type: sim.EventType(kind), Kind: kind, ID: 1, Ref: 1, Pos: p, Dir: p, Value: x}}})
+				send(&protocol.Snapshot{Events: []sim.Event{{Type: sim.EventType(kind), Kind: kind, ID: 1, Player: 1, Body: 1, Shot: 1, Pos: p, Dir: p, Value: x}}})
 				send(&protocol.Snapshot{Items: []sim.ItemState{{ID: 9, Kind: kind, Pos: p, Dir: p, Visible: true}}, Removed: []sim.Removed{{ID: 1, Kind: kind, Pos: p}}})
 				moved := body
 				moved.Pos, moved.Dir = p, p

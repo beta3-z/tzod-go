@@ -419,7 +419,7 @@ func (g *game) event(e sim.Event) {
 	case sim.EventShieldExpiring:
 		sounds.play("pickup/inv_end", e.Pos)
 	case sim.EventPickup:
-		if v := g.tanks[e.Ref]; v != nil && e.Kind.IsWeapon() {
+		if v := g.tanks[e.Body]; v != nil && e.Kind.IsWeapon() {
 			v.stopReload()
 		}
 		switch {
@@ -445,7 +445,7 @@ func (g *game) event(e sim.Event) {
 			sounds.play("pickup/b_end", e.Pos)
 		}
 	case sim.EventSpawn:
-		g.texts = append(g.texts, floatingText{g.nick(e.Ref), "font_default", e.Pos, g.time})
+		g.texts = append(g.texts, floatingText{g.nick(e.Player), "font_default", e.Pos, g.time})
 	case sim.EventScore:
 		font := "font_digits_red"
 		if e.Flag {
@@ -453,11 +453,11 @@ func (g *game) event(e sim.Event) {
 		}
 		g.texts = append(g.texts, floatingText{fmt.Sprint(int(e.Value)), font, e.Pos, g.time})
 	case sim.EventKill:
-		victim, killer := g.nick(e.ID), g.nick(e.Ref)
+		victim, killer := g.nick(e.ID), g.nick(e.Player)
 		switch {
-		case e.Ref == 0:
+		case e.Player == 0:
 			g.say(g.assets.trf("%s died", victim))
-		case e.Ref == e.ID:
+		case e.Player == e.ID:
 			g.say(g.assets.trf("%s destroyed themselves", victim))
 		case e.Flag:
 			g.say(g.assets.trf("%s destroyed a teammate, %s", killer, victim))
@@ -590,7 +590,7 @@ func (g *game) hit(e sim.Event) {
 		burst("explosion_g", 0.3)
 	case sim.KindACBullet:
 		name := "projectiles/ac_hit_1"
-		if w := g.walls[e.Ref]; w != nil && w.kind == sim.KindConcrete {
+		if w := g.walls[e.Body]; w != nil && w.kind == sim.KindConcrete {
 			name = []string{"projectiles/ac_hit_2", "projectiles/ac_hit_3"}[rand.IntN(2)]
 		}
 		sounds.play(name, e.Pos)

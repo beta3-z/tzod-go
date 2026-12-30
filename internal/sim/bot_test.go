@@ -42,7 +42,7 @@ func killsInGame(w *World, level Difficulty, ticks int) (kills int) {
 		}
 		w.Step()
 		for _, e := range w.TakeEvents() {
-			if e.Type == EventKill && e.ID == human.ID && e.Ref != 0 && e.Ref != human.ID {
+			if e.Type == EventKill && e.ID == human.ID && e.Player != 0 && e.Player != human.ID {
 				kills++
 			}
 		}

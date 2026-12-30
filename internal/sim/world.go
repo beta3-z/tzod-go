@@ -494,7 +494,7 @@ func (w *World) respawn(p *Player) {
 	if p.bot != nil {
 		p.bot.onRespawn(w)
 	}
-	w.emit(Event{Type: EventSpawn, ID: b.ID, Ref: p.ID, Pos: b.Pos})
+	w.emit(Event{Type: EventSpawn, ID: b.ID, Player: p.ID, Pos: b.Pos})
 	w.listener.OnRespawn(p)
 }
 
@@ -597,10 +597,10 @@ func (w *World) score(b *Body, by *Player) {
 		delta = -1
 		victim.Score--
 		if by != nil {
-			kill.Ref = by.ID
+			kill.Player = by.ID
 		}
 	default:
-		kill.Ref = by.ID
+		kill.Player = by.ID
 		kill.Flag = by.Team != 0 && by.Team == victim.Team
 		if kill.Flag {
 			delta = -1
