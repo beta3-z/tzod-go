@@ -13,19 +13,20 @@ const (
 )
 
 type waitingInput struct {
-	newest         protocol.Input
-	attack, pickup bool
+	newest                 protocol.Input
+	attack, pickup, reload bool
 }
 
 func (w waitingInput) merge(next waitingInput) waitingInput {
 	next.attack = next.attack || w.attack
 	next.pickup = next.pickup || w.pickup
+	next.reload = next.reload || w.reload
 	return next
 }
 
 func (w waitingInput) input() protocol.Input {
 	in := w.newest
-	in.Control.Attack, in.Control.Pickup = w.attack, w.pickup
+	in.Control.Attack, in.Control.Pickup, in.Control.Reload = w.attack, w.pickup, w.reload
 	return in
 }
 
@@ -41,7 +42,7 @@ func (q *InputQueue) Add(in protocol.Input) {
 		return
 	}
 	q.added = in.Seq
-	q.waiting = append(q.waiting, waitingInput{newest: in, attack: in.Control.Attack, pickup: in.Control.Pickup})
+	q.waiting = append(q.waiting, waitingInput{newest: in, attack: in.Control.Attack, pickup: in.Control.Pickup, reload: in.Control.Reload})
 	if len(q.waiting) > maxInputs {
 		q.mergeOldest()
 	}

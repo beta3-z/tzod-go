@@ -147,6 +147,9 @@ func (p *Predictor) Step(c Control) {
 		default:
 			g := gun.weapon
 			g.trigger = c.Attack
+			if c.Reload {
+				p.reloadEarly(gun)
+			}
 			if g.nextShot == 0 && g.trigger {
 				p.fire(gun, p.w.time)
 			}
@@ -207,11 +210,15 @@ func (p *Predictor) addShot(s ShotState) *Projectile {
 	return q
 }
 
-func (p *Predictor) fire(gun *Pickup, now float64) {
+func (p *Predictor) fire(gun *Pickup, now float64) { p.load(gun, now, p.w.shoot) }
+
+func (p *Predictor) reloadEarly(gun *Pickup) { p.load(gun, p.w.time, p.w.startReload) }
+
+func (p *Predictor) load(gun *Pickup, now float64, use func(*Pickup) (float32, bool)) {
 	w := p.w
 	time, before := w.time, len(w.events)
 	w.time = now
-	if reload, ok := w.shoot(gun); ok {
+	if reload, ok := use(gun); ok {
 		gun.weapon.nextShot = now + float64(reload)
 	}
 	w.time = time

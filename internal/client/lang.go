@@ -112,6 +112,7 @@ var russian = map[string]string{
 	"Left":                                                "Влево",
 	"Right":                                               "Вправо",
 	"Shoot":                                               "Стрелять",
+	"Reload":                                              "Перезарядить",
 	"Swap the weapon":                                     "Сменить оружие",
 	"Headlights":                                          "Фары",
 	"Turn the gun left":                                   "Башню влево",

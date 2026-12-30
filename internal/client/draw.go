@@ -79,6 +79,24 @@ func (c *canvas) indicator(name string, pos sim.Vec2, value float32) {
 	c.dst.DrawImage(img, op)
 }
 
+func (c *canvas) magazine(name string, pos sim.Vec2, left float32) {
+	const rounds, barrels, size, step = 30, 2, 2, 3
+	const width = (rounds/barrels-1)*step + size
+	img := c.sprites.get(name).frames[0]
+	at := img.Bounds().Min.Add(image.Pt(0, 1))
+	round := img.SubImage(image.Rectangle{Min: at, Max: at.Add(image.Pt(size, size))}).(*ebiten.Image)
+	corner := pos.Sub(c.origin).Sub(sim.Vec2{X: width / 2})
+	full := int(max(0, min(1, left))*rounds + 0.5)
+	for i := range rounds {
+		op := &ebiten.DrawImageOptions{}
+		op.GeoM.Translate(math.Round(float64(corner.X))+float64(i/barrels*step), math.Round(float64(corner.Y))+float64(i%barrels*step))
+		if i >= full {
+			op.ColorScale.ScaleAlpha(0.25)
+		}
+		c.dst.DrawImage(round, op)
+	}
+}
+
 func subImageLeft(img *ebiten.Image, part float32) *ebiten.Image {
 	r := img.Bounds()
 	r.Max.X = r.Min.X + int(float32(r.Dx())*part+0.5)

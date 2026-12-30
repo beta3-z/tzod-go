@@ -15,6 +15,7 @@ const (
 	actLeft    action = "left"
 	actRight   action = "right"
 	actFire    action = "fire"
+	actReload  action = "reload"
 	actPickup  action = "pickup"
 	actLights  action = "lights"
 	actGunL    action = "gunLeft"
@@ -36,6 +37,7 @@ var actions = []actionInfo{
 	{actLeft, "Left", [2]ebiten.Key{ebiten.KeyA, ebiten.KeyArrowLeft}},
 	{actRight, "Right", [2]ebiten.Key{ebiten.KeyD, ebiten.KeyArrowRight}},
 	{actFire, "Shoot", [2]ebiten.Key{ebiten.KeySpace, -1}},
+	{actReload, "Reload", [2]ebiten.Key{ebiten.KeyR, -1}},
 	{actPickup, "Swap the weapon", [2]ebiten.Key{ebiten.KeyE, -1}},
 	{actLights, "Headlights", [2]ebiten.Key{ebiten.KeyF, -1}},
 	{actGunL, "Turn the gun left", [2]ebiten.Key{ebiten.KeyDigit1, -1}},
@@ -67,7 +69,22 @@ func (b bindings) keys(id action) [2]ebiten.Key {
 		return [2]ebiten.Key{keyByName(names[0]), keyByName(names[1])}
 	}
 	i := slices.IndexFunc(actions, func(a actionInfo) bool { return a.id == id })
-	return actions[i].keys
+	usual := actions[i].keys
+	for i, k := range usual {
+		if b.chosen(k) {
+			usual[i] = -1
+		}
+	}
+	return usual
+}
+
+func (b bindings) chosen(key ebiten.Key) bool {
+	for _, names := range b {
+		if key >= 0 && slices.ContainsFunc(names[:], func(name string) bool { return keyByName(name) == key }) {
+			return true
+		}
+	}
+	return false
 }
 
 func reserved(k ebiten.Key) bool {
@@ -85,6 +102,8 @@ func (b bindings) with(id action, place int, key ebiten.Key) bindings {
 		}
 		if a.id == id {
 			keys[place] = key
+		} else if _, saved := b[a.id]; !saved {
+			continue
 		}
 		if keys != a.keys {
 			changed[a.id] = [2]string{keyName(keys[0]), keyName(keys[1])}

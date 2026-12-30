@@ -123,6 +123,32 @@ func TestSetupPage(t *testing.T) {
 	}
 }
 
+func TestNewActionDoesNotTakeAChosenKey(t *testing.T) {
+	old := bindings{actLights: {"R", ""}}
+	if old.keys(actLights)[0] != ebiten.KeyR || old.keys(actReload)[0] != -1 {
+		t.Errorf("R: headlights %v, reload %v", old.keys(actLights), old.keys(actReload))
+	}
+	if (bindings{}).keys(actReload)[0] != ebiten.KeyR {
+		t.Error("R does not reload")
+	}
+}
+
+func TestFreedKeyReturnsToItsAction(t *testing.T) {
+	old := bindings{actLights: {"R", ""}}
+	for name, b := range map[string]bindings{
+		"moved":       old.with(actLights, 0, ebiten.KeyF),
+		"cleared":     old.with(actLights, 0, -1),
+		"moved later": old.with(actFire, 1, ebiten.KeyQ).with(actLights, 0, ebiten.KeyL),
+	} {
+		if b.keys(actReload)[0] != ebiten.KeyR {
+			t.Errorf("%s: reload has %v in %v", name, b.keys(actReload), b)
+		}
+	}
+	if b := (bindings{}).with(actReload, 0, -1).with(actLights, 0, ebiten.KeyL); b.keys(actReload)[0] != -1 {
+		t.Errorf("a cleared action got its key back: %v", b)
+	}
+}
+
 func TestKeysAreBound(t *testing.T) {
 	var b bindings
 	if b.keys(actForward) != [2]ebiten.Key{ebiten.KeyW, ebiten.KeyArrowUp} {

@@ -610,6 +610,7 @@ func (a *app) controls() sim.Control {
 		}
 	}
 	c.Attack, c.Pickup = keys.held(actFire), keys.held(actPickup)
+	c.Reload = keys.pressed(actReload)
 	if a.set.AimKeys {
 		c.RotateWeapon, c.WeaponAngle = turnGun(keys.held(actGunL), keys.held(actGunC), keys.held(actGunR), g.own.Aim)
 		a.aim.step(g.ownNow(), keysAim)

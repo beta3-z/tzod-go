@@ -549,6 +549,9 @@ func (g *game) bodyNow(s sim.BodyState) sim.BodyState {
 		own := g.own
 		own.Pos, own.Dir = own.Pos.Add(g.slip), own.Dir.Rotate(sim.Direction(g.swing))
 		own.Health, own.HealthMax, own.Flags, own.Charge = s.Health, s.HealthMax, s.Flags, s.Charge
+		if s.Weapon == sim.KindAutoCannon && g.own.Weapon == s.Weapon {
+			own.Charge = g.own.Charge
+		}
 		return own
 	}
 	if fallen, ok := g.fallen[s.ID]; ok {

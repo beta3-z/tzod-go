@@ -103,7 +103,7 @@ func TestReserveIsKeptWhileItIsNeeded(t *testing.T) {
 
 func TestNoPressIsLost(t *testing.T) {
 	const from, length, ticks = 100, 13, 500
-	for name, c := range map[string]sim.Control{"attack": {Attack: true}, "pickup": {Pickup: true}} {
+	for name, c := range map[string]sim.Control{"attack": {Attack: true}, "pickup": {Pickup: true}, "reload": {Reload: true}} {
 		for at := from; at < from+300; at++ {
 			applied := inputStream{delay: stalled(from, length, steady), press: func(tick int) sim.Control {
 				if tick == at {
@@ -113,7 +113,7 @@ func TestNoPressIsLost(t *testing.T) {
 			}}.play(ticks)
 			pressed := 0
 			for _, in := range applied {
-				if in.Control.Attack == c.Attack && in.Control.Pickup == c.Pickup {
+				if in.Control.Attack == c.Attack && in.Control.Pickup == c.Pickup && in.Control.Reload == c.Reload {
 					pressed++
 				}
 			}

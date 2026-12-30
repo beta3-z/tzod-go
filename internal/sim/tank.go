@@ -7,6 +7,7 @@ type Control struct {
 	RotateWeapon bool
 	Attack       bool
 	Pickup       bool
+	Reload       bool
 	Light        bool
 }
 
@@ -108,6 +109,9 @@ func (w *World) stepTank(b *Body, dt float32) {
 	b.drive()
 	w.moveBody(b, dt)
 	if weapon := b.tank.weapon; weapon != nil {
+		if b.tank.control.Reload {
+			w.reloadEarly(weapon)
+		}
 		w.pull(weapon, b.tank.control.Attack)
 	}
 	if !b.dead && !w.contains(b.Pos) {

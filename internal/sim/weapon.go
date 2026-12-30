@@ -324,6 +324,48 @@ func (g *weapon) seriesInfo() (int, float32) {
 	return g.spec.series(g.booster != nil)
 }
 
+func (g *weapon) magazine() (size int, ok bool) {
+	size, _ = g.seriesInfo()
+	return size, size > 1 && g.spec.keepOn == nil
+}
+
+func (g *weapon) magazineLeft(now float64) float32 {
+	size, _ := g.magazine()
+	if g.shots < size {
+		return 1 - float32(g.shots)/float32(size)
+	}
+	return max(0, 1-float32(max(0, g.nextShot-now))/g.spec.reload(g.booster != nil))
+}
+
+func (w *World) startReload(p *Pickup) (reload float32, ok bool) {
+	g := p.weapon
+	size, ok := g.magazine()
+	if !ok || g.shots == 0 || g.shots >= size {
+		return 0, false
+	}
+	g.shots = size
+	reload = g.spec.reload(g.booster != nil)
+	w.reportReload(p, reload)
+	return reload, true
+}
+
+func (w *World) reportReload(p *Pickup, reload float32) {
+	t := p.tank
+	w.emit(Event{Type: EventReload, Kind: p.Kind, ID: t.ID, Shot: t.tank.shotSerial, Value: reload, Pos: p.Pos, Player: t.tank.player.ID})
+}
+
+func (w *World) reloadEarly(p *Pickup) {
+	if reload, ok := w.startReload(p); ok {
+		p.weapon.loading.cancel()
+		w.load(p, reload)
+	}
+}
+
+func (w *World) load(p *Pickup, reload float32) {
+	p.weapon.loading = w.after(reload, func() { w.loaded(p) })
+	p.weapon.nextShot = w.time + float64(reload)
+}
+
 func (w *World) attachWeapon(p *Pickup, b *Body) {
 	g := p.weapon
 	if p.Kind == KindRam {
@@ -403,8 +445,7 @@ func (w *World) loaded(p *Pickup) {
 	g.loading = nil
 	g.nextShot = 0
 	if reload, ok := w.shoot(p); ok {
-		g.loading = w.after(reload, func() { w.loaded(p) })
-		g.nextShot = w.time + float64(reload)
+		w.load(p, reload)
 	}
 }
 
@@ -427,7 +468,7 @@ func (w *World) shoot(p *Pickup) (reload float32, ok bool) {
 	if g.shots >= length {
 		reload = g.spec.reload(boosted)
 		if g.spec.reportsReload && length > 1 {
-			w.emit(Event{Type: EventReload, Kind: p.Kind, ID: p.tank.ID, Shot: p.tank.tank.shotSerial, Value: reload, Pos: p.Pos, Player: p.tank.tank.player.ID})
+			w.reportReload(p, reload)
 		}
 		return reload, true
 	}
@@ -454,6 +495,10 @@ func (w *World) State(b *Body) BodyState {
 			s.Charge = g.cooled(w.time) / MinigunCooling
 		case KindZippo:
 			s.Charge = g.cooled(w.time)
+		default:
+			if _, ok := g.magazine(); ok {
+				s.Charge = g.magazineLeft(w.time)
+			}
 		}
 	}
 	return s

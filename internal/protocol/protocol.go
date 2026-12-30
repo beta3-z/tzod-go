@@ -11,7 +11,7 @@ import (
 	"tzod/internal/sim"
 )
 
-const Version = 11
+const Version = 12
 
 type Message interface {
 	kind() byte
@@ -260,6 +260,7 @@ const (
 	flagAttack
 	flagPickup
 	flagLight
+	flagReload
 )
 
 func (m *Input) append(b []byte) []byte {
@@ -273,7 +274,7 @@ func (m *Input) append(b []byte) []byte {
 	for _, f := range []struct {
 		set bool
 		bit byte
-	}{{c.RotateWeapon, flagRotateWeapon}, {c.Attack, flagAttack}, {c.Pickup, flagPickup}, {c.Light, flagLight}} {
+	}{{c.RotateWeapon, flagRotateWeapon}, {c.Attack, flagAttack}, {c.Pickup, flagPickup}, {c.Light, flagLight}, {c.Reload, flagReload}} {
 		if f.set {
 			flags |= f.bit
 		}
@@ -292,6 +293,7 @@ func (m *Input) read(r *reader) {
 	m.Control.Attack = flags&flagAttack != 0
 	m.Control.Pickup = flags&flagPickup != 0
 	m.Control.Light = flags&flagLight != 0
+	m.Control.Reload = flags&flagReload != 0
 }
 
 func (m *Welcome) append(b []byte) []byte {

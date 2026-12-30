@@ -13,6 +13,7 @@ go run ./cmd/tzod
 |---|---|
 | Drive | WASD or arrows: W and S go forward and back, A and D turn |
 | Aim and shoot | mouse, left button or space |
+| Reload the autocannon before it is empty | R |
 | Swap your weapon for another one | E or right button |
 | Headlights at night | F |
 | Chat, scores, pause | T, Tab, Esc |

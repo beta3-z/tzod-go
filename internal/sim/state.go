@@ -285,7 +285,13 @@ func (p *Predictor) State() (BodyState, bool) {
 	if p.own == nil {
 		return BodyState{}, false
 	}
-	return p.own.State(), true
+	s := p.own.State()
+	if gun := p.own.tank.weapon; gun != nil {
+		if _, ok := gun.weapon.magazine(); ok {
+			s.Charge = gun.weapon.magazineLeft(p.w.time)
+		}
+	}
+	return s, true
 }
 
 func (p *Predictor) Body(id uint32) (BodyState, bool) {
