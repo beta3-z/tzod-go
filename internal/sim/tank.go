@@ -41,6 +41,8 @@ type tank struct {
 	shield    *Pickup
 	shieldHit float64
 	shocks    int // shock items waiting for the discharge
+
+	shotSerial uint32 // number of the last shot, for matching events and effects
 }
 
 // tankClass holds the driving characteristics of a tank.

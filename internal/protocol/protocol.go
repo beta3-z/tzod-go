@@ -7,13 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"unicode/utf8"
 
 	"tzod/internal/sim"
 )
 
 // Version changes with every incompatible change of the format.
-const Version = 4
+const Version = 7
 
 // Message is any of the types below.
 type Message interface {
@@ -123,6 +124,37 @@ type Projectile struct {
 	Boosted  bool
 	Pos      sim.Vec2
 	Velocity sim.Vec2
+
+	// Only the shooter gets these, to predict the projectile. They are zero
+	// for everyone else.
+	Owner  uint32  // player ID
+	Serial uint32  // number of the projectile, see sim.Projectile
+	Aux    float32 // state of some kinds, see sim.Projectile
+}
+
+// Bits of the byte with the flags of a projectile.
+const (
+	projectileBoosted = 1 << iota
+	projectileOwn
+)
+
+// For returns the snapshot for a player: what only the owner of a tank needs
+// for the prediction is left out for the rest.
+func (m *Snapshot) For(player uint32) *Snapshot {
+	s := *m
+	s.Bodies = slices.Clone(m.Bodies)
+	for i := range s.Bodies {
+		if b := &s.Bodies[i]; player == 0 || b.PlayerID != player {
+			b.Shots, b.Reload, b.ShotSerial, b.ProjSerial = 0, 0, 0, 0
+		}
+	}
+	s.Projectiles = slices.Clone(m.Projectiles)
+	for i := range s.Projectiles {
+		if p := &s.Projectiles[i]; player == 0 || p.Owner != player {
+			p.Owner, p.Serial, p.Aux = 0, 0, 0
+		}
+	}
+	return &s
 }
 
 // RoundEnd tells that the round is over.
@@ -313,9 +345,22 @@ func (m *Snapshot) append(b []byte) []byte {
 	b = appendList(b, m.Items, appendItem)
 	b = appendList(b, m.Projectiles, func(b []byte, x Projectile) []byte {
 		b = le.AppendUint32(b, x.ID)
-		b = append(b, byte(x.Kind))
-		b = appendBool(b, x.Boosted)
-		return appendVec(appendVec(b, x.Pos), x.Velocity)
+		var flags byte
+		if x.Boosted {
+			flags |= projectileBoosted
+		}
+		own := x.Owner != 0 || x.Serial != 0 || x.Aux != 0
+		if own {
+			flags |= projectileOwn
+		}
+		b = append(b, byte(x.Kind), flags)
+		b = appendVec(appendVec(b, x.Pos), x.Velocity)
+		if own {
+			b = le.AppendUint32(b, x.Owner)
+			b = le.AppendUint32(b, x.Serial)
+			b = appendFloat(b, x.Aux)
+		}
+		return b
 	})
 	b = appendList(b, m.Removed, func(b []byte, x sim.Removed) []byte {
 		b = le.AppendUint32(b, x.ID)
@@ -340,7 +385,14 @@ func (m *Snapshot) read(r *reader) {
 	m.Bodies = readList(r, r.body)
 	m.Items = readList(r, r.item)
 	m.Projectiles = readList(r, func() Projectile {
-		return Projectile{ID: r.uint32(), Kind: sim.Kind(r.byte()), Boosted: r.bool(), Pos: r.vec(), Velocity: r.vec()}
+		x := Projectile{ID: r.uint32(), Kind: sim.Kind(r.byte())}
+		flags := r.byte()
+		x.Boosted = flags&projectileBoosted != 0
+		x.Pos, x.Velocity = r.vec(), r.vec()
+		if flags&projectileOwn != 0 {
+			x.Owner, x.Serial, x.Aux = r.uint32(), r.uint32(), r.float()
+		}
+		return x
 	})
 	m.Removed = readList(r, func() sim.Removed {
 		return sim.Removed{ID: r.uint32(), By: r.uint32(), Kind: sim.Kind(r.byte()), Pos: r.vec(), Destroyed: r.bool()}
@@ -372,17 +424,30 @@ func appendBody(b []byte, x sim.BodyState) []byte {
 	b = append(b, x.Corner, byte(x.Weapon), byte(x.Flags))
 	b = appendFloat(b, x.Aim)
 	b = appendFloat(b, x.AimSpeed)
-	return appendFloat(b, x.Charge)
+	b = appendFloat(b, x.Charge)
+	own := x.Shots != 0 || x.Reload != 0 || x.ShotSerial != 0 || x.ProjSerial != 0
+	b = appendBool(b, own)
+	if !own {
+		return b
+	}
+	b = le.AppendUint16(b, x.Shots)
+	b = appendFloat(b, x.Reload)
+	b = le.AppendUint32(b, x.ShotSerial)
+	return le.AppendUint32(b, x.ProjSerial)
 }
 
 func (r *reader) body() sim.BodyState {
-	return sim.BodyState{
+	x := sim.BodyState{
 		ID: r.uint32(), Kind: sim.Kind(r.byte()), PlayerID: r.uint32(),
 		Pos: r.vec(), Dir: r.vec(), Velocity: r.vec(),
 		Rotation: r.float(), Health: r.float(), HealthMax: r.float(),
 		Corner: r.byte(), Weapon: sim.Kind(r.byte()), Flags: sim.BodyFlags(r.byte()),
 		Aim: r.float(), AimSpeed: r.float(), Charge: r.float(),
 	}
+	if r.bool() {
+		x.Shots, x.Reload, x.ShotSerial, x.ProjSerial = r.uint16(), r.float(), r.uint32(), r.uint32()
+	}
+	return x
 }
 
 func appendItem(b []byte, x sim.ItemState) []byte {

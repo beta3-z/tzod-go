@@ -2,6 +2,7 @@ package client
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -209,6 +210,44 @@ func (g *game) animateShots() {
 			v.voice.move(p.Pos, 1, 1)
 		}
 	})
+}
+
+// trailOwn draws the trail of an own shot up to the place where it is now.
+func (g *game) trailOwn(p sim.ShotState) {
+	speed := p.Velocity.Len()
+	v := g.pred[p.ID]
+	if v == nil {
+		v = &shot{pos: p.Start, kind: p.Kind, boost: p.Boosted}
+		if _, done := g.ended[p.ID]; done { // the server says that it has not hit anything yet
+			v.pos = p.Pos
+		}
+		if p.Kind == sim.KindRocket {
+			v.voice = g.assets.sounds.loop("projectiles/rocketfly")
+		}
+		g.pred[p.ID] = v
+	} else if p.Pos.Sub(v.pos).Len() > 2*speed*sim.Step+block {
+		v.pos, v.left = p.Pos, 0 // a correction, nothing has flown there
+	}
+	g.extend(v, p.Pos, speed)
+	v.voice.move(p.Pos, 1, 1)
+}
+
+// animatePredictedShots moves the trails of the own shots that are predicted
+// between the snapshots of the server.
+func (g *game) animatePredictedShots() {
+	seen := map[uint32]bool{}
+	for _, p := range g.predictedShots() {
+		seen[p.ID] = true
+		g.trailOwn(p)
+	}
+	for id, v := range g.pred {
+		if !seen[id] {
+			v.voice.stop()
+			delete(g.pred, id)
+		}
+	}
+	const memory = 10 * sim.TickRate // no correction goes so far back
+	maps.DeleteFunc(g.ended, func(_ uint32, at uint64) bool { return at+memory < g.latest })
 }
 
 func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {

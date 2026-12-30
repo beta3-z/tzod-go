@@ -10,7 +10,7 @@ stage, and update this file at the end.
 
 ## State
 
-All stages are done, the menu is new, maps are sent to players who do not have them, and a server may have a password. Left: the small things from "What else can be done", and checks by a human: how the controls feel and how it sounds.
+All stages are done, the menu is new, maps are sent to players who do not have them, and a server may have a password. The client predicts its own shots and corrects them with each snapshot; the wire format is version 7. Left: the small things from "What else can be done", and checks by a human: how the controls feel and how it sounds.
 
 ## Decisions
 
@@ -20,6 +20,7 @@ All stages are done, the menu is new, maps are sent to players who do not have t
 | Who simulates the world | Only the server | The original used lockstep: one slow player held up everyone, and a desync broke the match |
 | Simulation step | Fixed, 60 Hz | In the original it depended on the frame rate |
 | Transport | WebSocket | Simple and works in the browser. The game logic does not depend on it, so UDP can replace it if needed |
+| Own shots | Predicted on the client and corrected by the server | The own tank is shown ahead of the snapshots, so its shots must start from the predicted tank rather than from an old snapshot |
 | Single player | The same server inside the client | One logic for both modes |
 | Scripts | Lua via gopher-lua (Lua 5.1, as in the original) | Needed for mods; only the server runs scripts |
 | Numbers | `float32` and the constants of the original | To keep the feel of the controls |
@@ -170,6 +171,15 @@ Rules:
 - `client/trust.go` refuses impossible numbers from a server. A bad server can still slow the client down or send
   nonsense, but it must not crash it: `hostile_test.go` and `received_test.go` check that.
 - Passwords are not saved in the settings and not taken from arguments: other users of the computer see those.
+
+### 2026-12-30, prediction of the own shots
+- Protocol version 7. `sim/predict.go` repeats the weapon and the projectiles of the own tank, also after its death.
+  Copies from the server are never drawn. Hits, damage and explosions still come from the server.
+- Shots and projectiles are matched by serial numbers, not by ticks. Shards of a disk get theirs from the disk
+  (`shardSerial`), so nobody has to count them.
+- `Snapshot.For` leaves out what only the owner of a tank needs, so the reload of others is not sent to a player.
+- Random things (spread, shards, sparks) differ from the server until it confirms them. The shake of a hot minigun is not
+  predicted at all.
 
 ### 2026-12-29, review of the editor and of sending maps
 - Keys that change the map stop dragging (`editor.letGo`). The draft that is tried from the editor lives until the

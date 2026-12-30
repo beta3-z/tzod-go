@@ -448,14 +448,14 @@ func (m *Match) sendWelcome(c *client) {
 		msg.PlayerID = c.player.ID
 	}
 	for _, b := range m.world.Movable() {
-		msg.Bodies = append(msg.Bodies, b.State())
+		msg.Bodies = append(msg.Bodies, m.state(b))
 	}
 	for _, b := range m.world.Turrets() {
-		msg.Bodies = append(msg.Bodies, b.State())
+		msg.Bodies = append(msg.Bodies, m.state(b))
 	}
 	for id := range m.extraBodies {
 		if b := m.world.Body(id); b != nil {
-			msg.Bodies = append(msg.Bodies, b.State())
+			msg.Bodies = append(msg.Bodies, m.state(b))
 		}
 	}
 	for _, p := range m.world.Pickups() {
@@ -616,7 +616,7 @@ func (m *Match) sendPlayers() {
 func (m *Match) sendSnapshot() {
 	s := &protocol.Snapshot{Tick: m.world.Tick(), Removed: m.removed, Events: m.events}
 	addBody := func(b *sim.Body, always bool) {
-		state := b.State()
+		state := m.state(b)
 		if always || m.lastBodies[b.ID] != state {
 			m.lastBodies[b.ID] = state
 			s.Bodies = append(s.Bodies, state)
@@ -646,14 +646,28 @@ func (m *Match) sendSnapshot() {
 	}
 	for _, p := range m.world.Projectiles() {
 		s.Projectiles = append(s.Projectiles, protocol.Projectile{
-			ID: p.ID, Kind: p.Kind, Boosted: p.Boosted, Pos: p.Pos, Velocity: p.Dir.Mul(p.Speed),
+			ID: p.ID, Owner: p.OwnerID(), Serial: p.Serial(), Kind: p.Kind, Boosted: p.Boosted,
+			Pos: p.Pos, Velocity: p.Dir.Mul(p.Speed), Aux: p.Aux(),
 		})
 	}
 	for _, c := range m.clients {
-		s.InputSeq = c.applied.Seq
-		c.send(protocol.Encode(s))
+		var me uint32
+		if c.player != nil {
+			me = c.player.ID
+		}
+		own := s.For(me)
+		own.InputSeq = c.applied.Seq
+		c.send(protocol.Encode(own))
 	}
 	m.removed, m.events = nil, nil
+}
+
+// state returns the body state that goes to the clients, with the weapon
+// reload that they need to predict their own shots.
+func (m *Match) state(b *sim.Body) sim.BodyState {
+	state := b.State()
+	state.Reload = m.world.ReloadTime(b)
+	return state
 }
 
 // send queues a message. A client that does not keep up is disconnected:

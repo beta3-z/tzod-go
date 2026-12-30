@@ -51,12 +51,15 @@ type Projectile struct {
 	Boosted bool
 
 	owner  *Player
-	ignore *Body // the shooter, until the first hit
-	target *Body // rocket, BFG
+	ignore *Body  // the shooter, until the first hit
+	target *Body  // rocket, BFG
+	serial uint32 // number of the projectile of the player
+	start  Vec2   // where the projectile appeared
 
 	age, life     float32
 	trail         float32
-	bounces       int     // disk
+	bounces       int     // disk: how many are left
+	turns         int     // disk: how many there were
 	power         float32 // gauss
 	heal, setFire bool    // fire
 
@@ -65,19 +68,97 @@ type Projectile struct {
 
 func (p *Projectile) gone() bool { return p.dead }
 
+// OwnerID returns the player who fired the projectile, or zero for a turret.
+func (p *Projectile) OwnerID() uint32 {
+	if p.owner == nil {
+		return 0
+	}
+	return p.owner.ID
+}
+
+// Serial returns the number of the projectile of its player, or zero.
+func (p *Projectile) Serial() uint32 { return p.serial }
+
+// Aux returns the state that only some kinds of projectiles have: the bounces
+// of a disk, the power of a gauss ray, the remaining life of a fire spark, or
+// the player whose tank a rocket or a BFG core follows.
+func (p *Projectile) Aux() float32 {
+	switch p.Kind {
+	case KindDisk:
+		return float32(p.bounces + diskTurns*p.turns)
+	case KindGaussRay:
+		return p.power
+	case KindFireSpark:
+		return max(0, p.life-p.age)
+	case KindRocket, KindBFGCore:
+		if p.target != nil {
+			return float32(p.target.Player().ID)
+		}
+	}
+	return 0
+}
+
+// setAux restores what Aux has returned.
+func (p *Projectile) setAux(w *World, x float32) {
+	switch p.Kind {
+	case KindDisk:
+		p.bounces, p.turns = int(x)%diskTurns, int(x)/diskTurns
+	case KindGaussRay:
+		p.power = x
+	case KindFireSpark:
+		p.life = x
+	case KindRocket, KindBFGCore:
+		for _, b := range w.tanks {
+			if x != 0 && float32(b.Player().ID) == x {
+				p.target = b
+			}
+		}
+	}
+}
+
+const (
+	diskTurns = 32 // more than the bounces that a disk may have left
+
+	// Serials of shards have this bit. The rest tells which disk it was, how
+	// many times it had turned and which of the shards it is. The server and
+	// the client get the same number without counting shards.
+	shardBit   = 1 << 30
+	serialMask = shardBit - 1
+)
+
+func shardSerial(disk uint32, turn, shard int) uint32 {
+	return shardBit | (disk<<8|uint32(turn&15)<<4|uint32(shard&15))&serialMask
+}
+
+// number gives a projectile its serial. A client uses it as the ID too, so that
+// the ID stays the same when the server confirms the projectile.
+func (w *World) number(p *Projectile, serial uint32) {
+	p.serial = serial
+	if w.ghost {
+		p.ID = localShot | serial
+	}
+}
+
 func (w *World) launch(kind Kind, pos, velocity Vec2, shooter *Body, owner *Player, boosted bool) *Projectile {
 	p := &Projectile{
-		ID: w.newID(), Kind: kind, Pos: pos, Dir: velocity.Norm(), Speed: velocity.Len(),
+		ID: w.newID(), Kind: kind, Pos: pos, Dir: velocity.Norm(), Speed: velocity.Len(), start: pos,
 		Boosted: boosted, owner: owner, ignore: shooter, life: 1, power: damageGauss,
 	}
+	if shooter != nil && shooter.tank != nil {
+		n := &shooter.tank.player.projSerial
+		*n = (*n + 1) & serialMask
+		w.number(p, *n)
+	}
 	w.projectiles = append(w.projectiles, p)
-	w.actors = append(w.actors, p)
+	if !w.ghost {
+		w.actors = append(w.actors, p)
+	}
 	p.trail = w.randomFloat(trailDensity[kind])
 	if kind == KindBFGCore {
 		p.target = w.findBFGTarget(p)
 	}
 	if kind != KindFireSpark { // there are too many of them, snapshots are enough
-		w.emit(Event{Type: EventLaunch, Kind: kind, Flag: boosted, ID: p.ID, Pos: pos, Dir: velocity})
+		w.emit(Event{Type: EventLaunch, Kind: kind, Flag: boosted, ID: p.ID, Ref: p.OwnerID(), Pos: pos, Dir: velocity})
 	}
 	return p
 }
@@ -152,6 +233,26 @@ func (w *World) strike(p *Projectile, b *Body, hit, normal Vec2, part float32) b
 	e := Event{Type: EventHit, Kind: p.Kind, Flag: p.Boosted, ID: p.ID, Ref: b.ID, Pos: hit, Dir: normal}
 	d := damage{hit: hit, by: p.owner}
 	p.dead = true
+	if w.ghost { // prediction needs the path, but no damage and no events
+		switch p.Kind {
+		case KindGaussRay:
+			if p.Boosted {
+				part /= 4
+			}
+			p.power -= part * damageGaussFade
+			if p.dead = p.power <= 0; p.dead {
+				p.Pos = hit
+			}
+			return p.dead
+		case KindDisk:
+			w.turnDisk(p, hit, normal)
+		case KindFireSpark:
+			w.bounceSparkGhost(p, b, hit, normal)
+		default:
+			p.Pos = hit // the trail ends here
+		}
+		return true
+	}
 	switch p.Kind {
 	case KindRocket:
 		w.emit(e)
@@ -209,6 +310,57 @@ func (w *World) strike(p *Projectile, b *Body, hit, normal Vec2, part float32) b
 	return true
 }
 
+// turnDisk sends a disk back from a body. Some hits break off shards, the last
+// one breaks the disk itself.
+func (w *World) turnDisk(p *Projectile, hit, normal Vec2) {
+	p.Dir = p.Dir.Sub(normal.Mul(2 * p.Dir.Dot(normal)))
+	p.Pos = hit.Add(normal)
+
+	last := p.bounces == 0
+	shards, angle := 0, float32(0)
+	switch {
+	case last:
+		shards, angle = 14, math.Pi/3
+	case p.Boosted:
+		shards, angle = 11, math.Pi/4
+	}
+	from := normal.Angle() - angle
+	for i := range shards {
+		dir := Direction(from + w.randomFloat(2*angle))
+		shard := w.launch(KindBullet, p.Pos, dir.Mul(w.randomFloat(2000)+3000), nil, p.owner, p.Boosted)
+		if p.serial != 0 {
+			w.number(shard, shardSerial(p.serial, p.turns, i))
+		}
+	}
+	if !last {
+		p.bounces--
+		p.turns++
+		p.dead = false
+	}
+}
+
+func (w *World) bounceSparkGhost(p *Projectile, b *Body, hit, normal Vec2) {
+	along := normal.Perp()
+	if p.Dir.Dot(along) < w.randomFloat(0.6)-0.3 {
+		along = along.Neg()
+	}
+	up := 0.5 - 0.6*w.randomFloat(p.Dir.Dot(normal))
+	for range 4 {
+		up *= up
+	}
+	p.Dir = along.Add(normal.Mul(up)).Norm()
+	p.Speed *= 0.9 / (1 + up*4)
+	p.dead = false
+
+	next, _, _ := w.traceNearest(b, hit, normal)
+	switch {
+	case next == nil:
+		w.moveProjectile(p, hit.Add(normal))
+	case next.Player() != p.owner:
+		p.dead = true
+	}
+}
+
 func (w *World) hitBody(b *Body, d damage, impulse Vec2) {
 	b.applyImpulse(impulse, d.hit)
 	if d.amount >= 0 {
@@ -230,26 +382,7 @@ func (w *World) bounceDisk(p *Projectile, b *Body, d damage, e Event) {
 	}
 	w.emit(e)
 	w.hitBody(b, d, p.Dir.Mul(d.amount/damageDiskMax*20))
-
-	p.Dir = p.Dir.Sub(normal.Mul(2 * p.Dir.Dot(normal)))
-	p.Pos = d.hit.Add(normal)
-
-	shards, angle := 0, float32(0)
-	switch {
-	case last:
-		shards, angle = 14, math.Pi/3
-	case p.Boosted:
-		shards, angle = 11, math.Pi/4
-	}
-	from := normal.Angle() - angle
-	for range shards {
-		dir := Direction(from + w.randomFloat(2*angle))
-		w.launch(KindBullet, p.Pos, dir.Mul(w.randomFloat(2000)+3000), nil, p.owner, p.Boosted)
-	}
-	if !last {
-		p.bounces--
-		p.dead = false
-	}
+	w.turnDisk(p, d.hit, normal)
 }
 
 func (w *World) bounceSpark(p *Projectile, b *Body, d damage, normal Vec2) {
@@ -384,6 +517,9 @@ type burn struct {
 }
 
 func (w *World) burnBody(b *Body, by *Player, rate, seconds float32) {
+	if w.ghost {
+		return
+	}
 	w.actors = append(w.actors, &burn{b, by, rate, seconds})
 }
 

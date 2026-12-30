@@ -87,6 +87,8 @@ type game struct {
 	bodies map[uint32]sim.BodyState // tanks, turrets and crates now
 	tanks  map[uint32]*tankView
 	shots  map[uint32]*shot
+	pred   map[uint32]*shot  // own shots predicted on this computer
+	ended  map[uint32]uint64 // own shots with a finished trail, and when it was
 
 	queue  []*protocol.Snapshot // not shown yet
 	shown  *protocol.Snapshot
@@ -100,7 +102,9 @@ type game struct {
 	seq       uint32
 	own       sim.BodyState
 	alive     bool
-	slip      sim.Vec2 // correction that has not been shown yet
+	slip      sim.Vec2        // correction that has not been shown yet
+	attack    bool            // last attack that the server has applied
+	ownIDs    map[uint32]bool // our tanks in this round, for delayed events
 
 	effects  effects
 	texts    []floatingText
@@ -160,6 +164,7 @@ func newGame(a *assets, w *protocol.Welcome, clock float64) (*game, error) {
 		players: map[uint32]protocol.Player{}, walls: map[uint32]*wall{}, grid: map[[2]int][]uint32{},
 		water: map[[2]int]bool{}, wood: map[[2]int]bool{}, items: map[uint32]sim.ItemState{},
 		bodies: map[uint32]sim.BodyState{}, tanks: map[uint32]*tankView{}, shots: map[uint32]*shot{},
+		pred: map[uint32]*shot{}, ended: map[uint32]uint64{}, ownIDs: map[uint32]bool{},
 		tick: float64(w.Tick), latest: w.Tick, shown: &protocol.Snapshot{Tick: w.Tick},
 	}
 	g.left, g.top, g.right, g.bottom = world.Bounds()
@@ -181,7 +186,7 @@ func newGame(a *assets, w *protocol.Welcome, clock float64) (*game, error) {
 			}
 		}
 	}
-	if err := errors.Join(g.checkBodies(w.Bodies), g.checkItems(w.Items)); err != nil {
+	if err := errors.Join(checkTick(w.Tick), g.checkBodies(w.Bodies), g.checkItems(w.Items)); err != nil {
 		return nil, err
 	}
 	for _, id := range w.Removed {
@@ -305,20 +310,38 @@ func (g *game) receive(s *protocol.Snapshot) {
 	shownAt := g.own.Pos.Add(g.slip)
 	wasAlive := g.alive
 	g.alive = false
+	var reload float32
 	for _, b := range s.Bodies {
 		g.predictor.Set(b)
 		if b.Kind == sim.KindTank && b.PlayerID == g.me {
 			g.alive = g.predictor.Own(b.ID)
+			reload = b.Reload
+			g.ownIDs[b.ID] = true
 		}
 	}
 	for len(g.pending) > 0 && g.pending[0].Seq <= s.InputSeq {
+		g.attack = g.pending[0].Control.Attack
 		g.pending = g.pending[1:]
 	}
 	if !g.alive {
-		return
+		g.predictor.Own(0) // the shots of the dead tank fly on
 	}
+	var shots []sim.ShotState
+	for _, p := range s.Projectiles {
+		if g.mine(p.Owner) {
+			shots = append(shots, sim.ShotState{
+				ID: p.ID, Serial: p.Serial, Kind: p.Kind, Boosted: p.Boosted,
+				Pos: p.Pos, Start: p.Pos, Velocity: p.Velocity, Aux: p.Aux,
+			})
+		}
+	}
+	g.predictor.Sync(s.Tick, shots, g.attack, reload)
 	for _, in := range g.pending {
 		g.predictor.Step(in.Control)
+		g.takePredicted()
+	}
+	if !g.alive {
+		return
 	}
 	g.own, _ = g.predictor.State()
 	const teleport = 64
@@ -338,9 +361,12 @@ func (g *game) control(c sim.Control) protocol.Input {
 		g.pending = g.pending[extra:]
 	}
 	const silence = 0.5 // the world is frozen or the connection is lost
-	if g.alive && g.clock-g.heard < silence {
+	if g.clock-g.heard < silence {
 		g.predictor.Step(c)
-		g.own, _ = g.predictor.State()
+		g.takePredicted()
+		if g.alive {
+			g.own, _ = g.predictor.State()
+		}
 	}
 	g.slip = g.slip.Mul(0.85)
 	return in
@@ -371,6 +397,7 @@ func (g *game) step() {
 		}
 	}
 	g.animateShots()
+	g.animatePredictedShots()
 	g.effects.step(dt)
 	g.shake = max(0, g.shake-dt)
 
@@ -391,6 +418,9 @@ func (g *game) show(s *protocol.Snapshot) {
 		g.items[i.ID] = i
 	}
 	for _, e := range s.Events {
+		if g.ownShotEvent(e) {
+			continue
+		}
 		g.event(e)
 	}
 	for _, r := range s.Removed {
@@ -401,6 +431,9 @@ func (g *game) show(s *protocol.Snapshot) {
 	live := map[uint32]bool{}
 	for _, p := range s.Projectiles {
 		live[p.ID] = true
+		if g.mine(p.Owner) {
+			continue // it is predicted
+		}
 		if g.shots[p.ID] == nil {
 			g.shots[p.ID] = &shot{pos: p.Pos, kind: p.Kind, boost: p.Boosted}
 		}
@@ -466,6 +499,9 @@ func (g *game) ownNow() sim.BodyState { return g.bodyNow(g.bodies[g.own.ID]) }
 func (g *game) flying(visit func(p protocol.Projectile)) {
 	n, k := g.next()
 	for _, p := range g.shown.Projectiles {
+		if g.mine(p.Owner) {
+			continue
+		}
 		found := false
 		if n != nil {
 			for i := range n.Projectiles {
@@ -489,5 +525,70 @@ func (g *game) flying(visit func(p protocol.Projectile)) {
 			}
 		}
 		visit(p)
+	}
+}
+
+// mine reports whether a projectile with this owner has been fired by the player.
+// Turrets have no owner, and a spectator has no ID.
+func (g *game) mine(owner uint32) bool { return owner != 0 && owner == g.me }
+
+// ownShotEvent reports whether an event of the server describes a shot that
+// this computer predicts itself.
+func (g *game) ownShotEvent(e sim.Event) bool {
+	switch e.Type {
+	case sim.EventShoot:
+		return g.ownIDs[e.ID]
+	case sim.EventLaunch:
+		return g.mine(e.Ref)
+	}
+	return false
+}
+
+// takePredicted shows the firing events that the prediction has just made.
+func (g *game) takePredicted() {
+	for _, e := range g.predictor.TakeEvents() {
+		g.event(e)
+	}
+	for _, s := range g.predictor.TakeEnded() {
+		_, done := g.ended[s.ID]
+		if g.pred[s.ID] != nil || !done { // every correction ends the same shot again
+			g.trailOwn(g.shifted(s))
+		}
+		g.ended[s.ID] = g.latest
+	}
+}
+
+// shifted moves an own shot together with the tank by the correction that has
+// not been shown yet. The further the shot is, the less it has to do with the
+// tank.
+func (g *game) shifted(s sim.ShotState) sim.ShotState {
+	const near, far = 128, 256
+	k := max(0, min(1, (far-s.Pos.Sub(g.own.Pos).Len())/(far-near)))
+	s.Pos = s.Pos.Add(g.slip.Mul(k))
+	s.Start = s.Start.Add(g.slip.Mul(k))
+	return s
+}
+
+// predictedShots returns the own projectiles at the predicted moment.
+func (g *game) predictedShots() []sim.ShotState {
+	if g.predictor == nil { // the editor draws a world without a game
+		return nil
+	}
+	shots := g.predictor.Shots()
+	for i, s := range shots {
+		shots[i] = g.shifted(s)
+	}
+	return shots
+}
+
+// eachProjectile visits every projectile that is drawn now: those of other
+// tanks from the snapshots, and the own ones from the prediction.
+func (g *game) eachProjectile(visit func(p protocol.Projectile)) {
+	g.flying(visit)
+	for _, s := range g.predictedShots() {
+		visit(protocol.Projectile{
+			ID: s.ID, Owner: g.me, Serial: s.Serial, Kind: s.Kind, Boosted: s.Boosted,
+			Pos: s.Pos, Velocity: s.Velocity,
+		})
 	}
 }

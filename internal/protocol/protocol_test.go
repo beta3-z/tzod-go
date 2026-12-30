@@ -15,6 +15,8 @@ func samples() []Message {
 		ID: 7, Kind: sim.KindTank, PlayerID: 3, Pos: sim.Vec2{X: 1.5, Y: -2}, Dir: sim.Vec2{X: 1},
 		Velocity: sim.Vec2{X: 200, Y: 0.1}, Rotation: -3.4, Health: 99.5, HealthMax: 100,
 		Corner: 2, Weapon: sim.KindGauss, Aim: 1, AimSpeed: 2, Charge: 0.5, Flags: sim.FlagShield | sim.FlagLight,
+		Shots: 3, Reload: 7,
+		ShotSerial: 9, ProjSerial: 11,
 	}
 	item := sim.ItemState{ID: 9, Kind: sim.KindHealth, Pos: sim.Vec2{X: 5}, Dir: sim.Vec2{Y: 1}, Visible: true, Boosted: true}
 	return []Message{
@@ -24,7 +26,7 @@ func samples() []Message {
 		&Welcome{PlayerID: 3, TickRate: 60, Tick: 1 << 40, Map: "dm1", MapHash: [32]byte{1, 31: 2}, Night: true, FragLimit: 10, TimeLimit: 600, Removed: []uint32{4, 5}, Bodies: []sim.BodyState{body}, Items: []sim.ItemState{item}},
 		&Players{Players: []Player{{ID: 3, Nick: "a", Class: "default", Skin: "blue", Team: 2, Bot: true, Score: -3, Deaths: 8}}},
 		&Snapshot{Tick: 5, InputSeq: 6, Bodies: []sim.BodyState{body, body}, Items: []sim.ItemState{item},
-			Projectiles: []Projectile{{ID: 1, Kind: sim.KindDisk, Boosted: true, Pos: sim.Vec2{X: 1}, Velocity: sim.Vec2{Y: 2}}},
+			Projectiles: []Projectile{{ID: 1, Owner: 3, Serial: 4, Kind: sim.KindDisk, Boosted: true, Pos: sim.Vec2{X: 1}, Velocity: sim.Vec2{Y: 2}, Aux: 2.5}},
 			Removed:     []sim.Removed{{ID: 1, By: 2, Kind: sim.KindBrick, Pos: sim.Vec2{X: 3, Y: 4}, Destroyed: true}},
 			Events: []sim.Event{
 				{Type: sim.EventHit, Kind: sim.KindRocket, Flag: true, ID: 1, Ref: 2, Pos: sim.Vec2{X: 1}, Dir: sim.Vec2{Y: 1}, Value: 3},
@@ -130,5 +132,30 @@ func TestLongTextIsCutBetweenCharacters(t *testing.T) {
 				t.Errorf("%q after %d bytes: got %d bytes, %q at the end", char, shift, len(got), got[len(got)-4:])
 			}
 		}
+	}
+}
+
+// TestSnapshotForPlayer checks that only the owner gets what the prediction of
+// the own shots needs, and that the common snapshot stays as it was.
+func TestSnapshotForPlayer(t *testing.T) {
+	s := &Snapshot{
+		Bodies:      []sim.BodyState{{ID: 1, PlayerID: 3, Shots: 1, Reload: 2, ShotSerial: 3, ProjSerial: 4}},
+		Projectiles: []Projectile{{ID: 5, Owner: 3, Serial: 6, Aux: 7}},
+	}
+	full := len(Encode(s))
+	if own := s.For(3); !reflect.DeepEqual(own, s) {
+		t.Errorf("the owner gets %+v", own)
+	}
+	for _, player := range []uint32{0, 4} {
+		other := s.For(player)
+		if other.Bodies[0] != (sim.BodyState{ID: 1, PlayerID: 3}) || other.Projectiles[0] != (Projectile{ID: 5}) {
+			t.Errorf("player %d gets %+v", player, other)
+		}
+		if n := len(Encode(other)); n != full-26 {
+			t.Errorf("%d bytes instead of %d", n, full-26)
+		}
+	}
+	if s.Bodies[0].Shots != 1 || s.Projectiles[0].Owner != 3 {
+		t.Error("the common snapshot has changed")
 	}
 }

@@ -1,0 +1,445 @@
+package sim
+
+import (
+	"math"
+	"os"
+	"testing"
+
+	"tzod/internal/mapfile"
+)
+
+func loadPredictorMap(t *testing.T) *mapfile.Map {
+	t.Helper()
+	data, err := os.ReadFile("../../data/maps/dm2.tzod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := mapfile.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func ownShotStates(w *World, pl *Player) []ShotState {
+	var shots []ShotState
+	for _, p := range w.Projectiles() {
+		if p.OwnerID() != pl.ID {
+			continue
+		}
+		shots = append(shots, ShotState{
+			ID: p.ID, Serial: p.serial, Kind: p.Kind, Boosted: p.Boosted, Pos: p.Pos, Start: p.Pos,
+			Velocity: p.Dir.Mul(p.Speed), Aux: p.Aux(),
+		})
+	}
+	return shots
+}
+
+// TestPredictorFollowsShots checks every weapon against the real simulation.
+// The predictor starts from a snapshot that is delay ticks old and repeats the
+// inputs of those ticks, as the client does.
+func TestPredictorFollowsShots(t *testing.T) {
+	classes := []string{
+		"weap_rockets", "weap_autocannon", "weap_cannon", "weap_plazma", "weap_gauss",
+		"weap_bfg", "weap_ripper", "weap_minigun", "weap_zippo",
+	}
+	for _, class := range classes {
+		for _, boosted := range []bool{false, true} {
+			name := class
+			if boosted {
+				name += "+"
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				m := loadPredictorMap(t)
+				w, err := NewWorld(m, 5)
+				if err != nil {
+					t.Fatal(err)
+				}
+				pred, err := NewPredictor(m)
+				if err != nil {
+					t.Fatal(err)
+				}
+				pl := w.AddPlayer("tester", DefaultTankClass, "", 0)
+				w.respawn(pl)
+				tank := pl.Tank()
+				weapon, err := w.Create(class, tank.Pos)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := w.Equip(tank, weapon.(*Pickup)); err != nil {
+					t.Fatal(err)
+				}
+				if boosted {
+					booster, err := w.Create("pu_booster", tank.Pos)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := w.Equip(tank, booster.(*Pickup)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				tank.Health, tank.HealthMax = 1e6, 1e6
+				pred.SetClass(pl.ID, DefaultTankClass)
+				pred.Set(tank.State())
+				if !pred.Own(tank.ID) {
+					t.Fatal("the tank is lost")
+				}
+				actorsAtStart := len(pred.w.actors)
+
+				const delay, total = 9, 300
+				controls := make([]Control, total+1)
+				states := make([]BodyState, total+1)
+				reloads := make([]float32, total+1)
+				shotsAt := make([][]ShotState, total+1)
+				shotTicks := map[uint32]int{}
+				states[0] = tank.State()
+				reloads[0] = w.ReloadTime(tank)
+				shotsAt[0] = ownShotStates(w, pl)
+
+				for tick := 1; tick <= total; tick++ {
+					c := Control{Attack: true, RotateWeapon: true, WeaponAngle: 0.3}
+					controls[tick] = c
+					w.SetControl(pl, c)
+					w.Step()
+					if pl.Tank() == nil {
+						t.Fatalf("the tank died at tick %d", tick)
+					}
+					if tank := pl.Tank(); tank != nil {
+						states[tick] = tank.State()
+						reloads[tick] = w.ReloadTime(tank)
+					}
+					shotsAt[tick] = ownShotStates(w, pl)
+					shotTicks[tank.tank.shotSerial] = tick
+				}
+
+				seenEvents := map[uint32]bool{}
+				events, repeated := 0, 0
+				var serverTotal, predTotal, ticksWithServer, emptyPred, countMismatch, matched int
+				for tick := delay; tick <= total; tick++ {
+					T := tick - delay
+					pred.Set(states[T])
+					if !pred.Own(tank.ID) {
+						t.Fatal("the tank is lost")
+					}
+					pred.Sync(uint64(T), shotsAt[T], controls[T].Attack, reloads[T])
+					if class == "weap_minigun" {
+						got := pred.own.tank.weapon.weapon.heat
+						want := states[T].Charge * MinigunCooling
+						if math.Abs(float64(got-want)) > 1e-4 {
+							t.Fatalf("tick %d: heat %.4f, server %.4f", T, got, want)
+						}
+					}
+					if n := len(pred.w.actors); n != actorsAtStart {
+						t.Fatalf("%d actors instead of %d: the prediction leaks them", n, actorsAtStart)
+					}
+					for k := T + 1; k <= tick; k++ {
+						pred.Step(controls[k])
+						for _, e := range pred.TakeEvents() {
+							events++
+							if seenEvents[e.Ref] {
+								repeated++
+							}
+							seenEvents[e.Ref] = true
+						}
+					}
+					server, own := shotsAt[tick], pred.Shots()
+					serverTotal += len(server)
+					predTotal += len(own)
+					if len(server) > 0 {
+						ticksWithServer++
+						if len(own) == 0 {
+							emptyPred++
+						}
+					}
+					// Shards fly in random directions, the rest must be where
+					// the server has it.
+					known := map[uint32]ShotState{}
+					for _, s := range server {
+						known[s.Serial] = s
+					}
+					for _, s := range own {
+						if s.Serial == 0 {
+							t.Fatalf("tick %d: a projectile without a number", tick)
+						}
+						if real, ok := known[s.Serial]; ok {
+							matched++
+							if real.Kind != s.Kind {
+								t.Fatalf("tick %d: projectile %#x is of kind %d, on the server %d", tick, s.Serial, s.Kind, real.Kind)
+							}
+							if s.Serial&shardBit == 0 && s.Kind != KindFireSpark && real.Pos.Sub(s.Pos).Len() > 100 {
+								t.Errorf("tick %d: projectile %d is %.0f pixels away", tick, s.Serial, real.Pos.Sub(s.Pos).Len())
+							}
+						}
+						if s.Serial != 0 && s.ID != localShot|s.Serial {
+							t.Fatalf("tick %d: projectile %d has unstable ID %#x", tick, s.Serial, s.ID)
+						}
+					}
+					if len(own) != len(server) {
+						countMismatch++
+					}
+				}
+				if repeated != 0 {
+					t.Errorf("%d firing events were reported more than once", repeated)
+				}
+				shots := tank.tank.shotSerial
+				if events != int(shots) {
+					t.Errorf("%d firing events for %d server shots", events, shots)
+					for serial := uint32(1); serial <= shots; serial++ {
+						if !seenEvents[serial] {
+							t.Logf("missing firing serial %d, server fired at tick %d", serial, shotTicks[serial])
+						}
+					}
+				}
+				if emptyPred > 0 {
+					t.Errorf("%d ticks had server projectiles but no predicted ones", emptyPred)
+				}
+				if matched*10 < serverTotal*8 {
+					t.Errorf("only %d of %d projectile-ticks have the same number as on the server", matched, serverTotal)
+				}
+				if serverTotal > 0 && predTotal*10 < serverTotal*8 {
+					t.Errorf("prediction has %d projectile-ticks, server %d", predTotal, serverTotal)
+				}
+				t.Logf("%s: %d shots, %d events; projectile-ticks server %d, predicted %d, ticks with server %d, empty %d, count mismatches %d",
+					name, shots, events, serverTotal, predTotal, ticksWithServer, emptyPred, countMismatch)
+			})
+		}
+	}
+}
+
+// TestPredictorShotIDs checks that a projectile keeps its ID when a snapshot
+// confirms it and that the RNG of a shot repeats after a correction.
+func TestPredictorShotIDs(t *testing.T) {
+	m := loadPredictorMap(t)
+	w, err := NewWorld(m, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pred, err := NewPredictor(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := w.AddPlayer("tester", DefaultTankClass, "", 0)
+	w.respawn(pl)
+	tank := pl.Tank()
+	rockets, err := w.Create("weap_rockets", tank.Pos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Equip(tank, rockets.(*Pickup)); err != nil {
+		t.Fatal(err)
+	}
+	pred.SetClass(pl.ID, DefaultTankClass)
+	pred.Set(tank.State())
+	pred.Own(tank.ID)
+	pred.Sync(w.Tick(), nil, false, 0)
+
+	c := Control{Attack: true}
+	for range 20 {
+		w.SetControl(pl, c)
+		w.Step()
+		pred.Step(c)
+	}
+	before := pred.Shots()
+	if len(before) == 0 {
+		t.Fatal("no rockets were predicted")
+	}
+	muzzle := 0
+	for _, s := range before {
+		if s.Kind != KindRocket {
+			continue
+		}
+		d := s.Start.Sub(pred.own.Pos).Len()
+		if d < 10 || d > 25 {
+			t.Errorf("a rocket starts %.1f pixels from the tank, not at its muzzle", d)
+		}
+		muzzle++
+	}
+	if muzzle == 0 {
+		t.Fatal("no rockets are in flight")
+	}
+	// A correction at the current tick must keep the IDs and the directions of
+	// the shots that the server already knows.
+	pred.Sync(w.Tick(), ownShotStates(w, pl), c.Attack, w.ReloadTime(pl.Tank()))
+	for range 6 {
+		pred.Step(c)
+	}
+	after := pred.Shots()
+	bySerial := map[uint32]ShotState{}
+	for _, s := range after {
+		bySerial[s.Serial] = s
+	}
+	found := 0
+	for _, s := range before {
+		if s.Serial == 0 {
+			continue
+		}
+		if now, ok := bySerial[s.Serial]; ok {
+			found++
+			if now.ID != s.ID {
+				t.Errorf("projectile %d changed its ID from %#x to %#x", s.Serial, s.ID, now.ID)
+			}
+		}
+	}
+	if found == 0 {
+		t.Fatal("the server did not confirm a predicted rocket")
+	}
+}
+
+// predictTank returns a predictor with an own tank that has a weapon.
+func predictTank(t *testing.T, weapon Kind) (*Predictor, BodyState) {
+	t.Helper()
+	p, err := NewPredictor(loadPredictorMap(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := BodyState{ID: 1 << 20, Kind: KindTank, PlayerID: 1, Pos: Vec2{200, 200}, Dir: Vec2{1, 0}, Health: 1, HealthMax: 1, Weapon: weapon}
+	p.Set(s)
+	if !p.Own(s.ID) {
+		t.Fatal("no tank")
+	}
+	return p, s
+}
+
+// TestHostileTimes checks that times without room for a reload do not make the
+// prediction shoot forever.
+func TestHostileTimes(t *testing.T) {
+	for _, tick := range []uint64{1 << 53, 1<<60 + 120, math.MaxUint64 - 10} {
+		p, _ := predictTank(t, KindZippo)
+		p.Sync(tick, nil, true, 0.01)
+		for range 300 {
+			p.Step(Control{Attack: true})
+		}
+	}
+}
+
+// TestShotsEndWhereTheyHit compares the last point of every predicted shot with
+// the hit on the server: the client draws the trail up to it.
+func TestShotsEndWhereTheyHit(t *testing.T) {
+	for _, class := range []string{"weap_cannon", "weap_plazma", "weap_autocannon"} {
+		m := loadPredictorMap(t)
+		w, err := NewWorld(m, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pl := w.AddPlayer("tester", DefaultTankClass, "", 0)
+		w.respawn(pl)
+		gun, err := w.Create(class, pl.Tank().Pos)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Equip(pl.Tank(), gun.(*Pickup)); err != nil {
+			t.Fatal(err)
+		}
+		pred, err := NewPredictor(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pred.SetClass(pl.ID, DefaultTankClass)
+		hits, ends := map[uint32]Vec2{}, map[uint32]Vec2{}
+		serials := map[uint32]uint32{}
+		for range 200 {
+			tank := pl.Tank()
+			pred.Set(tank.State())
+			pred.Own(tank.ID)
+			pred.Sync(w.Tick(), ownShotStates(w, pl), true, w.ReloadTime(tank))
+			pred.Step(Control{Attack: true})
+			for _, s := range pred.TakeEnded() {
+				ends[s.Serial] = s.Pos
+			}
+			w.SetControl(pl, Control{Attack: true})
+			launched := pl.projSerial
+			w.Step()
+			for _, e := range w.TakeEvents() {
+				switch {
+				case e.Type == EventLaunch && e.Ref == pl.ID:
+					launched++
+					serials[e.ID] = launched
+				case e.Type == EventHit && e.Value == 0:
+					hits[serials[e.ID]] = e.Pos
+				}
+			}
+		}
+		compared := 0
+		for serial, hit := range hits {
+			end, ok := ends[serial]
+			if !ok {
+				continue
+			}
+			compared++
+			if d := end.Sub(hit).Len(); d > 5 {
+				t.Errorf("%s: shot %d ends %.0f pixels from the hit", class, serial, d)
+			}
+		}
+		if compared == 0 || compared < len(hits)-1 {
+			t.Errorf("%s: %d ends for %d hits", class, compared, len(hits))
+		}
+	}
+}
+
+// TestMinigunShakeIsNotGuessed checks that the prediction does not turn the tank
+// at random: the server turns it another way.
+func TestMinigunShakeIsNotGuessed(t *testing.T) {
+	p, s := predictTank(t, KindMinigun)
+	s.Charge = 1
+	p.Set(s)
+	p.Sync(1, nil, true, 0)
+	for range 300 {
+		p.Step(Control{Attack: true})
+	}
+	if got, _ := p.State(); got.Dir != s.Dir {
+		t.Errorf("the tank has turned to %v", got.Dir)
+	}
+}
+
+// TestShotsOutliveTheTank checks that shots fly on after the death of the tank,
+// and that the shots of the next one have other numbers.
+func TestShotsOutliveTheTank(t *testing.T) {
+	p, s := predictTank(t, KindRockets)
+	p.Sync(1, nil, true, 0)
+	p.Step(Control{Attack: true})
+	shots := p.Shots()
+	if len(shots) != 1 {
+		t.Fatalf("%d shots", len(shots))
+	}
+	p.Remove(s.ID)
+	p.Sync(2, shots, false, 0)
+	p.Step(Control{Attack: true})
+	after := p.Shots()
+	if len(after) != 1 || after[0].ID != shots[0].ID || after[0].Pos == shots[0].Pos {
+		t.Errorf("before the death %v, after it %v", shots, after)
+	}
+
+	w, err := NewWorld(loadPredictorMap(t), 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := w.AddPlayer("tester", DefaultTankClass, "", 0)
+	w.respawn(pl)
+	first := w.launch(KindRocket, pl.Tank().Pos, Vec2{X: 1}, pl.Tank(), pl, false)
+	w.remove(pl.Tank(), true, nil)
+	w.respawn(pl)
+	if second := w.launch(KindRocket, pl.Tank().Pos, Vec2{X: 1}, pl.Tank(), pl, false); first.Serial() == second.Serial() {
+		t.Error("two projectiles of a player have the same number")
+	}
+}
+
+// TestRocketFollowsOnlyItsTarget checks that a correction does not give a target
+// to a rocket that has none.
+func TestRocketFollowsOnlyItsTarget(t *testing.T) {
+	p, own := predictTank(t, KindRockets)
+	enemy := BodyState{ID: 1<<20 + 1, Kind: KindTank, PlayerID: 2, Pos: own.Pos.Add(Vec2{100, 15}), Dir: Vec2{1, 0}, Velocity: Vec2{0, 50}, Health: 1, HealthMax: 1}
+	p.Set(enemy)
+	rocket := ShotState{ID: 5, Serial: 1, Kind: KindRocket, Boosted: true, Pos: own.Pos, Velocity: Vec2{speedRocket, 0}}
+	for _, target := range []uint32{0, enemy.PlayerID} {
+		rocket.Aux = float32(target)
+		p.Sync(1, []ShotState{rocket}, false, 0)
+		p.Step(Control{})
+		if turned := p.Shots()[0].Velocity.Y != 0; turned != (target != 0) {
+			t.Errorf("target %d, turned %v", target, turned)
+		}
+		if aux := p.Shots()[0].Aux; aux != rocket.Aux {
+			t.Errorf("target %v instead of %v", aux, rocket.Aux)
+		}
+	}
+}

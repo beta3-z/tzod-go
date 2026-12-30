@@ -103,7 +103,7 @@ func (g *game) draw(screen *ebiten.Image) {
 			g.drawGun(c, s)
 		}
 	}
-	g.flying(func(p protocol.Projectile) { g.drawProjectile(c, p) })
+	g.eachProjectile(func(p protocol.Projectile) { g.drawProjectile(c, p) })
 	g.effects.draw(c, layerBlast)
 	for _, s := range bodies {
 		if s.Kind == sim.KindTank {
@@ -466,7 +466,7 @@ func (g *game) drawNight(c *canvas, bodies []sim.BodyState) {
 	for _, x := range g.lamps {
 		l.spot(x.pos.Add(x.dir.Mul(7)), x.dir, 200, 1, 170, 0.5)
 	}
-	g.flying(func(p protocol.Projectile) {
+	g.eachProjectile(func(p protocol.Projectile) {
 		switch p.Kind {
 		case sim.KindRocket, sim.KindPlasmaClod:
 			l.point(p.Pos, 200, 1)

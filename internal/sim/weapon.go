@@ -281,7 +281,8 @@ func shootMinigun(w *World, p *Pickup, b *Body, dir Vec2, boosted bool) {
 	spread := g.heat * spreadMinigun / MinigunCooling
 	a := dir.Rotate(Direction(w.randomFloat(spread*2) - spread))
 	a = a.Mul(1 - w.randomFloat(0.2))
-	if !boosted && w.randomFloat(MinigunCooling*5) < g.heat-MinigunCooling*0.2 {
+	// The shake is random, so a client that guessed it would only be wrong twice.
+	if !boosted && w.randomFloat(MinigunCooling*5) < g.heat-MinigunCooling*0.2 && !w.ghost {
 		b.dyn.momentum += 3000 * (w.randomFloat(1) - 0.5) // a hot gun shakes the tank
 	}
 	w.launch(KindBullet, p.Pos.Add(a.Mul(18)), a.Mul(speedBullet), b, b.tank.player, boosted)
@@ -299,6 +300,7 @@ type weapon struct {
 	shots    int // in the current series
 	lastShot float64
 	loading  *timer
+	nextShot float64 // absolute time of the next shot, when loading is set
 	muzzle   Vec2
 	heat     float32
 
@@ -340,6 +342,7 @@ func (w *World) detachWeapon(p *Pickup) {
 	g.shots, g.lastShot, g.heat = 0, math.Inf(-1), 0
 	g.loading.cancel()
 	g.loading = nil
+	g.nextShot = 0
 	w.setWeapon(p.tank, nil)
 	p.tank = nil
 	g.detachedAt = w.time
@@ -401,6 +404,7 @@ func (w *World) loaded(p *Pickup) {
 	}
 	boosted := g.booster != nil
 	g.loading = nil
+	g.nextShot = 0
 	length, seriesReload := g.seriesInfo()
 	if g.shots >= length {
 		g.shots = 0
@@ -409,7 +413,8 @@ func (w *World) loaded(p *Pickup) {
 		return
 	}
 
-	w.emit(Event{Type: EventShoot, Kind: p.Kind, Flag: boosted, ID: p.tank.ID, Value: float32(g.shots), Pos: p.Pos, Dir: p.Dir})
+	p.tank.tank.shotSerial++
+	w.emit(Event{Type: EventShoot, Kind: p.Kind, Flag: boosted, ID: p.tank.ID, Ref: p.tank.tank.shotSerial, Value: float32(g.shots), Pos: p.Pos, Dir: p.Dir})
 	g.spec.shoot(w, p, p.tank, p.Dir, boosted)
 	g.shots++
 	reload := seriesReload
@@ -417,7 +422,21 @@ func (w *World) loaded(p *Pickup) {
 		reload = g.spec.reload(boosted)
 	}
 	g.loading = w.after(reload, func() { w.loaded(p) })
+	g.nextShot = w.time + float64(reload)
 	g.lastShot = w.time
+}
+
+// ReloadTime returns the seconds until the weapon of a body can fire again.
+// It is zero for a weapon that is ready or for a body without one.
+func (w *World) ReloadTime(b *Body) float32 {
+	if b.tank == nil || b.tank.weapon == nil {
+		return 0
+	}
+	g := b.tank.weapon.weapon
+	if g.loading == nil {
+		return 0
+	}
+	return float32(max(0, g.nextShot-w.time))
 }
 
 func (w *World) stepWeapon(p *Pickup, dt float32) {

@@ -16,9 +16,21 @@ func (g *game) possible(p sim.Vec2) bool {
 	return p.X > g.left-far && p.X < g.right+far && p.Y > g.top-far && p.Y < g.bottom+far
 }
 
+// checkTick refuses times that are too large to count seconds from them.
+func checkTick(tick uint64) error {
+	if tick > 1<<40 { // it takes centuries
+		return errNonsense
+	}
+	return nil
+}
+
 func (g *game) checkBodies(list []sim.BodyState) error {
 	for _, b := range list {
 		if !g.possible(b.Pos) || !(abs(b.Dir.X) < 2) || !(abs(b.Dir.Y) < 2) {
+			return errNonsense
+		}
+		const slowest = 60 // seconds, no weapon reloads so long
+		if !(b.Reload >= 0 && b.Reload <= slowest) {
 			return errNonsense
 		}
 	}
@@ -36,7 +48,7 @@ func (g *game) checkItems(list []sim.ItemState) error {
 
 func (g *game) check(s *protocol.Snapshot) error {
 	for _, p := range s.Projectiles {
-		if !g.possible(p.Pos) || !(p.Velocity.Len() < 1<<14) {
+		if !g.possible(p.Pos) || !(p.Velocity.Len() < 1<<14) || !(p.Aux >= 0 && p.Aux <= 1<<32) {
 			return errNonsense
 		}
 	}
@@ -51,5 +63,5 @@ func (g *game) check(s *protocol.Snapshot) error {
 			return errNonsense
 		}
 	}
-	return errors.Join(g.checkBodies(s.Bodies), g.checkItems(s.Items))
+	return errors.Join(checkTick(s.Tick), g.checkBodies(s.Bodies), g.checkItems(s.Items))
 }

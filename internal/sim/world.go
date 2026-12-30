@@ -58,6 +58,10 @@ type Player struct {
 	tank *Body
 	bot  *bot
 	left bool
+
+	// projSerial is the number of the last projectile, for stable IDs of the
+	// prediction. It goes on after a respawn: old projectiles may still fly.
+	projSerial uint32
 }
 
 // Tank returns the tank of the player, or nil while the player is dead.

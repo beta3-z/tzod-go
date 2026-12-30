@@ -28,11 +28,15 @@ type BodyState struct {
 	HealthMax float32
 	Corner    uint8
 
-	Weapon   Kind    // of a tank
-	Aim      float32 // gun angle: relative for a tank, absolute for a turret
-	AimSpeed float32
-	Charge   float32 // ammo, fuel or heat of the weapon; how much a turret is open
-	Flags    BodyFlags
+	Weapon     Kind    // of a tank
+	Aim        float32 // gun angle: relative for a tank, absolute for a turret
+	AimSpeed   float32
+	Charge     float32 // ammo, fuel or heat of the weapon; how much a turret is open
+	Flags      BodyFlags
+	Shots      uint16  // weapon: shot in the current series
+	Reload     float32 // weapon: seconds until the next shot, 0 when ready
+	ShotSerial uint32  // weapon: number of the last shot, used to match the effects
+	ProjSerial uint32  // weapon: number of the last projectile of the player
 }
 
 // State returns the current state.
@@ -68,6 +72,9 @@ func (b *Body) State() BodyState {
 			set(FlagFiring, g.trigger && (t.weapon.Kind != KindRam || g.ready))
 			set(FlagReady, g.ready)
 			s.Charge = g.charge()
+			s.Shots = uint16(g.shots)
+			s.ShotSerial = t.shotSerial
+			s.ProjSerial = t.player.projSerial
 		}
 	}
 	return s
@@ -108,6 +115,8 @@ func (g *weapon) charge() float32 {
 		return g.fuel
 	case weaponSpecs[KindMinigun]:
 		return g.heat / MinigunCooling
+	case weaponSpecs[KindZippo]:
+		return g.heat
 	}
 	length, _ := g.seriesInfo()
 	return 1 - float32(g.shots%length)/float32(length)
@@ -153,7 +162,12 @@ func (w *World) touch(b *Body) { w.touched[b.ID] = struct{}{} }
 type Predictor struct {
 	w       *World
 	own     *Body
+	player  *Player           // of the own tank, also after its death
 	classes map[uint32]string // by player ID
+
+	notify  []Event
+	seenKey map[shotKey]uint64
+	ends    []ShotState
 }
 
 // NewPredictor prepares prediction on the given map.
@@ -171,7 +185,7 @@ func NewPredictor(m *mapfile.Map) (*Predictor, error) {
 	}
 	w.dropGone()
 	w.actors = nil
-	return &Predictor{w: w, classes: map[uint32]string{}}, nil
+	return &Predictor{w: w, classes: map[uint32]string{}, seenKey: map[shotKey]uint64{}}, nil
 }
 
 // SetClass tells the class of the tank of a player.
@@ -226,15 +240,17 @@ func (p *Predictor) Set(s BodyState) {
 	if b.dyn != nil {
 		b.dyn.lv, b.dyn.av = s.Velocity, s.Rotation
 		b.dyn.force, b.dyn.torque = Vec2{}, 0
+		b.dyn.impulse, b.dyn.momentum = Vec2{}, 0
 	}
 	if t := b.tank; t != nil {
+		t.shotSerial, t.player.projSerial = s.ShotSerial, s.ProjSerial
 		if t.weapon == nil && s.Weapon != 0 || t.weapon != nil && t.weapon.Kind != s.Weapon {
 			class := p.w.class(t.player.Class)
 			t.weapon = nil
 			if spec := weaponSpecs[s.Weapon]; spec != nil {
 				spec.adjust(&class)
 				gun := newRotator(0, towerSpeed, towerAccel, towerBrake)
-				t.weapon = &Pickup{Kind: s.Weapon, dead: true, attached: true, tank: b, weapon: &weapon{spec: spec, gun: gun}}
+				t.weapon = &Pickup{Kind: s.Weapon, dead: true, attached: true, tank: b, Pos: s.Pos, weapon: &weapon{spec: spec, gun: gun, muzzle: spec.muzzle}}
 			}
 			b.setClass(&class)
 			b.Health, b.HealthMax = s.Health, s.HealthMax
@@ -242,44 +258,35 @@ func (p *Predictor) Set(s BodyState) {
 		if t.weapon != nil {
 			g := t.weapon.weapon
 			g.gun.angle, g.gun.velocity, g.ready = s.Aim, s.AimSpeed, s.Flags&FlagReady != 0
+			g.shots = int(s.Shots)
+			if t.weapon.Kind == KindMinigun {
+				g.heat = s.Charge * MinigunCooling
+			} else if t.weapon.Kind == KindZippo {
+				g.heat = s.Charge
+			}
+			if s.Flags&FlagBooster != 0 {
+				if g.booster == nil {
+					g.booster = &Pickup{}
+				}
+			} else {
+				g.booster = nil
+			}
 		}
 	}
 }
 
-// Own chooses the tank to predict and returns false if there is none.
+// Own chooses the tank to predict and returns false if there is none. The shots
+// of the previous one fly on.
 func (p *Predictor) Own(id uint32) bool {
 	p.own = p.w.bodies[id]
 	if p.own != nil && p.own.tank == nil {
 		p.own = nil
 	}
-	return p.own != nil
-}
-
-// Step moves the chosen tank for one tick.
-func (p *Predictor) Step(c Control) {
-	b := p.own
-	if b == nil {
-		return
+	if p.own == nil {
+		return false
 	}
-	c = c.sanitize()
-	b.tank.control = c
-	b.drive()
-	p.w.moveBody(b, Step)
-	if gun := b.tank.weapon; gun != nil {
-		gun.Dir = b.Dir.Rotate(Direction(gun.weapon.gun.angle))
-		if gun.Kind == KindRam {
-			p.w.pull(gun, c.Attack)
-		}
-		r := &gun.weapon.gun
-		r.step(Step)
-		if c.RotateWeapon {
-			r.rotateTo(c.WeaponAngle)
-		} else {
-			r.stop()
-		}
-	}
-	p.w.resolveContacts()
-	p.w.events = nil
+	p.player = p.own.tank.player
+	return true
 }
 
 // State returns the predicted state of the chosen tank.
