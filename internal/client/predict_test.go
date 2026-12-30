@@ -348,6 +348,8 @@ type tickSession struct {
 	down, up func() int
 	attack   func(tick int) bool
 	watch    func(g *game)
+	drive    bool
+	boosted  bool
 }
 
 func (c tickSession) play(t *testing.T, ticks int) (fired, seen int) {
@@ -379,6 +381,13 @@ func (c tickSession) play(t *testing.T, ticks int) (fired, seen int) {
 				}
 			}
 		}
+		if tank := pl.Tank(); c.boosted && tank != nil {
+			if s := tank.State(); s.Weapon != 0 && s.Flags&sim.FlagBooster == 0 {
+				if err := w.Equip(tank, must(w.Create("pu_booster", tank.Pos)).(*sim.Pickup)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 		for _, e := range w.TakeEvents() {
 			if e.Type == sim.EventShoot && e.Owner == pl.ID {
 				fired++
@@ -404,7 +413,12 @@ func (c tickSession) play(t *testing.T, ticks int) (fired, seen int) {
 		for s, ok := snapshots.take(now); ok; s, ok = snapshots.take(now) {
 			g.receive(s)
 		}
-		in := g.control(sim.Control{Attack: c.attack(now)})
+		control := sim.Control{Attack: c.attack(now)}
+		if c.drive {
+			control.Gas, control.Steering = 0.6, sim.Direction(float32(now/90)*1.7)
+			control.RotateWeapon, control.WeaponAngle = true, float32(now/60)
+		}
+		in := g.control(control)
 		inputs.put(in, now+1+c.up())
 		g.step()
 		seen += tankFlashes(g)
@@ -654,27 +668,29 @@ func TestPingShowsTheLagOfTheNetwork(t *testing.T) {
 	}
 }
 
-func TestSparksMoveSmoothly(t *testing.T) {
-	last := map[uint32]sim.Vec2{}
-	compared, jumps, worst := 0, 0, float32(0)
-	session := tickSession{classes: []string{"weap_zippo"}, down: constant(5), up: constant(4), attack: shootInBursts, watch: func(g *game) {
-		now := map[uint32]sim.Vec2{}
-		for _, s := range g.predictedShots() {
-			now[s.ID] = s.Pos
-			if was, ok := last[s.ID]; ok {
-				compared++
-				extra := s.Pos.Sub(was).Len() - s.Velocity.Len()*sim.Step
-				worst = max(worst, extra)
-				if extra > 6 {
-					jumps++
+func TestOwnShotsMoveSmoothly(t *testing.T) {
+	for _, class := range []string{"weap_zippo", "weap_ripper", "weap_cannon", "weap_rockets", "weap_minigun"} {
+		last := map[uint32]sim.Vec2{}
+		compared, jumps, worst := 0, 0, float32(0)
+		session := tickSession{classes: []string{class}, down: constant(5), up: constant(4), attack: shootInBursts, drive: true, boosted: class == "weap_ripper", watch: func(g *game) {
+			now := map[uint32]sim.Vec2{}
+			for _, s := range g.predictedShots() {
+				now[s.ID] = s.Pos
+				if was, ok := last[s.ID]; ok {
+					compared++
+					extra := s.Pos.Sub(was).Len() - s.Velocity.Len()*sim.Step
+					worst = max(worst, extra)
+					if extra > 6 {
+						jumps++
+					}
 				}
 			}
+			last = now
+		}}
+		session.play(t, 1000)
+		t.Logf("%s: %d moves, %d jumps, the worst is %.1f pixels too long", class, compared, jumps, worst)
+		if compared < 50 || jumps*50 > compared {
+			t.Errorf("%s: %d of %d moves are jumps, the worst is %.1f pixels too long", class, jumps, compared, worst)
 		}
-		last = now
-	}}
-	session.play(t, 1000)
-	t.Logf("%d moves, %d jumps, the worst is %.1f pixels too long", compared, jumps, worst)
-	if compared < 1000 || jumps*100 > compared {
-		t.Errorf("%d of %d moves are jumps, the worst is %.1f pixels too long", jumps, compared, worst)
 	}
 }

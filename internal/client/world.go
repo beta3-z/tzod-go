@@ -335,7 +335,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 	}
 	g.queue = append(g.queue, s)
 
-	sparks := g.sparksNow()
+	before := g.shotsNow()
 	for _, r := range s.Removed {
 		g.predictor.Remove(r.ID)
 	}
@@ -385,7 +385,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 		g.predictor.Step(in.Control)
 		g.takePredicted()
 	}
-	defer g.keepSparks(sparks)
+	defer g.keepShots(before)
 	if !g.alive {
 		return
 	}
@@ -413,10 +413,10 @@ func (g *game) control(c sim.Control) protocol.Input {
 			g.own, _ = g.predictor.State()
 		}
 	}
-	const settle, settleSpark = 0.85, 0.92
+	const settle, settleShot = 0.85, 0.92
 	g.slip = g.slip.Mul(settle)
 	for id, d := range g.drift {
-		g.drift[id] = d.Mul(settleSpark)
+		g.drift[id] = d.Mul(settleShot)
 	}
 	return in
 }
@@ -621,21 +621,19 @@ func (g *game) shifted(s sim.ShotState) sim.ShotState {
 	return s
 }
 
-func (g *game) sparksNow() map[uint32]sim.Vec2 {
+func (g *game) shotsNow() map[uint32]sim.Vec2 {
 	at := map[uint32]sim.Vec2{}
 	for _, s := range g.predictedShots() {
-		if s.Kind == sim.KindFireSpark {
-			at[s.ID] = s.Pos
-		}
+		at[s.ID] = s.Pos
 	}
 	return at
 }
 
-func (g *game) keepSparks(shown map[uint32]sim.Vec2) {
+func (g *game) keepShots(shown map[uint32]sim.Vec2) {
 	g.drift = nil
 	const tooFar = 5 * block
 	drift := map[uint32]sim.Vec2{}
-	for id, at := range g.sparksNow() {
+	for id, at := range g.shotsNow() {
 		if was, ok := shown[id]; ok && was.Sub(at).Len() < tooFar {
 			drift[id] = was.Sub(at)
 		}
