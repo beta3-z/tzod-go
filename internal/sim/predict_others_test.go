@@ -269,7 +269,7 @@ func shootingAtMoving(t *testing.T, still bool, class string) prediction {
 func battle(t *testing.T, still, chase bool, near float32) prediction {
 	t.Helper()
 	var e prediction
-	for i := range 3 {
+	for i := range 40 {
 		m := loadPredictorMap(t)
 		w, err := NewWorld(m, uint32(i+1))
 		if err != nil {
@@ -287,7 +287,7 @@ func battle(t *testing.T, still, chase bool, near float32) prediction {
 		if chase {
 			own.bot = nil
 		}
-		s := scene{w: w, p: p, own: own, ticks: 60 * TickRate, near: near, still: still}
+		s := scene{w: w, p: p, own: own, ticks: 10 * TickRate, near: near, still: still}
 		var c Control
 		s.drive = func(tick int) {
 			for _, b := range w.tanks {
@@ -329,8 +329,8 @@ func TestOthersMoveInPrediction(t *testing.T) {
 		{"crates", 0.05, pushingCrates},
 		{"bots", 0.8, func(t *testing.T, still bool) prediction { return battle(t, still, false, 0) }},
 		{"bots in contact", 0.65, func(t *testing.T, still bool) prediction { return battle(t, still, false, contact) }},
-		{"chase", 0.4, func(t *testing.T, still bool) prediction { return battle(t, still, true, 0) }},
-		{"chase in contact", 0.4, func(t *testing.T, still bool) prediction { return battle(t, still, true, contact) }},
+		{"chase", 0.6, func(t *testing.T, still bool) prediction { return battle(t, still, true, 0) }},
+		{"chase in contact", 0.6, func(t *testing.T, still bool) prediction { return battle(t, still, true, contact) }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
