@@ -202,6 +202,9 @@ func (b *soundBank) step() {
 	clear(b.recent)
 	kept := b.voices[:0]
 	for _, v := range b.voices {
+		if v.player == nil {
+			continue
+		}
 		if v.player.IsPlaying() {
 			kept = append(kept, v)
 		} else {
