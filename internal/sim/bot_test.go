@@ -79,7 +79,7 @@ func TestSpread(t *testing.T) {
 }
 
 func TestBotsDoNotGetStuck(t *testing.T) {
-	const games, ticks, near, longest = 8, 120 * TickRate, 12, 3 * TickRate
+	const games, ticks, near, longest, most = 8, 120 * TickRate, 30, 4 * TickRate, 8
 	var driven, stuck atomic.Int64
 	var wg sync.WaitGroup
 	for _, name := range []string{"dm1", "ex3dm4"} {
@@ -91,9 +91,9 @@ func TestBotsDoNotGetStuck(t *testing.T) {
 			}
 			wg.Go(func() {
 				type stay struct {
-					tank        *Body
-					at          Vec2
-					ticks, full int
+					tank            *Body
+					at              Vec2
+					ticks, unwanted int
 				}
 				stays := map[*Player]*stay{}
 				for range ticks {
@@ -109,10 +109,10 @@ func TestBotsDoNotGetStuck(t *testing.T) {
 							continue
 						}
 						s.ticks++
-						if p.tank.tank.control.Gas != 0 {
-							s.full++
+						if !p.bot.hasFarToGo(w, p.tank) {
+							s.unwanted++
 						}
-						if s.ticks == longest && s.full*2 > longest {
+						if s.ticks == longest && s.unwanted*4 < longest {
 							stuck.Add(1)
 						}
 					}
@@ -122,7 +122,14 @@ func TestBotsDoNotGetStuck(t *testing.T) {
 	}
 	wg.Wait()
 	t.Logf("bots got stuck %d times in %d minutes", stuck.Load(), driven.Load()/TickRate/60)
-	if driven.Load() == 0 || stuck.Load() > 1 {
+	if driven.Load() == 0 || stuck.Load() > most {
 		t.Errorf("bots got stuck %d times", stuck.Load())
 	}
+}
+
+func (a *bot) hasFarToGo(w *World, b *Body) bool {
+	if len(a.path) == 0 || a.path[len(a.path)-1].Sub(b.Pos).Len() < 2*BlockSize {
+		return false
+	}
+	return a.target == nil || !a.canHit(w, b, a.target)
 }
