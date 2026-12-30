@@ -12,9 +12,8 @@ import (
 )
 
 const (
-	renderDelay = 4
-	maxLag      = 40
-	block       = sim.BlockSize
+	maxLag = 40
+	block  = sim.BlockSize
 )
 
 type wall struct {
@@ -95,6 +94,7 @@ type game struct {
 	heard  float64
 	tick   float64
 	time   float64
+	delay  displayDelay
 
 	predictor *sim.Predictor
 	pending   []protocol.Input
@@ -197,6 +197,7 @@ func newGame(a *assets, w *protocol.Welcome, clock float64) (*game, error) {
 		bodies: map[uint32]sim.BodyState{}, tanks: map[uint32]*tankView{}, shots: map[uint32]*shot{},
 		pred: map[uint32]*shot{}, ended: map[uint32]trailEnd{}, drift: map[uint32]sim.Vec2{}, fallen: map[uint32]sim.BodyState{}, fired: map[uint32]ownShot{}, ownIDs: map[uint32]bool{},
 		tick: float64(w.Tick), latest: w.Tick, shown: &protocol.Snapshot{Tick: w.Tick},
+		delay: displayDelay{ticks: leastDelay},
 	}
 	g.left, g.top, g.right, g.bottom = world.Bounds()
 	g.camera = sim.Vec2{X: (g.left + g.right) / 2, Y: (g.top + g.bottom) / 2}
@@ -332,6 +333,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 		return
 	}
 	g.latest, g.heard = s.Tick, g.clock
+	g.delay.arrived(s.Tick, g.clock)
 	if s.InputSeq > 0 && s.InputSeq <= g.seq {
 		g.ping.add(g.seq - s.InputSeq)
 	}
@@ -429,7 +431,7 @@ func (g *game) control(c sim.Control) protocol.Input {
 func (g *game) step() {
 	const dt = sim.Step
 	g.clock += dt
-	target := float64(g.latest) - renderDelay
+	target := float64(g.latest) - g.delay.next()
 	if d := target - g.tick; math.Abs(d) > maxLag {
 		g.tick = target
 	} else {
