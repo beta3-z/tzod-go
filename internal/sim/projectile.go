@@ -19,6 +19,8 @@ const (
 	damageDiskMax    = 28
 	damageDiskFade   = 3
 
+	boostedShellDelay = 0.05
+
 	rocketHoming     = 600
 	rocketHomingTime = 4
 	bfgHoming        = 500
@@ -216,11 +218,44 @@ func (w *World) moveProjectile(p *Projectile, pos Vec2) {
 	p.Pos = pos
 }
 
+func (p *Projectile) blow(part float32) (amount float32, impulse Vec2) {
+	switch p.Kind {
+	case KindRocket:
+		return 0, p.Dir.Mul(15)
+	case KindBullet:
+		if p.Boosted {
+			return damageBullet * 2, p.Dir.Mul(5)
+		}
+		return damageBullet, p.Dir.Mul(5)
+	case KindTankBullet:
+		return damageTankBullet, p.Dir.Mul(100)
+	case KindPlasmaClod:
+		return damagePlasma, Vec2{}
+	case KindBFGCore:
+		return damageBFG, Vec2{}
+	case KindACBullet:
+		return damageACBullet, p.Dir.Mul(20)
+	case KindGaussRay:
+		return p.power * part, p.Dir.Mul(p.power / damageGauss * 100)
+	}
+	return 0, Vec2{}
+}
+
+func (p *Projectile) diskBlow(b *Body) (amount float32, impulse Vec2) {
+	amount = float32(p.bounces+1) * damageDiskFade
+	if p.Boosted && p.owner == b.Player() {
+		amount /= 3
+	}
+	return amount, p.Dir.Mul(amount / damageDiskMax * 20)
+}
+
 func (w *World) strike(p *Projectile, b *Body, hit, normal Vec2, part float32) bool {
 	e := Event{Type: EventHit, Kind: p.Kind, Flag: p.Boosted, ID: p.ID, Body: b.ID, Pos: hit, Dir: normal}
 	d := damage{hit: hit, by: p.owner}
 	p.dead = true
+	amount, impulse := p.blow(part)
 	if w.ghost {
+		w.shove(b, impulse, hit, amount)
 		switch p.Kind {
 		case KindGaussRay:
 			if p.Boosted {
@@ -232,52 +267,53 @@ func (w *World) strike(p *Projectile, b *Body, hit, normal Vec2, part float32) b
 			}
 			return p.dead
 		case KindDisk:
+			amount, impulse := p.diskBlow(b)
+			w.shove(b, impulse, hit, amount)
 			w.turnDisk(p, hit, normal)
 		case KindFireSpark:
 			w.bounceSpark(p, b, d, normal)
+		case KindRocket:
+			w.lightFuse(p, blasts[KindExplosionStandard].delay, KindExplosionStandard, hit.Add(normal), damageRocket)
+			p.Pos = hit
+		case KindTankBullet:
+			if p.Boosted {
+				w.lightFuse(p, boostedShellDelay, KindExplosionBig, w.clamp(hit.Add(normal)), blasts[KindExplosionBig].damage)
+			}
+			p.Pos = hit
 		default:
 			p.Pos = hit
 		}
 		return true
 	}
+	d.amount = amount
 	switch p.Kind {
 	case KindRocket:
 		w.emit(e)
 		w.explode(KindExplosionStandard, hit.Add(normal), p.owner, damageRocket)
-		w.hitBody(b, d, p.Dir.Mul(15))
+		w.hitBody(b, d, impulse)
 	case KindBullet:
 		w.emit(e)
-		d.amount = damageBullet
-		if p.Boosted {
-			d.amount *= 2
-		}
-		w.hitBody(b, d, p.Dir.Mul(5))
+		w.hitBody(b, d, impulse)
 	case KindTankBullet:
 		w.emit(e)
 		if p.Boosted {
-			w.explodeAfter(0.05, KindExplosionBig, w.clamp(hit.Add(normal)), p.owner, 0)
+			w.explodeAfter(boostedShellDelay, KindExplosionBig, w.clamp(hit.Add(normal)), p.owner, 0)
 		}
-		d.amount = damageTankBullet
-		w.hitBody(b, d, p.Dir.Mul(100))
+		w.hitBody(b, d, impulse)
 	case KindPlasmaClod:
 		w.emit(e)
 		if p.Boosted {
 			w.burnBody(b, p.owner, 15, 2)
 		}
-		d.amount = damagePlasma
-		w.hitBody(b, d, Vec2{})
+		w.hitBody(b, d, impulse)
 	case KindBFGCore:
 		w.emit(e)
-		d.amount = damageBFG
-		w.hitBody(b, d, Vec2{})
+		w.hitBody(b, d, impulse)
 	case KindACBullet:
 		w.emit(e)
-		d.amount = damageACBullet
-		w.hitBody(b, d, p.Dir.Mul(20))
+		w.hitBody(b, d, impulse)
 	case KindGaussRay:
 		p.dead = false
-		d.amount = p.power * part
-		push := p.Dir.Mul(p.power / damageGauss * 100)
 		if p.Boosted {
 			part /= 4
 		}
@@ -287,7 +323,7 @@ func (w *World) strike(p *Projectile, b *Body, hit, normal Vec2, part float32) b
 			e.Value = 1
 		}
 		w.emit(e)
-		w.hitBody(b, d, push)
+		w.hitBody(b, d, impulse)
 		return p.dead
 	case KindDisk:
 		w.bounceDisk(p, b, d, e)
@@ -332,6 +368,15 @@ func (w *World) turnDisk(p *Projectile, hit, normal Vec2) {
 	}
 }
 
+func (w *World) shove(b *Body, impulse, at Vec2, amount float32) {
+	if w.ghost && b.Kind == KindCrate && b.HealthMax > 0 {
+		if b.Health -= amount; b.Health <= 0 {
+			return
+		}
+	}
+	b.applyImpulse(impulse, at)
+}
+
 func (w *World) hitBody(b *Body, d damage, impulse Vec2) {
 	if w.ghost {
 		return
@@ -346,16 +391,14 @@ func (w *World) hitBody(b *Body, d damage, impulse Vec2) {
 
 func (w *World) bounceDisk(p *Projectile, b *Body, d damage, e Event) {
 	normal := e.Dir
-	d.amount = float32(p.bounces+1) * damageDiskFade
-	if p.Boosted && p.owner == b.Player() {
-		d.amount /= 3
-	}
+	var impulse Vec2
+	d.amount, impulse = p.diskBlow(b)
 	last := p.bounces == 0
 	if !last {
 		e.Value = 1
 	}
 	w.emit(e)
-	w.hitBody(b, d, p.Dir.Mul(d.amount/damageDiskMax*20))
+	w.hitBody(b, d, impulse)
 	w.turnDisk(p, d.hit, normal)
 }
 

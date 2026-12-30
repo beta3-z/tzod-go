@@ -1,6 +1,10 @@
 package sim
 
-import "slices"
+import (
+	"cmp"
+	"maps"
+	"slices"
+)
 
 type blast struct{ damage, radius, delay float32 }
 
@@ -20,6 +24,31 @@ func (w *World) explodeAfter(delay float32, kind Kind, pos Vec2, by *Player, amo
 	}
 	w.emit(Event{Type: EventExplosion, Kind: kind, Pos: pos})
 	w.after(delay, func() { w.boom(pos, b.radius, amount, by) })
+}
+
+type fuse struct {
+	at     float64
+	kind   Kind
+	pos    Vec2
+	amount float32
+}
+
+func (w *World) lightFuse(p *Projectile, delay float32, kind Kind, pos Vec2, amount float32) {
+	if p.serial != 0 {
+		w.fuses[p.serial] = fuse{at: w.time + float64(delay), kind: kind, pos: pos, amount: amount}
+	}
+}
+
+func (w *World) burnFuses() {
+	before := float64(w.tick-1) * tickSeconds
+	inOrder := func(a, b uint32) int {
+		return cmp.Or(cmp.Compare(w.fuses[a].at, w.fuses[b].at), cmp.Compare(a, b))
+	}
+	for _, serial := range slices.SortedFunc(maps.Keys(w.fuses), inOrder) {
+		if f := w.fuses[serial]; f.at >= before && f.at < w.time {
+			w.boom(f.pos, blasts[f.kind].radius, f.amount, nil)
+		}
+	}
 }
 
 func (w *World) boom(pos Vec2, radius, amount float32, by *Player) {
@@ -58,7 +87,7 @@ func (w *World) boom(pos Vec2, radius, amount float32, by *Player) {
 		}
 		hurt := max(0, amount*(1-d/radius))
 		if d > 1e-5 {
-			b.applyImpulse(way.Mul(hurt/d), b.Pos)
+			w.shove(b, way.Mul(hurt/d), b.Pos, hurt)
 		}
 		w.damage(b, damage{hurt, pos, by})
 	}

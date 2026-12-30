@@ -102,6 +102,7 @@ type game struct {
 	own       sim.BodyState
 	alive     bool
 	fallen    map[uint32]sim.BodyState
+	crates    map[uint32]*crateView
 	drift     map[uint32]sim.Vec2
 	ping      ping
 	slip      sim.Vec2
@@ -198,7 +199,7 @@ func newGame(a *assets, w *protocol.Welcome, clock float64) (*game, error) {
 		players: map[uint32]protocol.Player{}, walls: map[uint32]*wall{}, grid: map[[2]int][]uint32{},
 		water: map[[2]int]bool{}, wood: map[[2]int]bool{}, items: map[uint32]sim.ItemState{},
 		bodies: map[uint32]sim.BodyState{}, tanks: map[uint32]*tankView{}, shots: map[uint32]*shot{},
-		pred: map[uint32]*shot{}, ended: map[uint32]trailEnd{}, drift: map[uint32]sim.Vec2{}, fallen: map[uint32]sim.BodyState{}, fired: map[uint32]ownShot{}, ownIDs: map[uint32]bool{},
+		pred: map[uint32]*shot{}, ended: map[uint32]trailEnd{}, drift: map[uint32]sim.Vec2{}, fallen: map[uint32]sim.BodyState{}, crates: map[uint32]*crateView{}, fired: map[uint32]ownShot{}, ownIDs: map[uint32]bool{},
 		tick: float64(w.Tick), latest: w.Tick, shown: &protocol.Snapshot{Tick: w.Tick},
 		delay: displayDelay{ticks: leastDelay},
 	}
@@ -296,6 +297,7 @@ func (g *game) removeBody(id uint32) {
 		delete(g.walls, id)
 	}
 	delete(g.bodies, id)
+	delete(g.crates, id)
 	if v := g.tanks[id]; v != nil {
 		v.engine.stop()
 		v.fire.stop()
@@ -342,7 +344,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 	}
 	g.queue = append(g.queue, s)
 
-	before := g.shotsNow()
+	before, crates := g.shotsNow(), g.cratesNow()
 	for _, r := range s.Removed {
 		g.predictor.Remove(r.ID)
 	}
@@ -395,6 +397,8 @@ func (g *game) receive(s *protocol.Snapshot) {
 		g.predictor.Step(in.Control)
 		g.takePredicted()
 	}
+	g.predictCrates()
+	g.keepCrates(crates)
 	defer g.keepShots(before)
 	if !g.alive {
 		return
@@ -420,12 +424,16 @@ func (g *game) control(c sim.Control) protocol.Input {
 	if g.clock-g.heard < silence {
 		g.predictor.Step(c)
 		g.takePredicted()
+		g.predictCrates()
 		if g.alive {
 			g.own, _ = g.predictor.State()
 		}
 	}
 	const settle, settleShot = 0.85, 0.92
 	g.slip, g.swing = g.slip.Mul(settle), g.swing*settle
+	for _, v := range g.crates {
+		v.settle(settle)
+	}
 	for id, d := range g.drift {
 		g.drift[id] = d.Mul(settleShot)
 	}
@@ -449,6 +457,7 @@ func (g *game) step() {
 		g.tick = min(g.tick, float64(g.shown.Tick))
 	}
 	g.time = g.tick / sim.TickRate
+	g.releaseCrates()
 
 	for id, s := range g.bodies {
 		if s.Kind == sim.KindTank {
@@ -483,7 +492,7 @@ func (g *game) show(s *protocol.Snapshot) {
 	}
 	g.predictor.ForgetBefore(s.Tick)
 	for _, r := range s.Removed {
-		g.bodyGone(r)
+		g.bodyGone(g.whereBroke(r))
 		g.removeBody(r.ID)
 		delete(g.items, r.ID)
 		delete(g.fallen, r.ID)
@@ -546,20 +555,9 @@ func (g *game) bodyNow(s sim.BodyState) sim.BodyState {
 		fallen.Health, fallen.HealthMax, fallen.Flags, fallen.Charge = s.Health, s.HealthMax, s.Flags, s.Charge
 		return fallen
 	}
-	n, k := g.next()
-	if n == nil {
-		return s
-	}
-	for i := range n.Bodies {
-		if b := &n.Bodies[i]; b.ID == s.ID {
-			s.Pos = mix(s.Pos, b.Pos, k)
-			if dir := mix(s.Dir, b.Dir, k).Norm(); dir != (sim.Vec2{}) {
-				s.Dir = dir
-			}
-			s.Aim = mixAngle(s.Aim, b.Aim, k)
-			s.Charge += (b.Charge - s.Charge) * k
-			break
-		}
+	s = g.between(s)
+	if v := g.crates[s.ID]; v != nil {
+		return v.shown(s)
 	}
 	return s
 }

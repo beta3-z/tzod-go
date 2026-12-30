@@ -352,6 +352,8 @@ type tickSession struct {
 	watch    func(g *game)
 	drive    bool
 	boosted  bool
+	control  func(g *game) sim.Control
+	server   func(w *sim.World, applied uint32)
 }
 
 func (c tickSession) play(t *testing.T, ticks int) (fired, seen int) {
@@ -381,6 +383,9 @@ func (c tickSession) play(t *testing.T, ticks int) (fired, seen int) {
 		}
 		w.SetControl(pl, applied.Control)
 		w.Step()
+		if c.server != nil {
+			c.server(w, applied.Seq)
+		}
 		if tank := pl.Tank(); tank != nil {
 			tank.Health, tank.HealthMax = 1e6, 1e6
 			if tank.State().Weapon == 0 || len(c.classes) > 1 && now%90 == 60 {
@@ -426,6 +431,9 @@ func (c tickSession) play(t *testing.T, ticks int) (fired, seen int) {
 		if c.drive {
 			control.Gas, control.Steering = 0.6, sim.Direction(float32(now/90)*1.7)
 			control.RotateWeapon, control.WeaponAngle = true, float32(now/60)
+		}
+		if c.control != nil {
+			control = c.control(g)
 		}
 		in := g.control(control)
 		if c.lost == nil || !c.lost() {

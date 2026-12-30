@@ -110,6 +110,7 @@ type World struct {
 	events    []Event
 	touched   map[uint32]struct{}
 	ghost     bool
+	fuses     map[uint32]fuse
 	oneSeed   bool
 	stepping  bool
 }

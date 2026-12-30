@@ -155,6 +155,7 @@ type Predictor struct {
 	classes map[uint32]string
 	crates  map[uint32]dynamics
 	sent    map[uint32]BodyState
+	pushed  map[uint32]uint64
 
 	notify   []Event
 	reported map[shotKey]uint64
@@ -166,7 +167,7 @@ func NewPredictor(m *mapfile.Map) (*Predictor, error) {
 	if err != nil {
 		return nil, err
 	}
-	w.ghost = true
+	w.ghost, w.fuses = true, map[uint32]fuse{}
 	crates := map[uint32]dynamics{}
 	for _, b := range w.movable {
 		crates[b.ID] = *b.dyn
@@ -178,7 +179,7 @@ func NewPredictor(m *mapfile.Map) (*Predictor, error) {
 	w.dropGone()
 	w.actors = nil
 	return &Predictor{
-		w: w, classes: map[uint32]string{}, crates: crates, sent: map[uint32]BodyState{}, reported: map[shotKey]uint64{},
+		w: w, classes: map[uint32]string{}, crates: crates, sent: map[uint32]BodyState{}, pushed: map[uint32]uint64{}, reported: map[shotKey]uint64{},
 	}, nil
 }
 
@@ -193,6 +194,7 @@ func (p *Predictor) Remove(id uint32) {
 		p.w.remove(b, false, nil)
 		p.w.dropGone()
 		delete(p.sent, id)
+		delete(p.pushed, id)
 	}
 }
 
@@ -284,6 +286,14 @@ func (p *Predictor) State() (BodyState, bool) {
 		return BodyState{}, false
 	}
 	return p.own.State(), true
+}
+
+func (p *Predictor) Body(id uint32) (BodyState, bool) {
+	b := p.w.bodies[id]
+	if b == nil {
+		return BodyState{}, false
+	}
+	return b.State(), true
 }
 
 func (p *Predictor) Spinup() float32 {

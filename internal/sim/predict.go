@@ -1,6 +1,9 @@
 package sim
 
-import "maps"
+import (
+	"maps"
+	"slices"
+)
 
 type ShotState struct {
 	ID        uint32
@@ -35,6 +38,7 @@ func (p *Predictor) Sync(tick uint64, shots []ShotState, applied Control, reload
 	p.notify = nil
 	p.ends = nil
 	p.restoreOthers()
+	p.dropFuses(shots)
 	if b := p.own; b != nil {
 		if gun := b.tank.weapon; gun != nil {
 			g := gun.weapon
@@ -53,6 +57,13 @@ func (p *Predictor) Sync(tick uint64, shots []ShotState, applied Control, reload
 	for _, s := range shots {
 		p.addShot(s)
 	}
+}
+
+func (p *Predictor) dropFuses(flying []ShotState) {
+	maps.DeleteFunc(p.w.fuses, func(serial uint32, f fuse) bool {
+		notFired := p.player == nil || serial > p.player.projSerial
+		return notFired || f.at < p.w.time || slices.ContainsFunc(flying, func(s ShotState) bool { return s.Serial == serial })
+	})
 }
 
 func (p *Predictor) Shots() []ShotState {
@@ -82,10 +93,12 @@ func (p *Predictor) Step(c Control) {
 	p.w.tick++
 	p.w.time = float64(p.w.tick) * tickSeconds
 	p.ends = nil
+	p.w.burnFuses()
 	b := p.own
 	if b == nil {
 		p.stepShots()
 		p.moveOthers(0, true)
+		p.notePushed()
 		p.w.resolveContacts()
 		p.w.events = nil
 		return
@@ -143,6 +156,7 @@ func (p *Predictor) Step(c Control) {
 		}
 	}
 	p.moveOthers(b.ID, false)
+	p.notePushed()
 	p.w.resolveContacts()
 	p.w.events = nil
 }
@@ -223,5 +237,6 @@ func (p *Predictor) note(e Event) {
 }
 
 func (p *Predictor) ForgetBefore(tick uint64) {
+	maps.DeleteFunc(p.pushed, func(_ uint32, at uint64) bool { return at < tick })
 	maps.DeleteFunc(p.reported, func(_ shotKey, at uint64) bool { return at+2*sameShotTicks < tick })
 }
