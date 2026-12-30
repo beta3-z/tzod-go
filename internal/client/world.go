@@ -100,6 +100,7 @@ type game struct {
 	seq       uint32
 	own       sim.BodyState
 	alive     bool
+	fallen    sim.BodyState
 	slip      sim.Vec2
 	applied   sim.Control
 	ownIDs    map[uint32]bool
@@ -328,6 +329,10 @@ func (g *game) receive(s *protocol.Snapshot) {
 		g.pending = g.pending[1:]
 	}
 	if !g.alive {
+		if wasAlive {
+			g.fallen = g.own
+			g.fallen.Pos = shownAt
+		}
 		g.predictor.Own(0)
 	}
 	for _, e := range s.Events {
@@ -431,7 +436,7 @@ func (g *game) show(s *protocol.Snapshot) {
 		if g.ownShotEvent(e, s.Tick) {
 			continue
 		}
-		g.event(e)
+		g.event(g.whereFell(e, s.Removed))
 	}
 	g.predictor.ForgetBefore(s.Tick)
 	for _, r := range s.Removed {
@@ -459,6 +464,18 @@ func (g *game) show(s *protocol.Snapshot) {
 	g.shown = s
 }
 
+func (g *game) whereFell(e sim.Event, removed []sim.Removed) sim.Event {
+	if g.alive {
+		return e
+	}
+	for _, r := range removed {
+		if r.ID == g.fallen.ID && r.Destroyed && r.Pos == e.Pos {
+			e.Pos = g.fallen.Pos
+		}
+	}
+	return e
+}
+
 func (g *game) next() (*protocol.Snapshot, float32) {
 	if len(g.queue) == 0 {
 		return nil, 0
@@ -480,6 +497,11 @@ func (g *game) bodyNow(s sim.BodyState) sim.BodyState {
 		own.Pos = own.Pos.Add(g.slip)
 		own.Health, own.HealthMax, own.Flags, own.Charge = s.Health, s.HealthMax, s.Flags, s.Charge
 		return own
+	}
+	if s.Kind == sim.KindTank && s.PlayerID == g.me && !g.alive && g.fallen.ID == s.ID {
+		fallen := g.fallen
+		fallen.Health, fallen.HealthMax, fallen.Flags, fallen.Charge = s.Health, s.HealthMax, s.Flags, s.Charge
+		return fallen
 	}
 	n, k := g.next()
 	if n == nil {

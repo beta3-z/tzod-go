@@ -570,3 +570,52 @@ func TestImpossiblePredictionData(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestTankFallsWhereItWasSeen(t *testing.T) {
+	g, tank := predictedGame(t)
+	tick := uint64(102)
+	for range 20 {
+		g.receive(&protocol.Snapshot{Tick: tick, InputSeq: g.seq, Bodies: []sim.BodyState{tank}})
+		tick += 2
+		for range 2 {
+			g.control(sim.Control{Gas: 1, Steering: sim.Vec2{X: 1}})
+			g.step()
+		}
+	}
+	for range 8 {
+		g.control(sim.Control{Gas: 1, Steering: sim.Vec2{X: 1}})
+		g.step()
+	}
+	drawn := func() sim.Vec2 { return g.bodyNow(g.bodies[tank.ID]).Pos }
+	seen := drawn()
+	if seen.Sub(tank.Pos).Len() < 1 {
+		t.Fatal("the prediction does not move the tank")
+	}
+	score := sim.Vec2{X: 700, Y: 700}
+	g.effects = effects{}
+	g.receive(&protocol.Snapshot{
+		Tick: tick, InputSeq: g.seq,
+		Removed: []sim.Removed{{ID: tank.ID, Kind: sim.KindTank, Pos: tank.Pos, Destroyed: true}},
+		Events: []sim.Event{
+			{Type: sim.EventExplosion, Kind: sim.KindExplosionBig, Pos: tank.Pos},
+			{Type: sim.EventExplosion, Kind: sim.KindExplosionBig, Pos: score},
+		},
+	})
+	for frame := 0; g.bodies[tank.ID].ID != 0; frame++ {
+		if d := drawn().Sub(seen).Len(); d > 0.01 {
+			t.Fatalf("the tank jumps by %.1f pixels before it explodes", d)
+		}
+		if frame > 60 {
+			t.Fatal("the tank does not disappear")
+		}
+		g.control(sim.Control{})
+		g.step()
+	}
+	at := map[sim.Vec2]bool{}
+	for _, x := range g.effects.glows {
+		at[x.pos] = true
+	}
+	if !at[seen] || !at[score] || at[tank.Pos] {
+		t.Errorf("explosions at %v, want %v and %v", at, seen, score)
+	}
+}
