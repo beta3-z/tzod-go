@@ -260,3 +260,122 @@ func TestRemember(t *testing.T) {
 		t.Errorf("got %v", list)
 	}
 }
+
+func keysOf(list ...ebiten.Key) func(ebiten.Key) bool {
+	return func(k ebiten.Key) bool { return slices.Contains(list, k) }
+}
+
+func TestFullScreenKeys(t *testing.T) {
+	const f, ctrl, meta = ebiten.KeyF, ebiten.KeyControl, ebiten.KeyMeta
+	for _, c := range []struct {
+		name          string
+		system        string
+		held, pressed []ebiten.Key
+		toggle, taken bool
+	}{
+		{"F11 on a Mac", "darwin", nil, []ebiten.Key{ebiten.KeyF11}, true, false},
+		{"F11 on Linux", "linux", nil, []ebiten.Key{ebiten.KeyF11}, true, false},
+		{"Ctrl+Cmd+F on a Mac", "darwin", []ebiten.Key{f, ctrl, meta}, []ebiten.Key{f}, true, true},
+		{"Ctrl+Meta+F on Windows", "windows", []ebiten.Key{f, ctrl, meta}, []ebiten.Key{f}, false, false},
+		{"Ctrl+Meta+F in a browser", "js", []ebiten.Key{f, ctrl, meta}, []ebiten.Key{f}, false, false},
+		{"F", "darwin", []ebiten.Key{f}, []ebiten.Key{f}, false, false},
+		{"Cmd+F", "darwin", []ebiten.Key{f, meta}, []ebiten.Key{f}, false, false},
+		{"Ctrl+F", "darwin", []ebiten.Key{f, ctrl}, []ebiten.Key{f}, false, false},
+		{"Cmd after F", "darwin", []ebiten.Key{f, ctrl, meta}, []ebiten.Key{meta}, false, false},
+	} {
+		var s screenKey
+		if toggle := s.step(c.system, keysOf(c.held...), keysOf(c.pressed...)); toggle != c.toggle || s.taken != c.taken {
+			t.Errorf("%s: toggle %v, taken %v", c.name, toggle, s.taken)
+		}
+	}
+
+	var s screenKey
+	s.step("darwin", keysOf(f, ctrl, meta), keysOf(f))
+	if s.step("darwin", keysOf(f), keysOf()) || !s.taken {
+		t.Error("F works before it is released")
+	}
+	if s.step("darwin", keysOf(), keysOf()) || s.taken {
+		t.Error("F is taken after it is released")
+	}
+}
+
+func TestTakenKeyDoesNothing(t *testing.T) {
+	usual := bindings{}.with(actFire, 1, ebiten.KeyQ)
+	b := usual.without(ebiten.KeyF)
+	for _, a := range actions {
+		want := usual.keys(a.id)
+		if a.id == actLights {
+			want = [2]ebiten.Key{-1, -1}
+		}
+		if got := b.keys(a.id); got != want {
+			t.Errorf("%s: keys %v, want %v", a.id, got, want)
+		}
+	}
+
+	list := []ebiten.Key{ebiten.KeyF, ebiten.KeyG}
+	in := input{held: keysOf(list...), pressed: keysOf(list...), keys: list, typed: []rune("f")}.without(ebiten.KeyF)
+	if in.held(ebiten.KeyF) || in.pressed(ebiten.KeyF) || slices.Contains(in.keys, ebiten.KeyF) || len(in.typed) > 0 {
+		t.Error("the key is seen")
+	}
+	if !in.held(ebiten.KeyG) || !in.pressed(ebiten.KeyG) || !slices.Contains(in.keys, ebiten.KeyG) {
+		t.Error("another key is lost")
+	}
+}
+
+func TestFullScreenFollowsWindow(t *testing.T) {
+	type tick struct{ now, toggle, chosen, wanted bool }
+	for name, ticks := range map[string][]tick{
+		"a late start":             {{false, false, false, true}, {true, false, false, true}},
+		"left by the system":       {{true, false, false, true}, {false, false, true, false}, {false, true, true, true}},
+		"left by a key":            {{true, true, true, false}, {true, false, false, false}, {false, false, false, false}},
+		"the menu and the key":     {{true, false, false, true}, {false, true, true, false}, {false, false, false, false}},
+		"entered again by the key": {{true, true, true, false}, {false, true, true, true}, {true, false, false, true}},
+	} {
+		f := fullScreen{wanted: true}
+		for i, c := range ticks {
+			if chosen := f.step(c.now, c.toggle); chosen != c.chosen || f.wanted != c.wanted {
+				t.Errorf("%s, tick %d: chosen %v, wanted %v", name, i, chosen, f.wanted)
+			}
+		}
+	}
+}
+
+func TestFullScreenFlagIsNotSaved(t *testing.T) {
+	v := newVisitor(t)
+	a := v.a
+	t.Cleanup(func() { ebiten.SetFullscreen(false) })
+	is := func(when string, now, saved bool) {
+		t.Helper()
+		if ebiten.IsFullscreen() != now {
+			t.Errorf("%s: full screen is %v", when, !now)
+		}
+		if must(loadSettings()).FullScreen != saved {
+			t.Errorf("%s: %v is saved", when, !saved)
+		}
+	}
+	a.opt.FullScreen = true
+	a.startFullScreen()
+	a.stepFullScreen(false)
+	a.set.Volume = 10
+	a.applySettings()
+	a.saveSettings()
+	is("the flag", true, false)
+
+	a.stepFullScreen(true)
+	is("left by a key", false, false)
+	a.stepFullScreen(true)
+	a.stepFullScreen(false)
+	is("entered by a key", true, true)
+
+	ebiten.SetFullscreen(false)
+	a.stepFullScreen(false)
+	a.applySettings()
+	is("left by the system", false, false)
+
+	a.shell.openSettings((*shell).mainPage)
+	a.shell.tab = 2
+	v.press()
+	button := a.shell.spots[len(a.shell.spots)-2]
+	v.click(button.x+button.w/2, button.y+button.h/2)
+	is("entered in the settings", true, true)
+}

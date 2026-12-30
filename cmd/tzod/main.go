@@ -21,6 +21,7 @@ func main() {
 	flag.IntVar(&opt.Bots, "bots", -1, "number of bots for -play")
 	flag.BoolVar(&opt.Night, "night", false, "night mode for -play")
 	flag.BoolVar(&opt.Demo, "demo", false, "let the computer drive")
+	flag.BoolVar(&opt.FullScreen, "fullscreen", false, "start in full screen, this time only")
 	flag.DurationVar(&opt.Lag, "lag", 0, "artificial network delay")
 	flag.StringVar(&opt.Shot, "shot", "", "save a picture to this file and quit")
 	flag.DurationVar(&opt.ShotAt, "shot-at", 5*time.Second, "when to save the picture")

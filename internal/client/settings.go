@@ -35,6 +35,22 @@ type settings struct {
 	Recent  []string       `json:"recent"`
 }
 
+type fullScreen struct{ seen, wanted bool }
+
+func (f *fullScreen) step(now, toggle bool) (chosen bool) {
+	moved := now != f.seen
+	f.seen = now
+	switch {
+	case moved && now != f.wanted:
+		f.wanted = now
+	case toggle:
+		f.wanted = !now
+	default:
+		return false
+	}
+	return true
+}
+
 func defaultSettings() settings {
 	return settings{
 		Lang: "en", Nick: "Player", Skin: "blue", Class: "default", Volume: 80, Music: 40, Address: "localhost:8080",

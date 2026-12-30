@@ -93,6 +93,28 @@ func (b bindings) with(id action, place int, key ebiten.Key) bindings {
 	return changed
 }
 
+func (b bindings) without(key ebiten.Key) bindings {
+	changed := bindings{}
+	for _, a := range actions {
+		keys := b.keys(a.id)
+		for i := range keys {
+			if keys[i] == key {
+				keys[i] = -1
+			}
+		}
+		changed[a.id] = [2]string{keyName(keys[0]), keyName(keys[1])}
+	}
+	return changed
+}
+
+type screenKey struct{ taken bool }
+
+func (s *screenKey) step(system string, held, pressed func(ebiten.Key) bool) (toggle bool) {
+	chord := system == "darwin" && pressed(ebiten.KeyF) && held(ebiten.KeyControl) && held(ebiten.KeyMeta)
+	s.taken = chord || s.taken && held(ebiten.KeyF)
+	return chord || pressed(ebiten.KeyF11)
+}
+
 func (b bindings) held(id action) bool {
 	keys := b.keys(id)
 	return keys[0] >= 0 && ebiten.IsKeyPressed(keys[0]) || keys[1] >= 0 && ebiten.IsKeyPressed(keys[1])
