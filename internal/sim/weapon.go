@@ -415,7 +415,7 @@ func (w *World) shoot(p *Pickup) (reload float32, ok bool) {
 	}
 
 	p.tank.tank.shotSerial++
-	w.emit(Event{Type: EventShoot, Kind: p.Kind, Flag: boosted, ID: p.tank.ID, Ref: p.tank.tank.shotSerial, Value: float32(g.shots), Pos: p.Pos, Dir: p.Dir})
+	w.emit(Event{Type: EventShoot, Kind: p.Kind, Flag: boosted, ID: p.tank.ID, Ref: p.tank.tank.shotSerial, Value: float32(g.shots), Pos: p.Pos, Dir: p.Dir, Owner: p.tank.tank.player.ID})
 	g.spec.shoot(w, p, p.tank, p.Dir, boosted)
 	g.shots++
 	g.lastShot = w.time

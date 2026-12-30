@@ -134,10 +134,6 @@ func BodiesFor(bodies []sim.BodyState, player uint32) []sim.BodyState {
 func (m *Snapshot) For(player uint32) *Snapshot {
 	s := *m
 	s.Bodies = BodiesFor(m.Bodies, player)
-	strangers := map[uint32]bool{}
-	for _, b := range m.Bodies {
-		strangers[b.ID] = player == 0 || b.PlayerID != player
-	}
 	s.Projectiles = slices.Clone(m.Projectiles)
 	for i := range s.Projectiles {
 		if p := &s.Projectiles[i]; player == 0 || p.Owner != player {
@@ -146,11 +142,8 @@ func (m *Snapshot) For(player uint32) *Snapshot {
 	}
 	s.Events = slices.Clone(m.Events)
 	for i := range s.Events {
-		switch e := &s.Events[i]; {
-		case e.Type == sim.EventLaunch && (player == 0 || e.Ref != player):
-			e.Ref, e.Serial = 0, 0
-		case e.Type == sim.EventShoot && strangers[e.ID]:
-			e.Ref = 0
+		if e := &s.Events[i]; e.Owner != 0 && e.Owner != player {
+			e.Ref, e.Serial, e.Owner = 0, 0, 0
 		}
 	}
 	return &s

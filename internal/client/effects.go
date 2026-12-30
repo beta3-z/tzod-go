@@ -211,22 +211,25 @@ func (g *game) animateShots() {
 func (g *game) trailOwn(p sim.ShotState) {
 	speed := p.Velocity.Len()
 	v := g.pred[p.ID]
-	if v != nil && v.kind != p.Kind {
-		v.voice.stop()
-		v = nil
-	}
-	if v == nil {
-		v = &shot{pos: p.Start, kind: p.Kind, boost: p.Boosted}
+	switch {
+	case v == nil:
+		v = &shot{pos: p.Start}
 		if _, done := g.ended[p.ID]; done {
 			v.pos = p.Pos
 		}
+		g.pred[p.ID] = v
+	case p.Pos.Sub(v.pos).Len() > 2*speed*sim.Step+block:
+		v.pos, v.left = p.Pos, 0
+	}
+	if v.kind != p.Kind {
+		v.voice.stop()
+		v.voice = nil
+		v.kind = p.Kind
 		if p.Kind == sim.KindRocket {
 			v.voice = g.assets.sounds.loop("projectiles/rocketfly")
 		}
-		g.pred[p.ID] = v
-	} else if p.Pos.Sub(v.pos).Len() > 2*speed*sim.Step+block {
-		v.pos, v.left = p.Pos, 0
 	}
+	v.boost = p.Boosted
 	v.dir = p.Velocity.Norm()
 	g.extend(v, p.Pos, speed)
 	v.voice.move(p.Pos, 1, 1)

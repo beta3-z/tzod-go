@@ -159,7 +159,7 @@ func TestSnapshotForPlayer(t *testing.T) {
 }
 
 func TestLaunchHidesItsOwner(t *testing.T) {
-	launch := sim.Event{Type: sim.EventLaunch, ID: 5, Ref: 3, Serial: 6}
+	launch := sim.Event{Type: sim.EventLaunch, ID: 5, Ref: 3, Serial: 6, Owner: 3}
 	hit := sim.Event{Type: sim.EventHit, ID: 5, Ref: 3}
 	s := &Snapshot{Events: []sim.Event{launch, hit}}
 	if got := s.For(3).Events; got[0] != launch {
@@ -180,11 +180,16 @@ func TestLaunchHidesItsOwner(t *testing.T) {
 }
 
 func TestShotNumberIsHiddenFromOthers(t *testing.T) {
+	const deadTank, aliveTank, turret = 1, 2, 3
 	s := &Snapshot{
-		Bodies: []sim.BodyState{{ID: 1, PlayerID: 3}, {ID: 2, PlayerID: 4}},
-		Events: []sim.Event{{Type: sim.EventShoot, ID: 1, Ref: 8}, {Type: sim.EventShoot, ID: 2, Ref: 9}, {Type: sim.EventShoot, ID: 77, Ref: 10}},
+		Bodies: []sim.BodyState{{ID: aliveTank, PlayerID: 4}},
+		Events: []sim.Event{
+			{Type: sim.EventShoot, ID: deadTank, Ref: 8, Owner: 3},
+			{Type: sim.EventShoot, ID: aliveTank, Ref: 9, Owner: 4},
+			{Type: sim.EventShoot, ID: turret},
+		},
 	}
-	for player, want := range map[uint32][3]uint32{3: {8, 0, 10}, 4: {0, 9, 10}, 0: {0, 0, 10}} {
+	for player, want := range map[uint32][3]uint32{3: {8, 0, 0}, 4: {0, 9, 0}, 5: {}, 0: {}} {
 		got := s.For(player).Events
 		if refs := [3]uint32{got[0].Ref, got[1].Ref, got[2].Ref}; refs != want {
 			t.Errorf("player %d gets %v, want %v", player, refs, want)

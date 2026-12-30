@@ -428,10 +428,13 @@ func (g *game) show(s *protocol.Snapshot) {
 		g.items[i.ID] = i
 	}
 	for _, e := range s.Events {
-		if g.ownShotEvent(e) {
-			continue
+		hidden := g.ownShotEvent(e)
+		if e.Type == sim.EventShoot {
+			g.predictor.Forget(e)
 		}
-		g.event(e)
+		if !hidden {
+			g.event(e)
+		}
 	}
 	for _, r := range s.Removed {
 		g.bodyGone(r)

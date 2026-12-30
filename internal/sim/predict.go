@@ -203,7 +203,7 @@ func shotSeed(tank, serial uint32) uint32 {
 }
 
 func (p *Predictor) Reported(e Event) bool {
-	_, ok := p.seenKey[shotKey{id: e.ID, serial: e.Ref}]
+	_, ok := p.reported[shotKey{id: e.ID, serial: e.Ref}]
 	return ok
 }
 
@@ -211,13 +211,10 @@ func (p *Predictor) note(e Event) {
 	if p.Reported(e) {
 		return
 	}
-	p.seenKey[shotKey{id: e.ID, serial: e.Ref}] = p.w.tick
+	p.reported[shotKey{id: e.ID, serial: e.Ref}] = struct{}{}
 	p.notify = append(p.notify, e)
-	if len(p.seenKey) > 512 {
-		for k, tick := range p.seenKey {
-			if tick+600 < p.w.tick {
-				delete(p.seenKey, k)
-			}
-		}
-	}
+}
+
+func (p *Predictor) Forget(e Event) {
+	delete(p.reported, shotKey{id: e.ID, serial: e.Ref})
 }

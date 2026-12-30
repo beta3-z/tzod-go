@@ -574,3 +574,59 @@ func TestFireLeavesNoTraces(t *testing.T) {
 		t.Errorf("seed %d, time %v, %d events are left", p.w.seed, p.w.time, len(p.w.events))
 	}
 }
+
+func TestShotThatServerRefusedIsNotRepeated(t *testing.T) {
+	p, s := predictTank(t, KindPlasma)
+	fire := func(tick uint64) int {
+		p.Set(s)
+		p.Sync(tick, nil, false, 0)
+		p.Step(Control{Attack: true})
+		return len(p.TakeEvents())
+	}
+	if n := fire(1); n != 1 {
+		t.Fatalf("%d shots", n)
+	}
+	p.Set(s)
+	p.Sync(10, nil, false, 0)
+	p.Step(Control{})
+	if n := len(p.Shots()); n != 0 {
+		t.Errorf("%d projectiles that the server does not have", n)
+	}
+	if n := fire(20); n != 0 {
+		t.Errorf("the same number is reported %d times more", n)
+	}
+	s.ShotSerial = 1
+	if n := fire(40); n != 1 {
+		t.Errorf("the next shot is reported %d times", n)
+	}
+}
+
+func TestEventsKnowTheOwner(t *testing.T) {
+	w, err := NewWorld(loadPredictorMap(t), 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := w.AddPlayer("tester", DefaultTankClass, "", 0)
+	w.respawn(pl)
+	gun, err := w.Create("weap_plazma", pl.Tank().Pos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Equip(pl.Tank(), gun.(*Pickup)); err != nil {
+		t.Fatal(err)
+	}
+	w.SetControl(pl, Control{Attack: true})
+	w.Step()
+	found := 0
+	for _, e := range w.TakeEvents() {
+		if e.Type == EventShoot || e.Type == EventLaunch {
+			found++
+			if e.Owner != pl.ID {
+				t.Errorf("event %d of player %d", e.Type, e.Owner)
+			}
+		}
+	}
+	if found != 2 {
+		t.Errorf("%d events", found)
+	}
+}

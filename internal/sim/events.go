@@ -32,6 +32,7 @@ type Event struct {
 	Value float32
 
 	Serial uint32
+	Owner  uint32
 }
 
 func (w *World) emit(e Event) { w.events = append(w.events, e) }

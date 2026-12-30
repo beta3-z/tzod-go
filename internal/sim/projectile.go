@@ -146,7 +146,7 @@ func (w *World) launchNumbered(serial uint32, kind Kind, pos, velocity Vec2, sho
 		p.target = w.findBFGTarget(p)
 	}
 	if kind != KindFireSpark {
-		w.emit(Event{Type: EventLaunch, Kind: kind, Flag: boosted, ID: p.ID, Ref: p.OwnerID(), Pos: pos, Dir: velocity, Serial: serial})
+		w.emit(Event{Type: EventLaunch, Kind: kind, Flag: boosted, ID: p.ID, Ref: p.OwnerID(), Pos: pos, Dir: velocity, Serial: serial, Owner: p.OwnerID()})
 	}
 	return p
 }

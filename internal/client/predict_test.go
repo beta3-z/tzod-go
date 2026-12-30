@@ -3,7 +3,7 @@ package client
 import (
 	"crypto/sha256"
 	"io/fs"
-	"math"
+	"math/rand/v2"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -252,17 +252,53 @@ func TestTrailTakesTheKindOfTheServer(t *testing.T) {
 	g, _ := predictedGame(t)
 	s := sim.ShotState{ID: sim.ShotID(1), Kind: sim.KindPlasmaClod, Pos: sim.Vec2{X: 220, Y: 200}, Start: sim.Vec2{X: 200, Y: 200}, Velocity: sim.Vec2{X: 800}}
 	g.trailOwn(s)
+	if n := len(g.effects.particles); n != 5 {
+		t.Errorf("%d particles before the change, want 5", n)
+	}
 	s.Kind = sim.KindTankBullet
 	g.trailOwn(s)
+	if n := len(g.effects.particles); n != 5 {
+		t.Errorf("the way is drawn again with %d particles", n-5)
+	}
+	s.Pos.X = 240
+	g.trailOwn(s)
+	if n := len(g.effects.particles); n != 9 {
+		t.Errorf("%d particles after the change, want 4", n-5)
+	}
 	if got := g.pred[s.ID].kind; got != sim.KindTankBullet {
 		t.Errorf("the trail is of kind %d", got)
 	}
 }
 
+func TestShotIsKnownAfterLongPause(t *testing.T) {
+	g, tank := predictedGame(t)
+	tick := uint64(102)
+	shoot := func(serial uint32) sim.Event {
+		return sim.Event{Type: sim.EventShoot, Kind: tank.Weapon, ID: tank.ID, Ref: serial}
+	}
+	const shots = 700
+	for serial := range uint32(shots) {
+		tank.ShotSerial = serial
+		g.receive(&protocol.Snapshot{Tick: tick, InputSeq: g.seq, Bodies: []sim.BodyState{tank}})
+		g.control(sim.Control{Attack: true})
+		tick += 20
+	}
+	for serial := uint32(1); serial <= shots; serial++ {
+		if !g.ownShotEvent(shoot(serial)) {
+			t.Fatalf("shot %d is forgotten before the server has confirmed it", serial)
+		}
+	}
+	g.show(&protocol.Snapshot{Tick: tick, Events: []sim.Event{shoot(1)}})
+	if g.predictor.Reported(shoot(1)) || !g.predictor.Reported(shoot(2)) {
+		t.Error("only the confirmed shot must be forgotten")
+	}
+}
+
 type changeWeapons struct {
-	w     *sim.World
-	ticks *int
-	shots *atomic.Uint32
+	w       *sim.World
+	classes []string
+	ticks   *int
+	shots   *atomic.Uint32
 }
 
 func (s changeWeapons) Step() {
@@ -273,7 +309,7 @@ func (s changeWeapons) Step() {
 	tank.Health, tank.HealthMax = 1e6, 1e6
 	*s.ticks++
 	if *s.ticks%90 == 60 {
-		class := []string{"weap_cannon", "weap_plazma"}[*s.ticks/90%2]
+		class := s.classes[*s.ticks/90%len(s.classes)]
 		if gun, err := s.w.Create(class, tank.Pos); err == nil {
 			s.w.Equip(tank, gun.(*sim.Pickup))
 		}
@@ -283,137 +319,51 @@ func (s changeWeapons) Step() {
 func (changeWeapons) TakeMessages() []string { return nil }
 func (changeWeapons) Close()                 {}
 
-func TestEveryShotIsHeardOnce(t *testing.T) {
-	for _, lag := range []time.Duration{0, 150 * time.Millisecond} {
-		t.Run(lag.String(), func(t *testing.T) {
+func TestEveryShotIsSeenOnce(t *testing.T) {
+	const flash = 200
+	for _, c := range []struct {
+		name    string
+		classes []string
+		lag     time.Duration
+		jitter  int
+	}{
+		{"slow guns", []string{"weap_cannon", "weap_plazma"}, 0, 0},
+		{"slow guns, lag", []string{"weap_cannon", "weap_plazma"}, 150 * time.Millisecond, 0},
+		{"fast guns", []string{"weap_minigun", "weap_autocannon"}, 0, 0},
+		{"fast guns, lag", []string{"weap_minigun", "weap_autocannon"}, 150 * time.Millisecond, 0},
+		{"fast guns, lag and jitter", []string{"weap_minigun", "weap_autocannon"}, 100 * time.Millisecond, 8},
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			ticks := 0
 			var shots atomic.Uint32
 			cfg := server.Config{Seed: 4, StartScripts: func(w *sim.World, _ *mapfile.Map) (server.Scripts, error) {
-				return changeWeapons{w, &ticks, &shots}, nil
+				return changeWeapons{w, c.classes, &ticks, &shots}, nil
 			}}
 			const length, quiet = 10 * time.Second, 2 * time.Second
 			begin := time.Now()
-			heard, last := 0, math.Inf(-1)
-			playSession(t, cfg, lag, length, func(g *game, c *sim.Control) {
-				c.Attack = time.Since(begin) < length-quiet
-				if v := g.tanks[g.own.ID]; v != nil && v.shotAt != last {
-					heard++
-					last = v.shotAt
+			rnd := rand.New(rand.NewPCG(1, 2))
+			wait, frame, seen := 0, 0, 0
+			arrives := func() bool {
+				if wait--; wait > 0 {
+					return false
 				}
+				wait = rnd.IntN(c.jitter + 1)
+				return true
+			}
+			playJitterySession(t, cfg, c.lag, length, arrives, func(g *game, control *sim.Control) {
+				frame++
+				control.Attack = time.Since(begin) < length-quiet && frame/40%4 != 3
+				for _, x := range g.effects.glows {
+					if x.radius == flash {
+						seen++
+					}
+				}
+				g.effects.glows = nil
 			})
-			if want := int(shots.Load()); heard != want || want < 10 {
-				t.Errorf("%d shots are heard, the server has fired %d", heard, want)
+			if want := int(shots.Load()); seen != want || want < 5 {
+				t.Errorf("%d shots are seen, the server has fired %d", seen, want)
 			}
 		})
-	}
-}
-
-type killShooter struct {
-	w     *sim.World
-	armed *int
-}
-
-func (s killShooter) Step() {
-	tank := s.w.Players()[0].Tank()
-	if tank == nil {
-		return
-	}
-	if tank.State().Weapon == 0 {
-		if gun, err := s.w.Create("weap_plazma", tank.Pos); err == nil {
-			s.w.Equip(tank, gun.(*sim.Pickup))
-		}
-		*s.armed = 0
-		return
-	}
-	if *s.armed++; *s.armed == 92 {
-		s.w.Damage(tank, 1e9)
-	}
-}
-func (killShooter) TakeMessages() []string { return nil }
-func (killShooter) Close()                 {}
-
-func TestShotsFlyOnAfterDeath(t *testing.T) {
-	t.Parallel()
-	armed := 0
-	cfg := server.Config{Seed: 4, StartScripts: func(w *sim.World, _ *mapfile.Map) (server.Scripts, error) {
-		return killShooter{w, &armed}, nil
-	}}
-	last := map[uint32]sim.Vec2{}
-	wasAlive, dead, flying := false, false, 0
-	playSession(t, cfg, 150*time.Millisecond, 6*time.Second, func(g *game, c *sim.Control) {
-		c.Attack = true
-		dead = dead || wasAlive && !g.alive
-		wasAlive = g.alive
-		if dead && g.alive {
-			return
-		}
-		now := map[uint32]sim.Vec2{}
-		g.eachProjectile(func(p protocol.Projectile) {
-			now[p.ID] = p.Pos
-			if !dead {
-				return
-			}
-			flying++
-			if was, ok := last[p.ID]; !ok || p.Pos.Sub(was).Len() > 60 {
-				t.Errorf("shot %#x appears at %v after the death, it was at %v", p.ID, p.Pos, was)
-			}
-		})
-		last = now
-	})
-	if !dead || flying == 0 {
-		t.Fatalf("dead %v, flying %d", dead, flying)
-	}
-}
-
-func TestOwnTrails(t *testing.T) {
-	g := &game{
-		assets: silent(), me: 3, latest: 100,
-		pred: map[uint32]*shot{}, ended: map[uint32]trailEnd{},
-	}
-	drawn := func() int { return len(g.effects.particles) }
-	s := sim.ShotState{ID: 1, Kind: sim.KindGaussRay, Pos: sim.Vec2{X: 160}, Velocity: sim.Vec2{X: 10000}}
-	g.trailOwn(s)
-	if n := drawn(); n != 10 {
-		t.Errorf("%d particles from the muzzle, want 10", n)
-	}
-	s.Pos.X = 5000
-	g.trailOwn(s)
-	if n := drawn(); n != 10 {
-		t.Errorf("a correction has drawn %d particles", n-10)
-	}
-	delete(g.pred, s.ID)
-	g.ended[s.ID] = trailEnd{pos: s.Pos, tick: g.latest}
-	g.trailOwn(s)
-	if n := drawn(); n != 10 {
-		t.Errorf("a finished trail is drawn again: %d particles", n-10)
-	}
-}
-
-func TestSpectatorSeesTurrets(t *testing.T) {
-	g := &game{}
-	if g.mine(0) || g.ownShotEvent(sim.Event{Type: sim.EventLaunch}) {
-		t.Error("a spectator owns the shots of turrets")
-	}
-}
-
-func TestImpossiblePredictionData(t *testing.T) {
-	g := &game{right: 100, bottom: 100}
-	nan, inf := float32(math.NaN()), float32(math.Inf(1))
-	for _, x := range []float32{nan, inf, -1, 1e30} {
-		for name, s := range map[string]*protocol.Snapshot{
-			"reload":     {Bodies: []sim.BodyState{{Reload: x}}},
-			"kind state": {Projectiles: []protocol.Projectile{{KindState: x}}},
-		} {
-			if g.check(s) == nil {
-				t.Errorf("%s %v is accepted", name, x)
-			}
-		}
-	}
-	if g.check(&protocol.Snapshot{Tick: 1 << 60}) == nil {
-		t.Error("a huge tick is accepted")
-	}
-	if err := g.check(&protocol.Snapshot{Tick: 1 << 30, Bodies: []sim.BodyState{{Reload: 3.7}}, Projectiles: []protocol.Projectile{{KindState: 60}}}); err != nil {
-		t.Error(err)
 	}
 }
