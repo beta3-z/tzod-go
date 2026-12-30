@@ -79,10 +79,10 @@ func (p *Projectile) OwnerID() uint32 {
 // Serial returns the number of the projectile of its player, or zero.
 func (p *Projectile) Serial() uint32 { return p.serial }
 
-// Aux returns the state that only some kinds of projectiles have: the bounces
+// KindState returns the state that only some kinds of projectiles have: the bounces
 // of a disk, the power of a gauss ray, the remaining life of a fire spark, or
 // the player whose tank a rocket or a BFG core follows.
-func (p *Projectile) Aux() float32 {
+func (p *Projectile) KindState() float32 {
 	switch p.Kind {
 	case KindDisk:
 		return float32(p.bounces + diskTurns*p.turns)
@@ -98,8 +98,8 @@ func (p *Projectile) Aux() float32 {
 	return 0
 }
 
-// setAux restores what Aux has returned.
-func (p *Projectile) setAux(w *World, x float32) {
+// setKindState restores what KindState has returned.
+func (p *Projectile) setKindState(w *World, x float32) {
 	switch p.Kind {
 	case KindDisk:
 		p.bounces, p.turns = int(x)%diskTurns, int(x)/diskTurns
@@ -248,7 +248,7 @@ func (w *World) strike(p *Projectile, b *Body, hit, normal Vec2, part float32) b
 		case KindDisk:
 			w.turnDisk(p, hit, normal)
 		case KindFireSpark:
-			w.bounceSparkGhost(p, b, hit, normal)
+			w.bounceSpark(p, b, d, normal)
 		default:
 			p.Pos = hit // the trail ends here
 		}
@@ -341,29 +341,10 @@ func (w *World) turnDisk(p *Projectile, hit, normal Vec2) {
 	}
 }
 
-func (w *World) bounceSparkGhost(p *Projectile, b *Body, hit, normal Vec2) {
-	along := normal.Perp()
-	if p.Dir.Dot(along) < w.randomFloat(0.6)-0.3 {
-		along = along.Neg()
-	}
-	up := 0.5 - 0.6*w.randomFloat(p.Dir.Dot(normal))
-	for range 4 {
-		up *= up
-	}
-	p.Dir = along.Add(normal.Mul(up)).Norm()
-	p.Speed *= 0.9 / (1 + up*4)
-	p.dead = false
-
-	next, _, _ := w.traceNearest(b, hit, normal)
-	switch {
-	case next == nil:
-		w.moveProjectile(p, hit.Add(normal))
-	case next.Player() != p.owner:
-		p.dead = true
-	}
-}
-
 func (w *World) hitBody(b *Body, d damage, impulse Vec2) {
+	if w.ghost {
+		return
+	}
 	b.applyImpulse(impulse, d.hit)
 	if d.amount >= 0 {
 		w.damage(b, d)

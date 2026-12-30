@@ -647,7 +647,7 @@ func (m *Match) sendSnapshot() {
 	for _, p := range m.world.Projectiles() {
 		s.Projectiles = append(s.Projectiles, protocol.Projectile{
 			ID: p.ID, Owner: p.OwnerID(), Serial: p.Serial(), Kind: p.Kind, Boosted: p.Boosted,
-			Pos: p.Pos, Velocity: p.Dir.Mul(p.Speed), Aux: p.Aux(),
+			Pos: p.Pos, Velocity: p.Dir.Mul(p.Speed), KindState: p.KindState(),
 		})
 	}
 	for _, c := range m.clients {

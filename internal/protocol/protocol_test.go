@@ -26,7 +26,7 @@ func samples() []Message {
 		&Welcome{PlayerID: 3, TickRate: 60, Tick: 1 << 40, Map: "dm1", MapHash: [32]byte{1, 31: 2}, Night: true, FragLimit: 10, TimeLimit: 600, Removed: []uint32{4, 5}, Bodies: []sim.BodyState{body}, Items: []sim.ItemState{item}},
 		&Players{Players: []Player{{ID: 3, Nick: "a", Class: "default", Skin: "blue", Team: 2, Bot: true, Score: -3, Deaths: 8}}},
 		&Snapshot{Tick: 5, InputSeq: 6, Bodies: []sim.BodyState{body, body}, Items: []sim.ItemState{item},
-			Projectiles: []Projectile{{ID: 1, Owner: 3, Serial: 4, Kind: sim.KindDisk, Boosted: true, Pos: sim.Vec2{X: 1}, Velocity: sim.Vec2{Y: 2}, Aux: 2.5}},
+			Projectiles: []Projectile{{ID: 1, Owner: 3, Serial: 4, Kind: sim.KindDisk, Boosted: true, Pos: sim.Vec2{X: 1}, Velocity: sim.Vec2{Y: 2}, KindState: 2.5}},
 			Removed:     []sim.Removed{{ID: 1, By: 2, Kind: sim.KindBrick, Pos: sim.Vec2{X: 3, Y: 4}, Destroyed: true}},
 			Events: []sim.Event{
 				{Type: sim.EventHit, Kind: sim.KindRocket, Flag: true, ID: 1, Ref: 2, Pos: sim.Vec2{X: 1}, Dir: sim.Vec2{Y: 1}, Value: 3},
@@ -141,7 +141,7 @@ func TestLongTextIsCutBetweenCharacters(t *testing.T) {
 func TestSnapshotForPlayer(t *testing.T) {
 	s := &Snapshot{
 		Bodies:      []sim.BodyState{{ID: 1, PlayerID: 3, Shots: 1, Reload: 2, ShotSerial: 3, ProjSerial: 4}},
-		Projectiles: []Projectile{{ID: 5, Owner: 3, Serial: 6, Aux: 7}},
+		Projectiles: []Projectile{{ID: 5, Owner: 3, Serial: 6, KindState: 7}},
 	}
 	full := len(Encode(s))
 	if own := s.For(3); !reflect.DeepEqual(own, s) {

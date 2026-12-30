@@ -48,7 +48,7 @@ func (g *game) checkItems(list []sim.ItemState) error {
 
 func (g *game) check(s *protocol.Snapshot) error {
 	for _, p := range s.Projectiles {
-		if !g.possible(p.Pos) || !(p.Velocity.Len() < 1<<14) || !(p.Aux >= 0 && p.Aux <= 1<<32) {
+		if !g.possible(p.Pos) || !(p.Velocity.Len() < 1<<14) || !(p.KindState >= 0 && p.KindState <= 1<<32) {
 			return errNonsense
 		}
 	}

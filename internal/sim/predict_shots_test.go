@@ -29,7 +29,7 @@ func ownShotStates(w *World, pl *Player) []ShotState {
 		}
 		shots = append(shots, ShotState{
 			ID: p.ID, Serial: p.serial, Kind: p.Kind, Boosted: p.Boosted, Pos: p.Pos, Start: p.Pos,
-			Velocity: p.Dir.Mul(p.Speed), Aux: p.Aux(),
+			Velocity: p.Dir.Mul(p.Speed), KindState: p.KindState(),
 		})
 	}
 	return shots
@@ -432,14 +432,14 @@ func TestRocketFollowsOnlyItsTarget(t *testing.T) {
 	p.Set(enemy)
 	rocket := ShotState{ID: 5, Serial: 1, Kind: KindRocket, Boosted: true, Pos: own.Pos, Velocity: Vec2{speedRocket, 0}}
 	for _, target := range []uint32{0, enemy.PlayerID} {
-		rocket.Aux = float32(target)
+		rocket.KindState = float32(target)
 		p.Sync(1, []ShotState{rocket}, false, 0)
 		p.Step(Control{})
 		if turned := p.Shots()[0].Velocity.Y != 0; turned != (target != 0) {
 			t.Errorf("target %d, turned %v", target, turned)
 		}
-		if aux := p.Shots()[0].Aux; aux != rocket.Aux {
-			t.Errorf("target %v instead of %v", aux, rocket.Aux)
+		if aux := p.Shots()[0].KindState; aux != rocket.KindState {
+			t.Errorf("target %v instead of %v", aux, rocket.KindState)
 		}
 	}
 }
@@ -544,6 +544,40 @@ func TestPredictedDisksBounceLikeReal(t *testing.T) {
 		}
 		if len(seen) != 4 {
 			t.Errorf("boosted %v: only %d different numbers of bounces", boosted, len(seen))
+		}
+	}
+}
+
+func TestKindStateSurvivesTheNetwork(t *testing.T) {
+	w, err := NewWorld(loadPredictorMap(t), 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := w.AddPlayer("tester", DefaultTankClass, "", 0)
+	w.respawn(pl)
+	type state struct {
+		bounces, turns int
+		power, life    float32
+		target         *Body
+	}
+	usual := state{power: damageGauss, life: 1}
+	special := map[Kind]state{
+		KindDisk:      {bounces: 11, turns: 4, power: damageGauss, life: 1},
+		KindGaussRay:  {power: 37.5, life: 1},
+		KindFireSpark: {power: damageGauss, life: 0.25},
+		KindRocket:    {power: damageGauss, life: 1, target: pl.Tank()},
+		KindBFGCore:   {power: damageGauss, life: 1, target: pl.Tank()},
+	}
+	for kind := range trailDensity {
+		want, ok := special[kind]
+		if !ok {
+			want = usual
+		}
+		sent := &Projectile{Kind: kind, bounces: want.bounces, turns: want.turns, power: want.power, life: want.life, target: want.target}
+		taken := &Projectile{Kind: kind, power: usual.power, life: usual.life}
+		taken.setKindState(w, sent.KindState())
+		if got := (state{taken.bounces, taken.turns, taken.power, taken.life, taken.target}); got != want {
+			t.Errorf("kind %d: got %+v, want %+v", kind, got, want)
 		}
 	}
 }

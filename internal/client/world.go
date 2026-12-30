@@ -353,7 +353,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 			}
 			shots = append(shots, sim.ShotState{
 				ID: p.ID, Serial: p.Serial, Kind: p.Kind, Boosted: p.Boosted,
-				Pos: p.Pos, Start: start, Velocity: p.Velocity, Aux: p.Aux,
+				Pos: p.Pos, Start: start, Velocity: p.Velocity, KindState: p.KindState,
 			})
 		}
 	}

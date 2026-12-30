@@ -180,6 +180,11 @@ Rules:
 - A shot of the server is hidden only if the client has predicted a shot with the same number. `EventLaunch` and
   `EventHit` complete the trails of the shots that were predicted wrong or not at all.
 - `Snapshot.For` leaves out what only the owner of a tank needs, so the reload of others is not sent to a player.
+- `Event.Ref` depends on the type: the number of the shot in `EventShoot` of a tank, the player who fires in
+  `EventLaunch` (0 for other players), the body in `EventHit`, the tank in `EventPickup`, the player in `EventSpawn`
+  and the killer in `EventKill`. Typed events would be clearer, that is work for another branch.
+- `Projectile.KindState` is one number with another meaning for every kind: turns and bounces left of a disk, power of
+  a gauss ray, remaining life of a spark, the player followed by a rocket or a BFG core.
 - Random things (spread, shards, sparks) differ from the server until it confirms them. The shake of a hot minigun is not
   predicted at all.
 

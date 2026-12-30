@@ -2,14 +2,14 @@ package sim
 
 // ShotState is a projectile that a client predicts for its own tank.
 type ShotState struct {
-	ID       uint32
-	Serial   uint32
-	Kind     Kind
-	Boosted  bool
-	Pos      Vec2
-	Start    Vec2
-	Velocity Vec2
-	Aux      float32
+	ID        uint32
+	Serial    uint32
+	Kind      Kind
+	Boosted   bool
+	Pos       Vec2
+	Start     Vec2
+	Velocity  Vec2
+	KindState float32
 }
 
 const (
@@ -152,7 +152,7 @@ func (p *Predictor) Step(c Control) {
 func shotState(q *Projectile) ShotState {
 	return ShotState{
 		ID: q.ID, Serial: q.serial, Kind: q.Kind, Boosted: q.Boosted, Pos: q.Pos, Start: q.start,
-		Velocity: q.Dir.Mul(q.Speed), Aux: q.Aux(),
+		Velocity: q.Dir.Mul(q.Speed), KindState: q.KindState(),
 	}
 }
 
@@ -189,7 +189,7 @@ func (p *Predictor) addShot(s ShotState) *Projectile {
 	if s.Serial != 0 {
 		q.ID = ShotID(s.Serial)
 	}
-	q.setAux(p.w, s.Aux)
+	q.setKindState(p.w, s.KindState)
 	if q.turns > 0 {
 		q.ignore = nil // a disk that comes back hits its own tank
 	}
@@ -197,38 +197,19 @@ func (p *Predictor) addShot(s ShotState) *Projectile {
 	return q
 }
 
-// fire repeats the work of World.loaded without timers of the server. now is
-// the moment of the shot: the time of the timer or the current tick.
-func (p *Predictor) fire(pick *Pickup, now float64) {
-	g := pick.weapon
-	if g.spec.shoot == nil {
-		return
+func (p *Predictor) fire(gun *Pickup, now float64) {
+	w := p.w
+	seed, time, before := w.seed, w.time, len(w.events)
+	w.seed, w.time = shotSeed(gun.tank.ID, gun.tank.tank.shotSerial+1), now
+	if reload, ok := w.shoot(gun); ok {
+		gun.weapon.nextShot = now + float64(reload)
 	}
-	boosted := g.booster != nil
-	length, seriesReload := g.seriesInfo()
-	if g.shots >= length {
-		g.shots = 0
+	w.seed, w.time = seed, time
+	for _, e := range w.events[before:] {
+		if e.Type == EventShoot {
+			p.note(e)
+		}
 	}
-	if !g.trigger && !(g.shots > 0 && g.spec.keepOn != nil && g.spec.keepOn(boosted)) {
-		return
-	}
-	pick.tank.tank.shotSerial++
-	serial := pick.tank.tank.shotSerial
-	p.note(Event{Type: EventShoot, Kind: pick.Kind, Flag: boosted, ID: pick.tank.ID, Ref: serial, Value: float32(g.shots), Pos: pick.Pos, Dir: pick.Dir})
-	seed := p.w.seed
-	p.w.seed = shotSeed(pick.tank.ID, serial)
-	time := p.w.time
-	p.w.time = now
-	g.spec.shoot(p.w, pick, pick.tank, pick.Dir, boosted)
-	p.w.time = time
-	p.w.seed = seed
-	g.shots++
-	reload := seriesReload
-	if g.shots >= length {
-		reload = g.spec.reload(boosted)
-	}
-	g.nextShot = now + float64(reload)
-	g.lastShot = now
 }
 
 func shotSeed(tank, serial uint32) uint32 {

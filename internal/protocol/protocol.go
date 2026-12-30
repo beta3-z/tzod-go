@@ -127,9 +127,9 @@ type Projectile struct {
 
 	// Only the shooter gets these, to predict the projectile. They are zero
 	// for everyone else.
-	Owner  uint32  // player ID
-	Serial uint32  // number of the projectile, see sim.Projectile
-	Aux    float32 // state of some kinds, see sim.Projectile
+	Owner     uint32  // player ID
+	Serial    uint32  // number of the projectile, see sim.Projectile
+	KindState float32 // state of some kinds, see sim.Projectile
 }
 
 // Bits of the byte with the flags of a projectile.
@@ -156,7 +156,7 @@ func (m *Snapshot) For(player uint32) *Snapshot {
 	s.Projectiles = slices.Clone(m.Projectiles)
 	for i := range s.Projectiles {
 		if p := &s.Projectiles[i]; player == 0 || p.Owner != player {
-			p.Owner, p.Serial, p.Aux = 0, 0, 0
+			p.Owner, p.Serial, p.KindState = 0, 0, 0
 		}
 	}
 	s.Events = slices.Clone(m.Events)
@@ -360,7 +360,7 @@ func (m *Snapshot) append(b []byte) []byte {
 		if x.Boosted {
 			flags |= projectileBoosted
 		}
-		own := x.Owner != 0 || x.Serial != 0 || x.Aux != 0
+		own := x.Owner != 0 || x.Serial != 0 || x.KindState != 0
 		if own {
 			flags |= projectileOwn
 		}
@@ -369,7 +369,7 @@ func (m *Snapshot) append(b []byte) []byte {
 		if own {
 			b = le.AppendUint32(b, x.Owner)
 			b = le.AppendUint32(b, x.Serial)
-			b = appendFloat(b, x.Aux)
+			b = appendFloat(b, x.KindState)
 		}
 		return b
 	})
@@ -411,7 +411,7 @@ func (m *Snapshot) read(r *reader) {
 		x.Boosted = flags&projectileBoosted != 0
 		x.Pos, x.Velocity = r.vec(), r.vec()
 		if flags&projectileOwn != 0 {
-			x.Owner, x.Serial, x.Aux = r.uint32(), r.uint32(), r.float()
+			x.Owner, x.Serial, x.KindState = r.uint32(), r.uint32(), r.float()
 		}
 		return x
 	})

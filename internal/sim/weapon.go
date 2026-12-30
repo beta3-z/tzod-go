@@ -400,34 +400,39 @@ func (w *World) pull(p *Pickup, on bool) {
 	}
 }
 
-// loaded is called when the gun is ready to shoot.
 func (w *World) loaded(p *Pickup) {
 	g := p.weapon
 	if p.dead || !p.attached {
 		return
 	}
-	boosted := g.booster != nil
 	g.loading = nil
 	g.nextShot = 0
+	if reload, ok := w.shoot(p); ok {
+		g.loading = w.after(reload, func() { w.loaded(p) })
+		g.nextShot = w.time + float64(reload)
+	}
+}
+
+func (w *World) shoot(p *Pickup) (reload float32, ok bool) {
+	g := p.weapon
+	boosted := g.booster != nil
 	length, seriesReload := g.seriesInfo()
 	if g.shots >= length {
 		g.shots = 0
 	}
 	if !g.trigger && !(g.shots > 0 && g.spec.keepOn != nil && g.spec.keepOn(boosted)) {
-		return
+		return 0, false
 	}
 
 	p.tank.tank.shotSerial++
 	w.emit(Event{Type: EventShoot, Kind: p.Kind, Flag: boosted, ID: p.tank.ID, Ref: p.tank.tank.shotSerial, Value: float32(g.shots), Pos: p.Pos, Dir: p.Dir})
 	g.spec.shoot(w, p, p.tank, p.Dir, boosted)
 	g.shots++
-	reload := seriesReload
-	if g.shots >= length {
-		reload = g.spec.reload(boosted)
-	}
-	g.loading = w.after(reload, func() { w.loaded(p) })
-	g.nextShot = w.time + float64(reload)
 	g.lastShot = w.time
+	if g.shots >= length {
+		return g.spec.reload(boosted), true
+	}
+	return seriesReload, true
 }
 
 // ReloadTime returns the seconds until the weapon of a body can fire again.

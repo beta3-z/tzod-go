@@ -301,8 +301,8 @@ func TestImpossiblePredictionData(t *testing.T) {
 	nan, inf := float32(math.NaN()), float32(math.Inf(1))
 	for _, x := range []float32{nan, inf, -1, 1e30} {
 		for name, s := range map[string]*protocol.Snapshot{
-			"reload": {Bodies: []sim.BodyState{{Reload: x}}},
-			"aux":    {Projectiles: []protocol.Projectile{{Aux: x}}},
+			"reload":     {Bodies: []sim.BodyState{{Reload: x}}},
+			"kind state": {Projectiles: []protocol.Projectile{{KindState: x}}},
 		} {
 			if g.check(s) == nil {
 				t.Errorf("%s %v is accepted", name, x)
@@ -312,7 +312,7 @@ func TestImpossiblePredictionData(t *testing.T) {
 	if g.check(&protocol.Snapshot{Tick: 1 << 60}) == nil {
 		t.Error("a huge tick is accepted")
 	}
-	if err := g.check(&protocol.Snapshot{Tick: 1 << 30, Bodies: []sim.BodyState{{Reload: 3.7}}, Projectiles: []protocol.Projectile{{Aux: 60}}}); err != nil {
+	if err := g.check(&protocol.Snapshot{Tick: 1 << 30, Bodies: []sim.BodyState{{Reload: 3.7}}, Projectiles: []protocol.Projectile{{KindState: 60}}}); err != nil {
 		t.Error(err)
 	}
 }
