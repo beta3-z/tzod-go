@@ -32,7 +32,7 @@ type BodyState struct {
 	Charge     float32
 	Flags      BodyFlags
 	Shots      uint16
-	Reload     float32
+	Reload     float64
 	ShotSerial uint32
 	ProjSerial uint32
 }

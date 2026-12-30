@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	TickRate  = 60
-	Step      = 1.0 / TickRate
-	BlockSize = 32
+	TickRate    = 60
+	Step        = 1.0 / TickRate
+	tickSeconds = float64(float32(Step))
+	BlockSize   = 32
 
 	cellSize     = 4 * BlockSize
 	maxBlocks    = 512
@@ -109,6 +110,7 @@ type World struct {
 	events    []Event
 	touched   map[uint32]struct{}
 	ghost     bool
+	oneSeed   bool
 	stepping  bool
 }
 
@@ -420,6 +422,25 @@ func (w *World) random() int {
 	return int(w.seed >> 16)
 }
 
+func (w *World) seeded(owner, serial uint32, run func()) {
+	if w.oneSeed {
+		run()
+		return
+	}
+	common := w.seed
+	w.seed = scramble(scramble(owner) + serial)
+	run()
+	w.seed = common
+}
+
+func scramble(x uint32) uint32 {
+	x ^= x >> 16
+	x *= 0x85ebca6b
+	x ^= x >> 13
+	x *= 0xc2b2ae35
+	return x ^ x>>16
+}
+
 func (w *World) randomFloat(limit float32) float32 { return float32(w.random()) / 0xffff * limit }
 
 func (w *World) randomVec(length float32) Vec2 {
@@ -432,7 +453,7 @@ func (w *World) Step() {
 	w.stepping = true
 	w.driveBots()
 
-	now := w.time + float64(float32(dt))
+	now := w.time + tickSeconds
 	w.runTimers(now)
 	w.time = now
 

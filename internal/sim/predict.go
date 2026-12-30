@@ -22,9 +22,9 @@ const (
 
 type shotKey struct{ id, serial uint32 }
 
-func (p *Predictor) Sync(tick uint64, shots []ShotState, trigger bool, reload float32) {
+func (p *Predictor) Sync(tick uint64, shots []ShotState, applied Control, reload float64) {
 	p.w.tick = tick
-	p.w.time = float64(tick) * float64(Step)
+	p.w.time = float64(tick) * tickSeconds
 	p.w.projectiles = nil
 	p.w.events = nil
 	p.notify = nil
@@ -33,10 +33,11 @@ func (p *Predictor) Sync(tick uint64, shots []ShotState, trigger bool, reload fl
 		if gun := b.tank.weapon; gun != nil {
 			g := gun.weapon
 			g.loading = nil
-			g.trigger = trigger
+			g.trigger = applied.Attack
+			g.gun.aim(applied)
 			g.nextShot = 0
 			if reload > 0 {
-				g.nextShot = p.w.time + float64(reload)
+				g.nextShot = p.w.time + reload
 			}
 			g.lastShot = p.w.time
 			gun.Pos = b.Pos
@@ -73,7 +74,7 @@ func (p *Predictor) TakeEvents() []Event {
 
 func (p *Predictor) Step(c Control) {
 	p.w.tick++
-	p.w.time = float64(p.w.tick) * float64(Step)
+	p.w.time = float64(p.w.tick) * tickSeconds
 	p.ends = nil
 	b := p.own
 	if b == nil {
@@ -111,24 +112,16 @@ func (p *Predictor) Step(c Control) {
 			gun.Dir = b.Dir.Rotate(Direction(r.angle))
 			p.w.pull(gun, c.Attack)
 			r.step(Step)
-			if c.RotateWeapon {
-				r.rotateTo(c.WeaponAngle)
-			} else {
-				r.stop()
-			}
+			r.aim(c)
 		default:
-			r.step(Step)
-			if c.RotateWeapon {
-				r.rotateTo(c.WeaponAngle)
-			} else {
-				r.stop()
-			}
-			gun.Dir = b.Dir.Rotate(Direction(r.angle))
 			g := gun.weapon
 			g.trigger = c.Attack
 			if g.nextShot == 0 && g.trigger {
 				p.fire(gun, p.w.time)
 			}
+			r.step(Step)
+			r.aim(c)
+			gun.Dir = b.Dir.Rotate(Direction(r.angle))
 		}
 	}
 	p.w.resolveContacts()
@@ -183,26 +176,18 @@ func (p *Predictor) addShot(s ShotState) *Projectile {
 
 func (p *Predictor) fire(gun *Pickup, now float64) {
 	w := p.w
-	seed, time, before := w.seed, w.time, len(w.events)
-	w.seed, w.time = shotSeed(gun.tank.ID, gun.tank.tank.shotSerial+1), now
+	time, before := w.time, len(w.events)
+	w.time = now
 	if reload, ok := w.shoot(gun); ok {
 		gun.weapon.nextShot = now + float64(reload)
 	}
-	w.seed, w.time = seed, time
+	w.time = time
 	for _, e := range w.events[before:] {
 		if e.Type == EventShoot {
 			p.note(e)
 		}
 	}
 	w.events = w.events[:before]
-}
-
-func shotSeed(tank, serial uint32) uint32 {
-	seed := tank*0x9e3779b1 ^ serial*0x85ebca6b
-	if seed == 0 {
-		return 1
-	}
-	return seed
 }
 
 func (p *Predictor) Reported(e Event, tick uint64) bool {

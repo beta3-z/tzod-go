@@ -149,8 +149,8 @@ func TestSnapshotForPlayer(t *testing.T) {
 		if other.Bodies[0] != (sim.BodyState{ID: 1, PlayerID: 3}) || other.Projectiles[0] != (Projectile{ID: 5}) {
 			t.Errorf("player %d gets %+v", player, other)
 		}
-		if n := len(Encode(other)); n != full-26 {
-			t.Errorf("%d bytes instead of %d", n, full-26)
+		if n := len(Encode(other)); n != full-30 {
+			t.Errorf("%d bytes instead of %d", n, full-30)
 		}
 	}
 	if s.Bodies[0].Shots != 1 || s.Projectiles[0].Owner != 3 {

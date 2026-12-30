@@ -275,7 +275,7 @@ func shootMinigun(w *World, p *Pickup, b *Body, dir Vec2, boosted bool) {
 	spread := g.heat * spreadMinigun / MinigunCooling
 	a := dir.Rotate(Direction(w.randomFloat(spread*2) - spread))
 	a = a.Mul(1 - w.randomFloat(0.2))
-	if !boosted && w.randomFloat(MinigunCooling*5) < g.heat-MinigunCooling*0.2 && !w.ghost {
+	if !boosted && w.randomFloat(MinigunCooling*5) < g.heat-MinigunCooling*0.2 {
 		b.dyn.momentum += 3000 * (w.randomFloat(1) - 0.5)
 	}
 	w.launch(KindBullet, p.Pos.Add(a.Mul(18)), a.Mul(speedBullet), b, b.tank.player, boosted)
@@ -416,7 +416,7 @@ func (w *World) shoot(p *Pickup) (reload float32, ok bool) {
 
 	p.tank.tank.shotSerial++
 	w.emit(Event{Type: EventShoot, Kind: p.Kind, Flag: boosted, ID: p.tank.ID, Ref: p.tank.tank.shotSerial, Value: float32(g.shots), Pos: p.Pos, Dir: p.Dir, Owner: p.tank.tank.player.ID})
-	g.spec.shoot(w, p, p.tank, p.Dir, boosted)
+	w.seeded(p.tank.ID, p.tank.tank.shotSerial, func() { g.spec.shoot(w, p, p.tank, p.Dir, boosted) })
 	g.shots++
 	g.lastShot = w.time
 	if g.shots >= length {
@@ -425,7 +425,7 @@ func (w *World) shoot(p *Pickup) (reload float32, ok bool) {
 	return seriesReload, true
 }
 
-func (w *World) ReloadTime(b *Body) float32 {
+func (w *World) ReloadTime(b *Body) float64 {
 	if b.tank == nil || b.tank.weapon == nil {
 		return 0
 	}
@@ -433,7 +433,7 @@ func (w *World) ReloadTime(b *Body) float32 {
 	if g.loading == nil {
 		return 0
 	}
-	return float32(max(0, g.nextShot-w.time))
+	return max(math.SmallestNonzeroFloat64, g.nextShot-w.time)
 }
 
 func (w *World) State(b *Body) BodyState {
@@ -462,11 +462,7 @@ func (w *World) stepWeapon(p *Pickup, dt float32) {
 		return
 	}
 	g.gun.step(dt)
-	if c := &p.tank.tank.control; c.RotateWeapon {
-		g.gun.rotateTo(c.WeaponAngle)
-	} else {
-		g.gun.stop()
-	}
+	g.gun.aim(p.tank.tank.control)
 	p.Dir = p.tank.Dir.Rotate(Direction(g.gun.angle))
 	if p.Kind == KindRam {
 		w.stepRam(p, dt)

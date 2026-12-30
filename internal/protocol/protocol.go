@@ -11,7 +11,7 @@ import (
 	"tzod/internal/sim"
 )
 
-const Version = 8
+const Version = 9
 
 type Message interface {
 	kind() byte
@@ -433,7 +433,7 @@ func appendBody(b []byte, x sim.BodyState) []byte {
 		return b
 	}
 	b = le.AppendUint16(b, x.Shots)
-	b = appendFloat(b, x.Reload)
+	b = le.AppendUint64(b, math.Float64bits(x.Reload))
 	b = le.AppendUint32(b, x.ShotSerial)
 	return le.AppendUint32(b, x.ProjSerial)
 }
@@ -447,7 +447,7 @@ func (r *reader) body() sim.BodyState {
 		Aim: r.float(), AimSpeed: r.float(), Charge: r.float(),
 	}
 	if r.bool() {
-		x.Shots, x.Reload, x.ShotSerial, x.ProjSerial = r.uint16(), r.float(), r.uint32(), r.uint32()
+		x.Shots, x.Reload, x.ShotSerial, x.ProjSerial = r.uint16(), math.Float64frombits(r.uint64()), r.uint32(), r.uint32()
 	}
 	return x
 }

@@ -161,7 +161,7 @@ func TestMatchLikeOriginal(t *testing.T) {
 			difficulty, _ := strconv.Atoi(parts[2])
 			seed, _ := strconv.Atoi(parts[3])
 			w := loadWorld(t, parts[0])
-			w.seed = uint32(seed)
+			w.seed, w.oneSeed = uint32(seed), true
 
 			input := &World{seed: uint32(seed)}
 			controls := make([]Control, count)
@@ -234,7 +234,7 @@ func TestRangeLikeOriginal(t *testing.T) {
 			kind := KindByClass(parts[0])
 			seed, _ := strconv.Atoi(parts[2])
 			w := emptyWorldSize(t, 32)
-			w.seed = uint32(seed)
+			w.seed, w.oneSeed = uint32(seed), true
 			w.spawns = []*SpawnPoint{{Pos: Vec2{208, 528}, Dir: Vec2{1, 0}}, {Pos: Vec2{720, 528}, Dir: Vec2{1, 0}}}
 			for i := range 12 {
 				if i != 5 && i != 6 {

@@ -310,13 +310,20 @@ func (w *World) turnDisk(p *Projectile, hit, normal Vec2) {
 		shards, angle = 11, math.Pi/4
 	}
 	from := normal.Angle() - angle
-	for i := range shards {
-		dir := Direction(from + w.randomFloat(2*angle))
-		var serial uint32
-		if p.serial != 0 {
-			serial = shardSerial(p.serial, p.turns, i)
+	scatter := func() {
+		for i := range shards {
+			dir := Direction(from + w.randomFloat(2*angle))
+			var serial uint32
+			if p.serial != 0 {
+				serial = shardSerial(p.serial, p.turns, i)
+			}
+			w.launchNumbered(serial, KindBullet, p.Pos, dir.Mul(w.randomFloat(2000)+3000), nil, p.owner, p.Boosted)
 		}
-		w.launchNumbered(serial, KindBullet, p.Pos, dir.Mul(w.randomFloat(2000)+3000), nil, p.owner, p.Boosted)
+	}
+	if p.serial == 0 {
+		scatter()
+	} else {
+		w.seeded(p.OwnerID(), shardSerial(p.serial, p.turns, 0), scatter)
 	}
 	if !last {
 		p.bounces--

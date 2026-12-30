@@ -154,3 +154,11 @@ func (r *rotator) brakeThenTurn(t, as float32) {
 	r.velocity = 0
 	r.step(t - stop)
 }
+
+func (r *rotator) aim(c Control) {
+	if c.RotateWeapon {
+		r.rotateTo(c.WeaponAngle)
+	} else {
+		r.stop()
+	}
+}

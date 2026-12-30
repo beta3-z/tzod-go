@@ -87,7 +87,7 @@ func TestPredictorFollowsShots(t *testing.T) {
 				const delay, total = 9, 300
 				controls := make([]Control, total+1)
 				states := make([]BodyState, total+1)
-				reloads := make([]float32, total+1)
+				reloads := make([]float64, total+1)
 				shotsAt := make([][]ShotState, total+1)
 				shotTicks := map[uint32]int{}
 				states[0] = w.State(tank)
@@ -119,7 +119,7 @@ func TestPredictorFollowsShots(t *testing.T) {
 					if !pred.Own(tank.ID) {
 						t.Fatal("the tank is lost")
 					}
-					pred.Sync(uint64(T), shotsAt[T], controls[T].Attack, reloads[T])
+					pred.Sync(uint64(T), shotsAt[T], controls[T], reloads[T])
 					if class == "weap_minigun" {
 						got := pred.own.tank.weapon.weapon.heat
 						want := states[T].Charge * MinigunCooling
@@ -225,7 +225,7 @@ func TestPredictorShotIDs(t *testing.T) {
 	pred.SetClass(pl.ID, DefaultTankClass)
 	pred.Set(tank.State())
 	pred.Own(tank.ID)
-	pred.Sync(w.Tick(), nil, false, 0)
+	pred.Sync(w.Tick(), nil, Control{Attack: false}, 0)
 
 	c := Control{Attack: true}
 	for range 20 {
@@ -251,7 +251,7 @@ func TestPredictorShotIDs(t *testing.T) {
 	if muzzle == 0 {
 		t.Fatal("no rockets are in flight")
 	}
-	pred.Sync(w.Tick(), ownShotStates(w, pl), c.Attack, w.ReloadTime(pl.Tank()))
+	pred.Sync(w.Tick(), ownShotStates(w, pl), c, w.ReloadTime(pl.Tank()))
 	for range 6 {
 		pred.Step(c)
 	}
@@ -294,7 +294,7 @@ func predictTank(t *testing.T, weapon Kind) (*Predictor, BodyState) {
 func TestHostileTimes(t *testing.T) {
 	for _, tick := range []uint64{1 << 53, 1<<60 + 120, math.MaxUint64 - 10} {
 		p, _ := predictTank(t, KindZippo)
-		p.Sync(tick, nil, true, 0.01)
+		p.Sync(tick, nil, Control{Attack: true}, 0.01)
 		for range 300 {
 			p.Step(Control{Attack: true})
 		}
@@ -328,7 +328,7 @@ func TestShotsEndWhereTheyHit(t *testing.T) {
 			tank := pl.Tank()
 			pred.Set(tank.State())
 			pred.Own(tank.ID)
-			pred.Sync(w.Tick(), ownShotStates(w, pl), true, w.ReloadTime(tank))
+			pred.Sync(w.Tick(), ownShotStates(w, pl), Control{Attack: true}, w.ReloadTime(tank))
 			pred.Step(Control{Attack: true})
 			for _, s := range pred.TakeEnded() {
 				ends[s.Serial] = s.Pos
@@ -363,29 +363,142 @@ func TestShotsEndWhereTheyHit(t *testing.T) {
 	}
 }
 
-func TestMinigunShakeIsNotGuessed(t *testing.T) {
-	p, s := predictTank(t, KindMinigun)
-	s.Charge = 1
-	p.Set(s)
-	p.Sync(1, nil, true, 0)
-	for range 300 {
-		p.Step(Control{Attack: true})
+func armedByMap(t *testing.T, class string, boosted bool) (*World, *Predictor, *Player) {
+	t.Helper()
+	m := loadPredictorMap(t)
+	m.Objects = append(m.Objects, mapfile.NewObject(class).With("x", mapfile.Float(200)).With("y", mapfile.Float(200)))
+	id := uint32(len(m.Objects))
+	w, err := NewWorld(m, 5)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got, _ := p.State(); got.Dir != s.Dir {
-		t.Errorf("the tank has turned to %v", got.Dir)
+	p, err := NewPredictor(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := w.AddPlayer("tester", DefaultTankClass, "", 0)
+	p.SetClass(pl.ID, DefaultTankClass)
+	w.respawn(pl)
+	if err := w.Equip(pl.Tank(), w.Pickups()[id]); err != nil {
+		t.Fatal(err)
+	}
+	if boosted {
+		booster, err := w.Create("pu_booster", pl.Tank().Pos)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Equip(pl.Tank(), booster.(*Pickup)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return w, p, pl
+}
+
+func TestPredictedShotsFlyLikeReal(t *testing.T) {
+	const lag, ticks = 9, 900
+	for _, class := range []string{
+		"weap_rockets", "weap_autocannon", "weap_cannon", "weap_plazma", "weap_gauss", "weap_bfg", "weap_ripper", "weap_minigun",
+	} {
+		for _, boosted := range []bool{false, true} {
+			w, p, pl := armedByMap(t, class, boosted)
+			control := func(tick int) Control {
+				return Control{
+					Steering: Direction(float32(tick/90) * 1.7), Gas: 0.6, RotateWeapon: true, WeaponAngle: float32(tick / 60),
+					Attack: tick/40%4 != 3,
+				}
+			}
+			type snapshot struct {
+				tank  BodyState
+				shots []ShotState
+			}
+			history := make([]snapshot, ticks+1)
+			for tick := 1; tick <= ticks; tick++ {
+				w.SetControl(pl, control(tick))
+				w.Step()
+				tank := pl.Tank()
+				tank.Health, tank.HealthMax = 1e6, 1e6
+				history[tick] = snapshot{w.State(tank), ownShotStates(w, pl)}
+			}
+			compared, far, worst, turned := 0, 0, float32(0), float32(0)
+			for now := 30; now+lag <= ticks; now += 2 {
+				from := history[now]
+				p.Set(from.tank)
+				p.Own(from.tank.ID)
+				p.Sync(uint64(now), from.shots, control(now), from.tank.Reload)
+				for i := 1; i <= lag; i++ {
+					p.Step(control(now + i))
+				}
+				state, _ := p.State()
+				turned = max(turned, abs(state.Dir.Cross(history[now+lag].tank.Dir)))
+				real := map[uint32]ShotState{}
+				for _, s := range history[now+lag].shots {
+					real[s.Serial] = s
+				}
+				for _, s := range p.Shots() {
+					if r, ok := real[s.Serial]; ok && s.Serial > from.tank.ProjSerial {
+						compared++
+						shift := r.Pos.Sub(s.Pos).Len()
+						worst = max(worst, shift)
+						if shift > 1 {
+							far++
+						}
+					}
+				}
+			}
+			t.Logf("%s, boosted %v: %d compared, %d far, worst shift %.2f pixels, worst turn of the tank %.4f", class, boosted, compared, far, worst, turned)
+			ownDisksPushTheTank := class == "weap_ripper"
+			switch {
+			case compared == 0:
+				t.Errorf("%s, boosted %v: nothing to compare", class, boosted)
+			case ownDisksPushTheTank && far*20 > compared:
+				t.Errorf("%s, boosted %v: %d of %d shots are predicted wrong", class, boosted, far, compared)
+			case !ownDisksPushTheTank && (worst > 1 || turned > 0.001):
+				t.Errorf("%s, boosted %v: a shot is predicted %.1f pixels away, the tank is turned by %.4f", class, boosted, worst, turned)
+			}
+		}
+	}
+}
+
+func TestSpreadHasNoPattern(t *testing.T) {
+	const shots = 20000
+	w := loadWorld(t, "dm1")
+	for _, tank := range []uint32{1, 2, 500, 501} {
+		var list []float64
+		for serial := range uint32(shots) {
+			w.seeded(tank, serial, func() { list = append(list, float64(w.randomFloat(2))-1) })
+		}
+		for _, step := range []int{1, 2, 3, 30} {
+			var product float64
+			for i := range len(list) - step {
+				product += list[i] * list[i+step]
+			}
+			if c := 3 * product / float64(len(list)-step); math.Abs(c) > 0.03 {
+				t.Errorf("tank %d: shots %d apart are alike, correlation %.3f", tank, step, c)
+			}
+		}
+		const parts = 20
+		var count [parts]int
+		for _, x := range list {
+			count[min(parts-1, int((x+1)/2*parts))]++
+		}
+		for i, n := range count {
+			if n < shots/parts*85/100 || n > shots/parts*115/100 {
+				t.Errorf("tank %d: %d shots in part %d, want about %d", tank, n, i, shots/parts)
+			}
+		}
 	}
 }
 
 func TestShotsOutliveTheTank(t *testing.T) {
 	p, s := predictTank(t, KindRockets)
-	p.Sync(1, nil, true, 0)
+	p.Sync(1, nil, Control{Attack: true}, 0)
 	p.Step(Control{Attack: true})
 	shots := p.Shots()
 	if len(shots) != 1 {
 		t.Fatalf("%d shots", len(shots))
 	}
 	p.Remove(s.ID)
-	p.Sync(2, shots, false, 0)
+	p.Sync(2, shots, Control{Attack: false}, 0)
 	p.Step(Control{Attack: true})
 	after := p.Shots()
 	if len(after) != 1 || after[0].ID != shots[0].ID || after[0].Pos == shots[0].Pos {
@@ -413,7 +526,7 @@ func TestRocketFollowsOnlyItsTarget(t *testing.T) {
 	rocket := ShotState{ID: 5, Serial: 1, Kind: KindRocket, Boosted: true, Pos: own.Pos, Velocity: Vec2{speedRocket, 0}}
 	for _, target := range []uint32{0, enemy.PlayerID} {
 		rocket.KindState = float32(target)
-		p.Sync(1, []ShotState{rocket}, false, 0)
+		p.Sync(1, []ShotState{rocket}, Control{Attack: false}, 0)
 		p.Step(Control{})
 		if turned := p.Shots()[0].Velocity.Y != 0; turned != (target != 0) {
 			t.Errorf("target %d, turned %v", target, turned)
@@ -487,7 +600,7 @@ func TestHeatAfterPause(t *testing.T) {
 			state := w.State(tank)
 			p.Set(state)
 			p.Own(tank.ID)
-			p.Sync(w.Tick(), nil, pause == 0, state.Reload)
+			p.Sync(w.Tick(), nil, Control{Attack: pause == 0}, state.Reload)
 			for tick := range 9 {
 				run(1, true)
 				p.Step(Control{Attack: true})
@@ -512,7 +625,7 @@ func TestPredictedDisksBounceLikeReal(t *testing.T) {
 		for serial := range uint32(200) {
 			s.ShotSerial = serial
 			p.Set(s)
-			p.Sync(1, nil, true, 0)
+			p.Sync(1, nil, Control{Attack: true}, 0)
 			p.Step(Control{Attack: true})
 			disk := p.w.projectiles[0]
 			seen[disk.bounces+disk.turns] = true
@@ -564,7 +677,7 @@ func TestKindStateSurvivesTheNetwork(t *testing.T) {
 
 func TestFireLeavesNoTraces(t *testing.T) {
 	p, _ := predictTank(t, KindAutoCannon)
-	p.Sync(1, nil, true, 0)
+	p.Sync(1, nil, Control{Attack: true}, 0)
 	seed, now := p.w.seed, p.w.time
 	p.fire(p.own.tank.weapon, now+0.01)
 	if len(p.w.projectiles) != 1 || len(p.TakeEvents()) != 1 {
@@ -579,7 +692,7 @@ func TestRefusedShotDoesNotHideTheNext(t *testing.T) {
 	p, s := predictTank(t, KindPlasma)
 	fire := func(tick uint64) int {
 		p.Set(s)
-		p.Sync(tick, nil, false, 0)
+		p.Sync(tick, nil, Control{Attack: false}, 0)
 		p.Step(Control{Attack: true})
 		return len(p.TakeEvents())
 	}
@@ -587,7 +700,7 @@ func TestRefusedShotDoesNotHideTheNext(t *testing.T) {
 		t.Fatalf("%d shots", n)
 	}
 	p.Set(s)
-	p.Sync(10, nil, false, 0)
+	p.Sync(10, nil, Control{Attack: false}, 0)
 	p.Step(Control{})
 	if n := len(p.Shots()); n != 0 {
 		t.Errorf("%d projectiles that the server does not have", n)

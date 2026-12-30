@@ -101,7 +101,7 @@ type game struct {
 	own       sim.BodyState
 	alive     bool
 	slip      sim.Vec2
-	attack    bool
+	applied   sim.Control
 	ownIDs    map[uint32]bool
 
 	effects  effects
@@ -314,7 +314,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 	shownAt := g.own.Pos.Add(g.slip)
 	wasAlive := g.alive
 	g.alive = false
-	var reload float32
+	var reload float64
 	for _, b := range s.Bodies {
 		g.predictor.Set(b)
 		if b.Kind == sim.KindTank && b.PlayerID == g.me {
@@ -324,7 +324,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 		}
 	}
 	for len(g.pending) > 0 && g.pending[0].Seq <= s.InputSeq {
-		g.attack = g.pending[0].Control.Attack
+		g.applied = g.pending[0].Control
 		g.pending = g.pending[1:]
 	}
 	if !g.alive {
@@ -348,7 +348,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 			})
 		}
 	}
-	g.predictor.Sync(s.Tick, shots, g.attack, reload)
+	g.predictor.Sync(s.Tick, shots, g.applied, reload)
 	for _, in := range g.pending {
 		g.predictor.Step(in.Control)
 		g.takePredicted()

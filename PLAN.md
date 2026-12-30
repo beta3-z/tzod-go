@@ -10,7 +10,7 @@ stage, and update this file at the end.
 
 ## State
 
-All stages are done, the menu is new, maps are sent to players who do not have them, and a server may have a password. The client predicts its own shots and corrects them with each snapshot; the wire format is version 8. Left: the small things from "What else can be done", and checks by a human: how the controls feel and how it sounds.
+All stages are done, the menu is new, maps are sent to players who do not have them, and a server may have a password. The client predicts its own shots and corrects them with each snapshot; the wire format is version 9. Left: the small things from "What else can be done", and checks by a human: how the controls feel and how it sounds.
 
 ## Decisions
 
@@ -178,7 +178,7 @@ Rules:
 - Passwords are not saved in the settings and not taken from arguments: other users of the computer see those.
 
 ### 2026-12-30, prediction of the own shots
-- Protocol version 8. `sim/predict.go` repeats the weapon and the projectiles of the own tank, also after its death.
+- Protocol version 9. `sim/predict.go` repeats the weapon and the projectiles of the own tank, also after its death.
   Copies from the server are never drawn. Hits, damage and explosions still come from the server.
 - Shots and projectiles are matched by serial numbers, not by ticks. Shards of a disk get theirs from the disk
   (`shardSerial`), so nobody has to count them.
@@ -193,8 +193,11 @@ Rules:
   and the killer in `EventKill`. Typed events would be clearer, that is work for another branch.
 - `Projectile.KindState` is one number with another meaning for every kind: turns and bounces left of a disk, power of
   a gauss ray, remaining life of a spark, the player followed by a rocket or a BFG core.
-- Random things (spread, shards, sparks) differ from the server until it confirms them. The shake of a hot minigun is not
-  predicted at all.
+- The spread of a shot depends only on the tank and the number of the shot (`World.seeded`), so the server and the client
+  get the same one, as well as the shake of a hot minigun and the shards of a disk. Only the sparks of a flamethrower
+  differ until the server confirms them. The original has one generator for everything: `World.oneSeed` keeps that for
+  the tests that compare with it.
+- The time until the next shot is sent as float64: many reloads are whole numbers of ticks, and float32 misses the tick.
 
 ### 2026-12-29, review of the editor and of sending maps
 - Keys that change the map stop dragging (`editor.letGo`). The draft that is tried from the editor lives until the

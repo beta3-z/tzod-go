@@ -555,7 +555,7 @@ func TestImpossiblePredictionData(t *testing.T) {
 	nan, inf := float32(math.NaN()), float32(math.Inf(1))
 	for _, x := range []float32{nan, inf, -1, 1e30} {
 		for name, s := range map[string]*protocol.Snapshot{
-			"reload":     {Bodies: []sim.BodyState{{Reload: x}}},
+			"reload":     {Bodies: []sim.BodyState{{Reload: float64(x)}}},
 			"kind state": {Projectiles: []protocol.Projectile{{KindState: x}}},
 		} {
 			if g.check(s) == nil {
