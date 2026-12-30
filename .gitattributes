@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.map binary
+*.ogg binary
+*.tga binary
+*.tzod binary
+*.wav binary
