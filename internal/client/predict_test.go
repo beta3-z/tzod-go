@@ -346,6 +346,8 @@ func (d *delayed[T]) take(now int) (x T, ok bool) {
 type tickSession struct {
 	classes  []string
 	down, up func() int
+	lost     func() bool
+	queue    *server.InputQueue
 	attack   func(tick int) bool
 	watch    func(g *game)
 	drive    bool
@@ -367,8 +369,15 @@ func (c tickSession) play(t *testing.T, ticks int) (fired, seen int) {
 	var events []sim.Event
 	var removed []sim.Removed
 	for now := range ticks {
-		if in, ok := inputs.take(now); ok {
-			applied = in
+		for in, ok := inputs.take(now); ok; in, ok = inputs.take(now) {
+			if c.queue == nil {
+				applied = in
+				break
+			}
+			c.queue.Add(in)
+		}
+		if c.queue != nil {
+			applied = c.queue.Next()
 		}
 		w.SetControl(pl, applied.Control)
 		w.Step()
@@ -419,7 +428,9 @@ func (c tickSession) play(t *testing.T, ticks int) (fired, seen int) {
 			control.RotateWeapon, control.WeaponAngle = true, float32(now/60)
 		}
 		in := g.control(control)
-		inputs.put(in, now+1+c.up())
+		if c.lost == nil || !c.lost() {
+			inputs.put(in, now+1+c.up())
+		}
 		g.step()
 		seen += tankFlashes(g)
 		if c.watch != nil {
