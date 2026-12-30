@@ -102,6 +102,15 @@ func (p *Predictor) Step(c Control) {
 		p.w.burnAround(gun, Step)
 	}
 
+	turnGun := func() {
+		gun.weapon.gun.step(Step)
+		gun.weapon.gun.aim(c)
+		gun.Dir = b.Dir.Rotate(Direction(gun.weapon.gun.angle))
+	}
+	gunFirst := gun != nil && gun.Kind != KindRam && gun.weapon.first
+	if gunFirst {
+		turnGun()
+	}
 	b.drive()
 	p.w.moveBody(b, Step)
 	if gun != nil {
@@ -119,9 +128,9 @@ func (p *Predictor) Step(c Control) {
 			if g.nextShot == 0 && g.trigger {
 				p.fire(gun, p.w.time)
 			}
-			r.step(Step)
-			r.aim(c)
-			gun.Dir = b.Dir.Rotate(Direction(r.angle))
+			if !gunFirst {
+				turnGun()
+			}
 		}
 	}
 	p.w.resolveContacts()

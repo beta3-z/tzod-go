@@ -363,7 +363,7 @@ func TestShotsEndWhereTheyHit(t *testing.T) {
 	}
 }
 
-func armedByMap(t *testing.T, class string, boosted bool) (*World, *Predictor, *Player) {
+func armed(t *testing.T, class string, boosted, byScript bool) (*World, *Predictor, *Player) {
 	t.Helper()
 	m := loadPredictorMap(t)
 	m.Objects = append(m.Objects, mapfile.NewObject(class).With("x", mapfile.Float(200)).With("y", mapfile.Float(200)))
@@ -379,7 +379,15 @@ func armedByMap(t *testing.T, class string, boosted bool) (*World, *Predictor, *
 	pl := w.AddPlayer("tester", DefaultTankClass, "", 0)
 	p.SetClass(pl.ID, DefaultTankClass)
 	w.respawn(pl)
-	if err := w.Equip(pl.Tank(), w.Pickups()[id]); err != nil {
+	gun := w.Pickups()[id]
+	if byScript {
+		late, err := w.Create(class, pl.Tank().Pos)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gun = late.(*Pickup)
+	}
+	if err := w.Equip(pl.Tank(), gun); err != nil {
 		t.Fatal(err)
 	}
 	if boosted {
@@ -395,67 +403,154 @@ func armedByMap(t *testing.T, class string, boosted bool) (*World, *Predictor, *
 }
 
 func TestPredictedShotsFlyLikeReal(t *testing.T) {
-	const lag, ticks = 9, 900
 	for _, class := range []string{
 		"weap_rockets", "weap_autocannon", "weap_cannon", "weap_plazma", "weap_gauss", "weap_bfg", "weap_ripper", "weap_minigun",
 	} {
 		for _, boosted := range []bool{false, true} {
-			w, p, pl := armedByMap(t, class, boosted)
-			control := func(tick int) Control {
-				return Control{
-					Steering: Direction(float32(tick/90) * 1.7), Gas: 0.6, RotateWeapon: true, WeaponAngle: float32(tick / 60),
-					Attack: tick/40%4 != 3,
+			for _, byScript := range []bool{false, true} {
+				name := class
+				if boosted {
+					name += ", boosted"
 				}
-			}
-			type snapshot struct {
-				tank  BodyState
-				shots []ShotState
-			}
-			history := make([]snapshot, ticks+1)
-			for tick := 1; tick <= ticks; tick++ {
-				w.SetControl(pl, control(tick))
-				w.Step()
-				tank := pl.Tank()
-				tank.Health, tank.HealthMax = 1e6, 1e6
-				history[tick] = snapshot{w.State(tank), ownShotStates(w, pl)}
-			}
-			compared, far, worst, turned := 0, 0, float32(0), float32(0)
-			for now := 30; now+lag <= ticks; now += 2 {
-				from := history[now]
-				p.Set(from.tank)
-				p.Own(from.tank.ID)
-				p.Sync(uint64(now), from.shots, control(now), from.tank.Reload)
-				for i := 1; i <= lag; i++ {
-					p.Step(control(now + i))
+				if byScript {
+					name += ", by script"
 				}
-				state, _ := p.State()
-				turned = max(turned, abs(state.Dir.Cross(history[now+lag].tank.Dir)))
-				real := map[uint32]ShotState{}
-				for _, s := range history[now+lag].shots {
-					real[s.Serial] = s
-				}
-				for _, s := range p.Shots() {
-					if r, ok := real[s.Serial]; ok && s.Serial > from.tank.ProjSerial {
-						compared++
-						shift := r.Pos.Sub(s.Pos).Len()
-						worst = max(worst, shift)
-						if shift > 1 {
-							far++
-						}
-					}
-				}
-			}
-			t.Logf("%s, boosted %v: %d compared, %d far, worst shift %.2f pixels, worst turn of the tank %.4f", class, boosted, compared, far, worst, turned)
-			ownDisksPushTheTank := class == "weap_ripper"
-			switch {
-			case compared == 0:
-				t.Errorf("%s, boosted %v: nothing to compare", class, boosted)
-			case ownDisksPushTheTank && far*20 > compared:
-				t.Errorf("%s, boosted %v: %d of %d shots are predicted wrong", class, boosted, far, compared)
-			case !ownDisksPushTheTank && (worst > 1 || turned > 0.001):
-				t.Errorf("%s, boosted %v: a shot is predicted %.1f pixels away, the tank is turned by %.4f", class, boosted, worst, turned)
+				t.Run(name, func(t *testing.T) { compareShots(t, class, boosted, byScript) })
 			}
 		}
+	}
+}
+
+func compareShots(t *testing.T, class string, boosted, byScript bool) {
+	const lag, ticks = 9, 900
+	w, p, pl := armed(t, class, boosted, byScript)
+	control := func(tick int) Control {
+		return Control{
+			Steering: Direction(float32(tick/90) * 1.7), Gas: 0.6, RotateWeapon: true, WeaponAngle: float32(tick / 60),
+			Attack: tick/40%4 != 3,
+		}
+	}
+	type snapshot struct {
+		tank  BodyState
+		shots []ShotState
+	}
+	history := make([]snapshot, ticks+1)
+	for tick := 1; tick <= ticks; tick++ {
+		w.SetControl(pl, control(tick))
+		w.Step()
+		tank := pl.Tank()
+		tank.Health, tank.HealthMax = 1e6, 1e6
+		history[tick] = snapshot{w.State(tank), ownShotStates(w, pl)}
+	}
+	compared, far, missing, extra := 0, 0, 0, 0
+	var worst, turned, moved float32
+	for now := 30; now+lag <= ticks; now += 2 {
+		from, to := history[now], history[now+lag]
+		p.Set(from.tank)
+		p.Own(from.tank.ID)
+		p.Sync(uint64(now), from.shots, control(now), from.tank.Reload)
+		for i := 1; i <= lag; i++ {
+			p.Step(control(now + i))
+		}
+		state, _ := p.State()
+		turned = max(turned, abs(state.Dir.Cross(to.tank.Dir)))
+		moved = max(moved, state.Pos.Sub(to.tank.Pos).Len())
+		if state.ShotSerial != to.tank.ShotSerial {
+			t.Errorf("tick %d: shot %d is predicted, the server is at %d", now+lag, state.ShotSerial, to.tank.ShotSerial)
+		}
+		real := map[uint32]ShotState{}
+		for _, s := range to.shots {
+			if s.Serial > from.tank.ProjSerial {
+				real[s.Serial] = s
+			}
+		}
+		for _, s := range p.Shots() {
+			if s.Serial <= from.tank.ProjSerial {
+				continue
+			}
+			r, ok := real[s.Serial]
+			if !ok {
+				extra++
+				continue
+			}
+			delete(real, s.Serial)
+			compared++
+			shift := r.Pos.Sub(s.Pos).Len()
+			worst = max(worst, shift)
+			if shift > 1 {
+				far++
+			}
+		}
+		missing += len(real)
+	}
+	t.Logf("%d compared, %d far, %d missing, %d extra, worst shift %.2f pixels, the tank is moved by %.2f, turned by %.4f", compared, far, missing, extra, worst, moved, turned)
+	if compared == 0 {
+		t.Error("nothing to compare")
+	}
+	if ownDisksPushTheTank := class == "weap_ripper"; ownDisksPushTheTank {
+		if (far+missing+extra)*10 > compared {
+			t.Error("too many shots are predicted wrong")
+		}
+		return
+	}
+	mostMoved := float32(1)
+	if ownBlastPushesTheTank := class == "weap_cannon" && boosted; ownBlastPushesTheTank {
+		mostMoved = 4
+	}
+	mostFar, mostLost := 0, 0
+	if firstShotAfterSnapshotMissesTheTurn := byScript; firstShotAfterSnapshotMissesTheTurn {
+		mostFar, mostLost = compared/8, compared/100
+	}
+	if far > mostFar || missing+extra > mostLost || moved > mostMoved || turned > 0.001 {
+		t.Error("the prediction differs from the server")
+	}
+}
+
+func TestFlamesStayInSpread(t *testing.T) {
+	const near, far = 290, 312
+	flames, outside := 0, 0
+	for seed := range uint32(40) {
+		w := loadWorld(t, "dm2")
+		w.seed = seed*7919 + 1
+		for _, b := range w.bodies {
+			if b.dyn == nil {
+				w.remove(b, false, nil)
+			}
+		}
+		w.dropGone()
+		pl := w.AddPlayer("tester", DefaultTankClass, "", 0)
+		w.respawn(pl)
+		tank := pl.Tank()
+		w.moveTo(tank, Vec2{500, 400})
+		tank.Dir = Vec2{1, 0}
+		gun, err := w.Create("weap_zippo", tank.Pos)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Equip(tank, gun.(*Pickup)); err != nil {
+			t.Fatal(err)
+		}
+		_, stray := tank.State().Spread((near + far) / 2)
+		seen := map[uint32]bool{}
+		for range 300 {
+			w.SetControl(pl, Control{Attack: true})
+			w.Step()
+			for _, p := range w.projectiles {
+				way := p.Pos.Sub(tank.Pos)
+				if d := way.Len(); d < near || d > far || seen[p.ID] {
+					continue
+				}
+				seen[p.ID] = true
+				flames++
+				if abs(way.Y) > stray {
+					outside++
+				}
+			}
+		}
+	}
+	t.Logf("%d of %d flames are outside", outside, flames)
+	if flames < 5000 || outside*25 > flames {
+		t.Errorf("%d of %d flames are outside", outside, flames)
 	}
 }
 

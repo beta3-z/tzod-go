@@ -293,6 +293,7 @@ type weapon struct {
 	lastShot float64
 	loading  *timer
 	nextShot float64
+	first    bool
 	muzzle   Vec2
 	heat     float32
 

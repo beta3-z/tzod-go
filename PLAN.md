@@ -198,6 +198,9 @@ Rules:
   differ, they turn at random all the way, and disks that push their own tank. A corrected shot slides to its place
   (`keepShots`). The original has one generator for everything: `World.oneSeed` keeps that for
   the tests that compare with it.
+- The server moves the newest objects first. A gun made by a script after the tank turns before it, a gun of the map after
+  it: `FlagGunFirst` tells that to the client. The first shot of such a gun after a snapshot may still miss one tick of
+  the turn of the tank.
 - The time until the next shot is sent as float64: many reloads are whole numbers of ticks, and float32 misses the tick.
 
 ### 2026-12-29, review of the editor and of sending maps

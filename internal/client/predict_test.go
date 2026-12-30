@@ -694,3 +694,83 @@ func TestOwnShotsMoveSmoothly(t *testing.T) {
 		}
 	}
 }
+
+func TestLargeCorrectionIsNotSmoothed(t *testing.T) {
+	for _, c := range []struct {
+		offset float32
+		smooth bool
+	}{{20, true}, {159, true}, {161, false}, {400, false}} {
+		g, tank := predictedGame(t)
+		plasma := protocol.Projectile{ID: 9000, Owner: g.me, Serial: 1, Kind: sim.KindPlasmaClod, Pos: sim.Vec2{X: 1000, Y: 700}, Velocity: sim.Vec2{X: 800}}
+		show := func(tick uint64) sim.Vec2 {
+			g.receive(&protocol.Snapshot{Tick: tick, Bodies: []sim.BodyState{tank}, Projectiles: []protocol.Projectile{plasma}})
+			return g.shotsNow()[sim.ShotID(1)]
+		}
+		before := show(102)
+		plasma.Pos.Y += c.offset
+		want := plasma.Pos
+		if c.smooth {
+			want = before
+		}
+		if got := show(104); got.Sub(want).Len() > 0.01 {
+			t.Errorf("a correction of %v pixels: the shot is at %v, want %v", c.offset, got, want)
+		}
+		for range 120 {
+			g.slip = sim.Vec2{}
+			for id, d := range g.drift {
+				g.drift[id] = d.Mul(0.92)
+			}
+		}
+		if got := g.shotsNow()[sim.ShotID(1)]; got.Sub(plasma.Pos).Len() > 0.1 {
+			t.Errorf("a correction of %v pixels: the shot stays at %v, the server has it at %v", c.offset, got, plasma.Pos)
+		}
+	}
+}
+
+func TestTankFallsWhereItWasSeenAfterStall(t *testing.T) {
+	g, tank := predictedGame(t)
+	g.receive(&protocol.Snapshot{Tick: 102, Bodies: []sim.BodyState{tank}})
+	for range 30 {
+		g.control(sim.Control{Gas: 1, Steering: sim.Vec2{X: 1}})
+		g.step()
+	}
+	seen := g.bodyNow(g.bodies[tank.ID]).Pos
+	if seen.Sub(tank.Pos).Len() < 1 {
+		t.Fatal("the prediction does not move the tank")
+	}
+	next := tank
+	next.ID, next.Pos = tank.ID+1, sim.Vec2{X: 900, Y: 600}
+	hit := tank.Pos
+	g.receive(&protocol.Snapshot{
+		Tick: 104, InputSeq: g.seq,
+		Removed: []sim.Removed{{ID: tank.ID, Kind: sim.KindTank, Pos: tank.Pos, Destroyed: true}},
+		Events: []sim.Event{
+			{Type: sim.EventExplosion, Kind: sim.KindExplosionBig, Pos: tank.Pos},
+			{Type: sim.EventExplosion, Kind: sim.KindExplosionStandard, Pos: hit},
+		},
+	})
+	g.receive(&protocol.Snapshot{Tick: 106, InputSeq: g.seq, Bodies: []sim.BodyState{next}})
+	if !g.alive {
+		t.Fatal("the next tank is not known")
+	}
+	if at := g.bodyNow(g.bodies[tank.ID]).Pos; at.Sub(seen).Len() > 0.01 {
+		t.Errorf("the old tank is drawn at %v, it was seen at %v", at, seen)
+	}
+	g.effects = effects{}
+	for range 60 {
+		g.step()
+		if g.bodies[tank.ID].ID == 0 {
+			break
+		}
+	}
+	at := map[sim.Vec2]int{}
+	for _, x := range g.effects.glows {
+		at[x.pos]++
+	}
+	if at[seen] == 0 || at[hit] == 0 {
+		t.Errorf("explosions at %v, want the tank at %v and the rocket at %v", at, seen, hit)
+	}
+	if len(g.fallen) != 0 {
+		t.Error("the fallen tank is still remembered")
+	}
+}

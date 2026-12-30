@@ -12,6 +12,7 @@ const (
 	FlagFiring
 	FlagShock
 	FlagReady
+	FlagGunFirst
 )
 
 type BodyState struct {
@@ -68,6 +69,7 @@ func (b *Body) State() BodyState {
 			set(FlagBooster, g.booster != nil)
 			set(FlagFiring, g.trigger && (t.weapon.Kind != KindRam || g.ready))
 			set(FlagReady, g.ready)
+			set(FlagGunFirst, t.weapon.ID > b.ID)
 			s.Charge = g.charge()
 			s.Shots = uint16(g.shots)
 			s.ShotSerial = t.shotSerial
@@ -240,6 +242,7 @@ func (p *Predictor) Set(s BodyState) {
 			g := t.weapon.weapon
 			g.gun.angle, g.gun.velocity, g.ready = s.Aim, s.AimSpeed, s.Flags&FlagReady != 0
 			g.shots = int(s.Shots)
+			g.first = s.Flags&FlagGunFirst != 0
 			if t.weapon.Kind == KindMinigun {
 				g.heat = s.Charge * MinigunCooling
 			} else if t.weapon.Kind == KindZippo {

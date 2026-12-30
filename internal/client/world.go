@@ -100,7 +100,7 @@ type game struct {
 	seq       uint32
 	own       sim.BodyState
 	alive     bool
-	fallen    sim.BodyState
+	fallen    map[uint32]sim.BodyState
 	drift     map[uint32]sim.Vec2
 	ping      ping
 	slip      sim.Vec2
@@ -194,7 +194,7 @@ func newGame(a *assets, w *protocol.Welcome, clock float64) (*game, error) {
 		players: map[uint32]protocol.Player{}, walls: map[uint32]*wall{}, grid: map[[2]int][]uint32{},
 		water: map[[2]int]bool{}, wood: map[[2]int]bool{}, items: map[uint32]sim.ItemState{},
 		bodies: map[uint32]sim.BodyState{}, tanks: map[uint32]*tankView{}, shots: map[uint32]*shot{},
-		pred: map[uint32]*shot{}, ended: map[uint32]trailEnd{}, drift: map[uint32]sim.Vec2{}, fired: map[uint32]ownShot{}, ownIDs: map[uint32]bool{},
+		pred: map[uint32]*shot{}, ended: map[uint32]trailEnd{}, drift: map[uint32]sim.Vec2{}, fallen: map[uint32]sim.BodyState{}, fired: map[uint32]ownShot{}, ownIDs: map[uint32]bool{},
 		tick: float64(w.Tick), latest: w.Tick, shown: &protocol.Snapshot{Tick: w.Tick},
 	}
 	g.left, g.top, g.right, g.bottom = world.Bounds()
@@ -343,23 +343,26 @@ func (g *game) receive(s *protocol.Snapshot) {
 	wasAlive := g.alive
 	g.alive = false
 	var reload float64
+	var mine uint32
 	for _, b := range s.Bodies {
 		g.predictor.Set(b)
 		if b.Kind == sim.KindTank && b.PlayerID == g.me {
 			g.alive = g.predictor.Own(b.ID)
 			reload = b.Reload
+			mine = b.ID
 			g.ownIDs[b.ID] = true
 		}
+	}
+	if wasAlive && mine != g.own.ID {
+		fallen := g.own
+		fallen.Pos = shownAt
+		g.fallen[fallen.ID] = fallen
 	}
 	for len(g.pending) > 0 && g.pending[0].Seq <= s.InputSeq {
 		g.applied = g.pending[0].Control
 		g.pending = g.pending[1:]
 	}
 	if !g.alive {
-		if wasAlive {
-			g.fallen = g.own
-			g.fallen.Pos = shownAt
-		}
 		g.predictor.Own(0)
 	}
 	for _, e := range s.Events {
@@ -475,6 +478,7 @@ func (g *game) show(s *protocol.Snapshot) {
 		g.bodyGone(r)
 		g.removeBody(r.ID)
 		delete(g.items, r.ID)
+		delete(g.fallen, r.ID)
 	}
 	live := map[uint32]bool{}
 	for _, p := range s.Projectiles {
@@ -497,12 +501,12 @@ func (g *game) show(s *protocol.Snapshot) {
 }
 
 func (g *game) whereFell(e sim.Event, removed []sim.Removed) sim.Event {
-	if g.alive {
+	if e.Type != sim.EventScore && (e.Type != sim.EventExplosion || e.Kind != sim.KindExplosionBig) {
 		return e
 	}
 	for _, r := range removed {
-		if r.ID == g.fallen.ID && r.Destroyed && r.Pos == e.Pos {
-			e.Pos = g.fallen.Pos
+		if fallen, ok := g.fallen[r.ID]; ok && r.Destroyed && r.Pos == e.Pos {
+			e.Pos = fallen.Pos
 		}
 	}
 	return e
@@ -530,8 +534,7 @@ func (g *game) bodyNow(s sim.BodyState) sim.BodyState {
 		own.Health, own.HealthMax, own.Flags, own.Charge = s.Health, s.HealthMax, s.Flags, s.Charge
 		return own
 	}
-	if s.Kind == sim.KindTank && s.PlayerID == g.me && !g.alive && g.fallen.ID == s.ID {
-		fallen := g.fallen
+	if fallen, ok := g.fallen[s.ID]; ok {
 		fallen.Health, fallen.HealthMax, fallen.Flags, fallen.Charge = s.Health, s.HealthMax, s.Flags, s.Charge
 		return fallen
 	}

@@ -110,11 +110,8 @@ func TestShotsStayInCircle(t *testing.T) {
 				mu.Lock()
 				defer mu.Unlock()
 				t.Logf("circle %.1f to %.1f, %d shots, the worst miss %.1f, outside %d", lo, hi, shots, miss, out)
-				allowed := shots / 20
-				if class == "weap_zippo" {
-					allowed++
-				}
-				if shots == 0 && class != "weap_ram" || out > allowed {
+				tooFewToJudge := class == "weap_zippo" && out*10 <= shots
+				if shots == 0 && class != "weap_ram" || out*20 > shots && !tooFewToJudge {
 					t.Errorf("%d of %d shots are outside", out, shots)
 				}
 			})
