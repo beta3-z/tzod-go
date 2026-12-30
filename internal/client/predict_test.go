@@ -619,3 +619,33 @@ func TestTankFallsWhereItWasSeen(t *testing.T) {
 		t.Errorf("explosions at %v, want %v and %v", at, seen, score)
 	}
 }
+
+func TestPingFollowsTheDelay(t *testing.T) {
+	for _, delay := range []uint32{0, 9, 30} {
+		g, tank := predictedGame(t)
+		for frame := range uint32(120) {
+			if frame%2 == 0 && frame > delay {
+				g.receive(&protocol.Snapshot{Tick: 102 + uint64(frame), InputSeq: g.seq - delay, Bodies: []sim.BodyState{tank}})
+			}
+			g.control(sim.Control{})
+			g.step()
+		}
+		if got, want := g.ping.milliseconds(), int(delay)*1000/sim.TickRate; !g.ping.known || got != want {
+			t.Errorf("a delay of %d ticks is shown as %d ms, want %d", delay, got, want)
+		}
+	}
+}
+
+func TestPingShowsTheLagOfTheNetwork(t *testing.T) {
+	for _, lag := range []time.Duration{0, 150 * time.Millisecond} {
+		t.Run(lag.String(), func(t *testing.T) {
+			t.Parallel()
+			g := playSession(t, server.Config{Seed: 4}, lag, 3*time.Second, func(*game, *sim.Control) {})
+			got, least := time.Duration(g.ping.milliseconds())*time.Millisecond, lag
+			t.Logf("ping %v", got)
+			if got < least || got > least+60*time.Millisecond {
+				t.Errorf("ping %v with a lag of %v", got, lag)
+			}
+		})
+	}
+}

@@ -490,6 +490,8 @@ func (g *game) drawNight(c *canvas, bodies []sim.BodyState) {
 	}
 }
 
+const slowPing = 200
+
 func (g *game) drawHUD(screen *ebiten.Image, scores bool) {
 	size := screen.Bounds().Size()
 	w, h := float32(size.X), float32(size.Y)
@@ -502,6 +504,13 @@ func (g *game) drawHUD(screen *ebiten.Image, scores bool) {
 			drawText(screen, small, m.text, 8, y, alignLeft, fade(float32(min(1, messageLife-age))))
 			y += small.height + 2
 		}
+	}
+	if g.ping.known {
+		tone := fade(0.6)
+		if g.ping.milliseconds() > slowPing {
+			tone = tint{1, 0.4, 0.3, 1}
+		}
+		drawText(screen, small, g.assets.trf("ping %d ms", g.ping.milliseconds()), w-8, 8, alignRight, tone)
 	}
 	const bannerLife = 4
 	if age := g.clock - g.banner.born; g.banner.text != "" && age < bannerLife {

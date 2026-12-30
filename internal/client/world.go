@@ -101,6 +101,7 @@ type game struct {
 	own       sim.BodyState
 	alive     bool
 	fallen    sim.BodyState
+	ping      ping
 	slip      sim.Vec2
 	applied   sim.Control
 	ownIDs    map[uint32]bool
@@ -117,6 +118,27 @@ type game struct {
 }
 
 type lamp struct{ pos, dir sim.Vec2 }
+
+type ping struct {
+	shown, best uint32
+	known       bool
+	samples     int
+}
+
+func (p *ping) add(ticks uint32) {
+	const perSecond = sim.TickRate / 2
+	if p.samples == 0 || ticks < p.best {
+		p.best = ticks
+	}
+	if p.samples++; p.samples == perSecond || !p.known {
+		p.shown, p.known = p.best, true
+	}
+	if p.samples == perSecond {
+		p.samples = 0
+	}
+}
+
+func (p *ping) milliseconds() int { return int(p.shown) * 1000 / sim.TickRate }
 
 type trailEnd struct {
 	pos, dir sim.Vec2
@@ -307,6 +329,9 @@ func (g *game) receive(s *protocol.Snapshot) {
 		return
 	}
 	g.latest, g.heard = s.Tick, g.clock
+	if s.InputSeq > 0 && s.InputSeq <= g.seq {
+		g.ping.add(g.seq - s.InputSeq)
+	}
 	g.queue = append(g.queue, s)
 
 	for _, r := range s.Removed {

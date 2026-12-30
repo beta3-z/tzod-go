@@ -59,6 +59,7 @@ var russian = map[string]string{
 	"Music":               "Музыка",
 	"Full screen":         "Полный экран",
 	"Pause":               "Пауза",
+	"ping %d ms":          "пинг %d мс",
 	"Resume":              "Продолжить",
 	"Leave the game":      "Выйти в меню",
 
