@@ -128,7 +128,7 @@ func Run(opt Options) error {
 	}
 	set, err := loadSettings()
 	if err != nil {
-		slog.Warn("settings are not loaded", "err", err)
+		slog.Warn("settings are not loaded as they were", "err", err)
 	}
 	if opt.Shot != "" {
 		set.Volume, set.Music = 0, 0

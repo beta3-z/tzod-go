@@ -140,7 +140,7 @@ func TestPasswordIsTyped(t *testing.T) {
 		}
 	}
 	a.saveSettings()
-	if data := must(readSettings()); strings.Contains(string(data), `"key"`) {
+	if data := must(readStored(settingsNow)); strings.Contains(string(data), `"key"`) {
 		t.Error("the password is saved")
 	}
 }

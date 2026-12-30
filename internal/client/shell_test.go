@@ -188,6 +188,7 @@ func TestKeysAreBound(t *testing.T) {
 	if s.binding != "" || v.a.set.Keys.keys(actPickup)[0] != ebiten.KeyQ {
 		t.Errorf("not bound: %v", v.a.set.Keys)
 	}
+	v.a.set.Names = true
 	v.a.saveSettings()
 	if again := must(loadSettings()); again.Keys.keys(actPickup)[0] != ebiten.KeyQ || len(again.Roster) != 3 || !again.Names {
 		t.Errorf("not saved: %+v", again)
@@ -196,14 +197,14 @@ func TestKeysAreBound(t *testing.T) {
 
 func TestOldSettings(t *testing.T) {
 	newHand(t)
-	if err := writeSettings([]byte(`{"nick":"Игрок","bots":5,"difficulty":2,"night":true}`)); err != nil {
+	if err := writeStored(settingsNow, []byte(`{"nick":"Игрок","bots":5,"difficulty":2,"night":true}`)); err != nil {
 		t.Fatal(err)
 	}
 	s := must(loadSettings())
-	if s.Nick != "Игрок" || len(s.Roster) != 5 || s.Roster[4].Difficulty != sim.Hard || !s.Night || !s.Names || s.Lang != "en" {
+	if s.Nick != "Игрок" || len(s.Roster) != 5 || s.Roster[4].Difficulty != sim.Hard || !s.Night || s.Names || s.Lang != "en" {
 		t.Errorf("got %+v", s)
 	}
-	if err := writeSettings([]byte(`{"roster":[]}`)); err != nil {
+	if err := writeStored(settingsNow, []byte(`{"roster":[]}`)); err != nil {
 		t.Fatal(err)
 	}
 	if s := must(loadSettings()); s.Roster == nil || len(s.Roster) != 0 {

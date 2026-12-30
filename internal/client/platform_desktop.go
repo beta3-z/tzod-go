@@ -28,51 +28,45 @@ func listen(ctx context.Context, match *server.Match, addr string) error {
 	return nil
 }
 
-func settingsPath() (string, error) {
+func userDir() (string, error) {
 	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "tzod-go", "settings.json"), nil
+	return filepath.Join(dir, "tzod-go"), err
 }
 
-func readSettings() ([]byte, error) {
-	file, err := settingsPath()
+func readStored(name string) ([]byte, error) {
+	dir, err := userDir()
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(file)
+	data, err := os.ReadFile(filepath.Join(dir, name+".json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	return data, err
 }
 
-func writeSettings(data []byte) error {
-	file, err := settingsPath()
+func writeStored(name string, data []byte) error {
+	dir, err := userDir()
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(file, data, 0o644)
+	return writeWhole(filepath.Join(dir, name+".json"), data)
 }
 
 func userFiles() fs.FS {
-	file, err := settingsPath()
+	dir, err := userDir()
 	if err != nil {
 		return nil
 	}
-	return os.DirFS(filepath.Dir(file))
+	return os.DirFS(dir)
 }
 
 func writeMap(name string, data []byte) error {
-	file, err := settingsPath()
+	dir, err := userDir()
 	if err != nil {
 		return err
 	}
-	return writeWhole(filepath.Join(filepath.Dir(file), filepath.FromSlash(mapPath(name))), data)
+	return writeWhole(filepath.Join(dir, filepath.FromSlash(mapPath(name))), data)
 }
 
 func writeWhole(file string, data []byte) error {

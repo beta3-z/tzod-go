@@ -1,7 +1,10 @@
 package client
 
 import (
+	"bytes"
 	"encoding/json/v2"
+	"errors"
+	"fmt"
 	"slices"
 
 	"tzod/internal/server"
@@ -54,20 +57,49 @@ func (f *fullScreen) step(now, toggle bool) (chosen bool) {
 func defaultSettings() settings {
 	return settings{
 		Lang: "en", Nick: "Player", Skin: "blue", Class: "default", Volume: 80, Music: 40, Address: "localhost:8080",
-		Map: "dm2", Bots: 3, Difficulty: 1, Frags: 20, Minutes: 10, Names: true,
+		Map: "dm2", Bots: 3, Difficulty: 1, Frags: 20, Minutes: 10,
 	}
 }
 
+const (
+	settingsNow    = "settings"
+	settingsBackup = "settings.backup"
+	settingsBroken = "settings.broken"
+)
+
 func loadSettings() (settings, error) {
+	var problems error
+	for _, name := range []string{settingsNow, settingsBackup} {
+		data, err := readStored(name)
+		if err == nil && data == nil {
+			continue
+		}
+		if err == nil {
+			var s settings
+			if s, err = parseSettings(data); err == nil {
+				return s, problems
+			}
+			if name == settingsNow {
+				err = errors.Join(err, writeStored(settingsBroken, data))
+			}
+		}
+		problems = errors.Join(problems, fmt.Errorf("%s: %w", name, err))
+	}
 	s := defaultSettings()
-	data, err := readSettings()
-	if err != nil || data == nil {
-		s.Roster = server.UsualBots(s.Bots, sim.Difficulty(s.Difficulty))
-		return s, err
+	s.Roster = server.UsualBots(s.Bots, sim.Difficulty(s.Difficulty))
+	return s, problems
+}
+
+func parseSettings(data []byte) (settings, error) {
+	usual := defaultSettings()
+	read := &usual
+	if err := json.Unmarshal(data, &read); err != nil {
+		return settings{}, err
 	}
-	if err := json.Unmarshal(data, &s); err != nil {
-		return defaultSettings(), err
+	if read == nil {
+		return settings{}, errors.New("no settings in the file")
 	}
+	s := *read
 	if !slices.Contains(languages, s.Lang) {
 		s.Lang = languages[0]
 	}
@@ -84,5 +116,14 @@ func (s settings) save() error {
 	if err != nil {
 		return err
 	}
-	return writeSettings(data)
+	old, err := readStored(settingsNow)
+	if err == nil && bytes.Equal(old, data) {
+		return nil
+	}
+	if _, broken := parseSettings(old); err == nil && broken == nil {
+		if err := writeStored(settingsBackup, old); err != nil {
+			return err
+		}
+	}
+	return writeStored(settingsNow, data)
 }

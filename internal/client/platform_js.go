@@ -15,18 +15,18 @@ func listen(context.Context, *server.Match, string) error {
 	return errors.New("a browser cannot be a server")
 }
 
-const settingsKey = "tzod-go-settings"
+const storedPrefix = "tzod-go-"
 
-func readSettings() ([]byte, error) {
-	v := js.Global().Get("localStorage").Call("getItem", settingsKey)
+func readStored(name string) ([]byte, error) {
+	v := js.Global().Get("localStorage").Call("getItem", storedPrefix+name)
 	if v.IsNull() {
 		return nil, nil
 	}
 	return []byte(v.String()), nil
 }
 
-func writeSettings(data []byte) error {
-	js.Global().Get("localStorage").Call("setItem", settingsKey, string(data))
+func writeStored(name string, data []byte) error {
+	js.Global().Get("localStorage").Call("setItem", storedPrefix+name, string(data))
 	return nil
 }
 
