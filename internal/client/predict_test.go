@@ -347,6 +347,7 @@ type tickSession struct {
 	classes  []string
 	down, up func() int
 	attack   func(tick int) bool
+	watch    func(g *game)
 }
 
 func (c tickSession) play(t *testing.T, ticks int) (fired, seen int) {
@@ -407,6 +408,9 @@ func (c tickSession) play(t *testing.T, ticks int) (fired, seen int) {
 		inputs.put(in, now+1+c.up())
 		g.step()
 		seen += tankFlashes(g)
+		if c.watch != nil {
+			c.watch(g)
+		}
 	}
 	return fired, seen
 }
@@ -647,5 +651,30 @@ func TestPingShowsTheLagOfTheNetwork(t *testing.T) {
 				t.Errorf("ping %v with a lag of %v", got, lag)
 			}
 		})
+	}
+}
+
+func TestSparksMoveSmoothly(t *testing.T) {
+	last := map[uint32]sim.Vec2{}
+	compared, jumps, worst := 0, 0, float32(0)
+	session := tickSession{classes: []string{"weap_zippo"}, down: constant(5), up: constant(4), attack: shootInBursts, watch: func(g *game) {
+		now := map[uint32]sim.Vec2{}
+		for _, s := range g.predictedShots() {
+			now[s.ID] = s.Pos
+			if was, ok := last[s.ID]; ok {
+				compared++
+				extra := s.Pos.Sub(was).Len() - s.Velocity.Len()*sim.Step
+				worst = max(worst, extra)
+				if extra > 6 {
+					jumps++
+				}
+			}
+		}
+		last = now
+	}}
+	session.play(t, 1000)
+	t.Logf("%d moves, %d jumps, the worst is %.1f pixels too long", compared, jumps, worst)
+	if compared < 1000 || jumps*100 > compared {
+		t.Errorf("%d of %d moves are jumps, the worst is %.1f pixels too long", jumps, compared, worst)
 	}
 }

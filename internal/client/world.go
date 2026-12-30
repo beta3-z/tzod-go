@@ -101,6 +101,7 @@ type game struct {
 	own       sim.BodyState
 	alive     bool
 	fallen    sim.BodyState
+	drift     map[uint32]sim.Vec2
 	ping      ping
 	slip      sim.Vec2
 	applied   sim.Control
@@ -193,7 +194,7 @@ func newGame(a *assets, w *protocol.Welcome, clock float64) (*game, error) {
 		players: map[uint32]protocol.Player{}, walls: map[uint32]*wall{}, grid: map[[2]int][]uint32{},
 		water: map[[2]int]bool{}, wood: map[[2]int]bool{}, items: map[uint32]sim.ItemState{},
 		bodies: map[uint32]sim.BodyState{}, tanks: map[uint32]*tankView{}, shots: map[uint32]*shot{},
-		pred: map[uint32]*shot{}, ended: map[uint32]trailEnd{}, fired: map[uint32]ownShot{}, ownIDs: map[uint32]bool{},
+		pred: map[uint32]*shot{}, ended: map[uint32]trailEnd{}, drift: map[uint32]sim.Vec2{}, fired: map[uint32]ownShot{}, ownIDs: map[uint32]bool{},
 		tick: float64(w.Tick), latest: w.Tick, shown: &protocol.Snapshot{Tick: w.Tick},
 	}
 	g.left, g.top, g.right, g.bottom = world.Bounds()
@@ -334,6 +335,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 	}
 	g.queue = append(g.queue, s)
 
+	sparks := g.sparksNow()
 	for _, r := range s.Removed {
 		g.predictor.Remove(r.ID)
 	}
@@ -383,6 +385,7 @@ func (g *game) receive(s *protocol.Snapshot) {
 		g.predictor.Step(in.Control)
 		g.takePredicted()
 	}
+	defer g.keepSparks(sparks)
 	if !g.alive {
 		return
 	}
@@ -410,7 +413,11 @@ func (g *game) control(c sim.Control) protocol.Input {
 			g.own, _ = g.predictor.State()
 		}
 	}
-	g.slip = g.slip.Mul(0.85)
+	const settle, settleSpark = 0.85, 0.92
+	g.slip = g.slip.Mul(settle)
+	for id, d := range g.drift {
+		g.drift[id] = d.Mul(settleSpark)
+	}
 	return in
 }
 
@@ -610,7 +617,30 @@ func (g *game) shifted(s sim.ShotState) sim.ShotState {
 	k := max(0, min(1, (far-s.Pos.Sub(g.own.Pos).Len())/(far-near)))
 	s.Pos = s.Pos.Add(g.slip.Mul(k))
 	s.Start = s.Start.Add(g.slip.Mul(k))
+	s.Pos = s.Pos.Add(g.drift[s.ID])
 	return s
+}
+
+func (g *game) sparksNow() map[uint32]sim.Vec2 {
+	at := map[uint32]sim.Vec2{}
+	for _, s := range g.predictedShots() {
+		if s.Kind == sim.KindFireSpark {
+			at[s.ID] = s.Pos
+		}
+	}
+	return at
+}
+
+func (g *game) keepSparks(shown map[uint32]sim.Vec2) {
+	g.drift = nil
+	const tooFar = 5 * block
+	drift := map[uint32]sim.Vec2{}
+	for id, at := range g.sparksNow() {
+		if was, ok := shown[id]; ok && was.Sub(at).Len() < tooFar {
+			drift[id] = was.Sub(at)
+		}
+	}
+	g.drift = drift
 }
 
 func (g *game) predictedShots() []sim.ShotState {

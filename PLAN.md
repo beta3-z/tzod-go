@@ -195,7 +195,7 @@ Rules:
   a gauss ray, remaining life of a spark, the player followed by a rocket or a BFG core.
 - The spread of a shot depends only on the tank and the number of the shot (`World.seeded`), so the server and the client
   get the same one, as well as the shake of a hot minigun and the shards of a disk. Only the sparks of a flamethrower
-  differ until the server confirms them. The original has one generator for everything: `World.oneSeed` keeps that for
+  differ, they turn at random all the way: corrected ones slide to their place (`keepSparks`). The original has one generator for everything: `World.oneSeed` keeps that for
   the tests that compare with it.
 - The time until the next shot is sent as float64: many reloads are whole numbers of ticks, and float32 misses the tick.
 
