@@ -14,8 +14,8 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
 - `sim` does not import graphics or network. It gives events, the client makes particles, tracks, light and sound.
 - No global mutable state: many matches live in one process.
 - Randomness in `sim` comes only from the generator of the world. The spread of a shot depends on the tank and the number
-  of the shot (`World.seeded`), so the server and the prediction get the same one. `World.oneSeed` keeps the single
-  generator of the original for the tests that compare with it.
+  of the shot (`World.seeded`), so the server and the prediction get the same one. `World.likeOriginal` keeps the
+  single generator of the original and its bots, which get stuck at corners, for the tests that compare with it.
 - The server moves the newest objects first, as the original does. This order decides matches.
 - Any change of the wire format changes `protocol.Version`.
 - What only the owner of a tank needs is left out for other players in `Snapshot.For` and `BodiesFor`.

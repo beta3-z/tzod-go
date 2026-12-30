@@ -103,16 +103,16 @@ type World struct {
 	listener Listener
 	endedAt  float64
 
-	contacts  []contact
-	crossings []crossing
-	nearby    []*Body
-	removed   []Removed
-	events    []Event
-	touched   map[uint32]struct{}
-	ghost     bool
-	fuses     map[uint32]fuse
-	oneSeed   bool
-	stepping  bool
+	contacts     []contact
+	crossings    []crossing
+	nearby       []*Body
+	removed      []Removed
+	events       []Event
+	touched      map[uint32]struct{}
+	ghost        bool
+	fuses        map[uint32]fuse
+	likeOriginal bool
+	stepping     bool
 }
 
 func NewWorld(m *mapfile.Map, seed uint32) (*World, error) {
@@ -424,7 +424,7 @@ func (w *World) random() int {
 }
 
 func (w *World) seeded(owner, serial uint32, run func()) {
-	if w.oneSeed {
+	if w.likeOriginal {
 		run()
 		return
 	}

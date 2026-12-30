@@ -19,6 +19,11 @@ const (
 	botAimSpeed   = 0.4
 	botMinTurnCos = 0.6967067
 
+	botHeldMove  = BlockSize / 5
+	botHeldTurn  = 0.9
+	botHeldLimit = 0.7
+	botHeldBack  = 0.2
+
 	easyBurst = 0.5
 	easyRest  = 3
 )
@@ -43,6 +48,10 @@ type bot struct {
 	progressAt    float64
 	obstacles     []*Body
 	backing       float32
+	heldAt        Vec2
+	heldDir       Vec2
+	heldFor       float32
+	heldBack      bool
 	stayAwayFrom  Vec2
 	stayAwayRange float32
 
@@ -432,6 +441,9 @@ func (a *bot) drive(w *World, b *Body, c *Control) {
 		if a.backing > 0 {
 			a.progressAt = w.time
 			c.Gas = -1
+			if !w.likeOriginal {
+				c.Steering = arrival.Sub(b.Pos).Norm()
+			}
 		} else {
 			c.Steering = arrival.Sub(b.Pos).Norm()
 			if left > brake.Sqr() && c.Steering.Dot(b.Dir) > botMinTurnCos {
@@ -440,7 +452,29 @@ func (a *bot) drive(w *World, b *Body, c *Control) {
 		}
 	}
 	a.backing -= dt
+	if !w.likeOriginal && a.held(b, c, dt) {
+		switch {
+		case a.heldBack && a.heldFor > botHeldBack:
+			a.backing, a.heldFor = 0, 0
+			a.progressAt = w.time
+			c.Gas = 0
+		case !a.heldBack && a.heldFor > botHeldLimit:
+			a.backing, a.heldFor = 0.3+w.randomFloat(0.5), 0
+		}
+	}
 	if a.backing <= 0 && w.time-a.progressAt > 0.6 {
 		a.backing = w.randomFloat(0.5)
 	}
+}
+
+func (a *bot) held(b *Body, c *Control, dt float32) bool {
+	idle := c.Gas == 0 && c.Steering == Vec2{}
+	turned := c.Gas >= 0 && b.Dir.Dot(a.heldDir) < botHeldTurn
+	reversed := c.Gas < 0 != a.heldBack
+	if idle || turned || reversed || b.Pos.Sub(a.heldAt).Len() > botHeldMove {
+		a.heldAt, a.heldDir, a.heldBack, a.heldFor = b.Pos, b.Dir, c.Gas < 0, 0
+		return false
+	}
+	a.heldFor += dt
+	return true
 }

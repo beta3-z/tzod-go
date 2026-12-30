@@ -77,3 +77,52 @@ func TestSpread(t *testing.T) {
 		}
 	}
 }
+
+func TestBotsDoNotGetStuck(t *testing.T) {
+	const games, ticks, near, longest = 8, 120 * TickRate, 12, 3 * TickRate
+	var driven, stuck atomic.Int64
+	var wg sync.WaitGroup
+	for _, name := range []string{"dm1", "ex3dm4"} {
+		for seed := range uint32(games) {
+			w := loadWorld(t, name)
+			w.seed = seed*7919 + 1
+			for i := range 4 {
+				w.AddBot("bot", "", "", 0, Medium+Difficulty(i%2))
+			}
+			wg.Go(func() {
+				type stay struct {
+					tank        *Body
+					at          Vec2
+					ticks, full int
+				}
+				stays := map[*Player]*stay{}
+				for range ticks {
+					w.Step()
+					for _, p := range w.players {
+						s := stays[p]
+						if p.tank == nil {
+							continue
+						}
+						driven.Add(1)
+						if s == nil || s.tank != p.tank || p.tank.Pos.Sub(s.at).Len() > near {
+							stays[p] = &stay{tank: p.tank, at: p.tank.Pos}
+							continue
+						}
+						s.ticks++
+						if p.tank.tank.control.Gas != 0 {
+							s.full++
+						}
+						if s.ticks == longest && s.full*2 > longest {
+							stuck.Add(1)
+						}
+					}
+				}
+			})
+		}
+	}
+	wg.Wait()
+	t.Logf("bots got stuck %d times in %d minutes", stuck.Load(), driven.Load()/TickRate/60)
+	if driven.Load() == 0 || stuck.Load() > 1 {
+		t.Errorf("bots got stuck %d times", stuck.Load())
+	}
+}
