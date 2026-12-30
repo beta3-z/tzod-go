@@ -34,6 +34,7 @@ func (p *Predictor) Sync(tick uint64, shots []ShotState, applied Control, reload
 	p.w.events = nil
 	p.notify = nil
 	p.ends = nil
+	p.restoreOthers()
 	if b := p.own; b != nil {
 		if gun := b.tank.weapon; gun != nil {
 			g := gun.weapon
@@ -84,6 +85,8 @@ func (p *Predictor) Step(c Control) {
 	b := p.own
 	if b == nil {
 		p.stepShots()
+		p.moveOthers(0, true)
+		p.w.resolveContacts()
 		p.w.events = nil
 		return
 	}
@@ -116,6 +119,7 @@ func (p *Predictor) Step(c Control) {
 	if gunFirst {
 		turnGun()
 	}
+	p.moveOthers(b.ID, true)
 	b.drive()
 	p.w.moveBody(b, Step)
 	if gun != nil {
@@ -138,6 +142,7 @@ func (p *Predictor) Step(c Control) {
 			}
 		}
 	}
+	p.moveOthers(b.ID, false)
 	p.w.resolveContacts()
 	p.w.events = nil
 }
