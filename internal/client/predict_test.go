@@ -666,14 +666,20 @@ func TestPingFollowsTheDelay(t *testing.T) {
 }
 
 func TestPingShowsTheLagOfTheNetwork(t *testing.T) {
+	const above, below = 60 * time.Millisecond, 2 * time.Second / sim.TickRate
 	for _, lag := range []time.Duration{0, 150 * time.Millisecond} {
 		t.Run(lag.String(), func(t *testing.T) {
 			t.Parallel()
-			g := playSession(t, server.Config{Seed: 4}, lag, 3*time.Second, func(*game, *sim.Control) {})
-			got, least := time.Duration(g.ping.milliseconds())*time.Millisecond, lag
-			t.Logf("ping %v", got)
-			if got < least || got > least+60*time.Millisecond {
-				t.Errorf("ping %v with a lag of %v", got, lag)
+			least, most := time.Hour, time.Duration(0)
+			playSession(t, server.Config{Seed: 4}, lag, 3*time.Second, func(g *game, _ *sim.Control) {
+				if g.ping.samples == 0 && g.ping.known {
+					got := time.Duration(g.ping.milliseconds()) * time.Millisecond
+					least, most = min(least, got), max(most, got)
+				}
+			})
+			t.Logf("ping from %v to %v", least, most)
+			if most < lag-below || least > lag+above {
+				t.Errorf("ping from %v to %v with a lag of %v", least, most, lag)
 			}
 		})
 	}

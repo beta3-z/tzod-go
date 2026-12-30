@@ -78,7 +78,7 @@ func playSession(t *testing.T, cfg server.Config, lag, duration time.Duration, t
 		cfg.Maps = append(cfg.Maps, server.MapFile{Name: name, Data: data})
 	}
 	cfg.MaxPlayers = 4
-	l, err := host(cfg, "", protocol.Hello{Nick: "tester"}, lag)
+	l, err := host(cfg, "", protocol.Hello{Nick: "tester"}, Network{Lag: lag})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -83,7 +83,7 @@ type Options struct {
 	Night      bool
 	Demo       bool
 	FullScreen bool
-	Lag        time.Duration
+	Network    Network
 	Shot       string
 	ShotAt     time.Duration
 }
@@ -123,6 +123,9 @@ type app struct {
 }
 
 func Run(opt Options) error {
+	if err := opt.Network.check(); err != nil {
+		return err
+	}
 	set, err := loadSettings()
 	if err != nil {
 		slog.Warn("settings are not loaded", "err", err)
@@ -230,7 +233,7 @@ func (a *app) join(address string) {
 	a.open((*shell).waitPage)
 	a.server = address
 	a.notice = a.assets.trf("Connecting to %s", address)
-	a.link = connect(normalizeAddress(address), a.passwords[address], a.hello(), a.opt.Lag)
+	a.link = connect(normalizeAddress(address), a.passwords[address], a.hello(), a.opt.Network)
 }
 
 func (a *app) start(addr string) {
@@ -255,7 +258,7 @@ func (a *app) host(addr string, hello protocol.Hello, cfg server.Config) {
 	if addr != "" {
 		cfg.Password = a.lock
 	}
-	l, err := host(cfg, addr, hello, a.opt.Lag)
+	l, err := host(cfg, addr, hello, a.opt.Network)
 	if err != nil {
 		a.fail(err)
 		return
@@ -278,7 +281,7 @@ func (a *app) startScenario(file string) {
 	cfg := server.Config{MaxPlayers: 4, Log: slog.Default(), StartScenario: func() (server.Scenario, error) {
 		return script.StartScenario(string(code), a.assets.data, rand.Uint32(), slog.Default())
 	}}
-	l, err := host(cfg, "", a.hello(), a.opt.Lag)
+	l, err := host(cfg, "", a.hello(), a.opt.Network)
 	if err != nil {
 		a.fail(err)
 		return

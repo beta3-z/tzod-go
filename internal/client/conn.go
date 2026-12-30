@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"net"
 	"strings"
 	"time"
@@ -73,9 +74,9 @@ func normalizeAddress(s string) string {
 	return "ws://" + s + "/ws"
 }
 
-func connect(url, password string, hello protocol.Hello, lag time.Duration) *link {
+func connect(url, password string, hello protocol.Hello, network Network) *link {
 	ctx, cancel := context.WithCancel(context.Background())
-	return newLink(ctx, cancel, nil, lag, func(ctx context.Context) (transport, error) {
+	return newLink(ctx, cancel, nil, network, func(ctx context.Context) (transport, error) {
 		conn, err := netclient.Dial(ctx, url, password, hello)
 		if err != nil {
 			return nil, err
@@ -84,7 +85,7 @@ func connect(url, password string, hello protocol.Hello, lag time.Duration) *lin
 	})
 }
 
-func host(cfg server.Config, addr string, hello protocol.Hello, lag time.Duration) (*link, error) {
+func host(cfg server.Config, addr string, hello protocol.Hello, network Network) (*link, error) {
 	match, err := server.NewMatch(cfg)
 	if err != nil {
 		return nil, err
@@ -97,7 +98,7 @@ func host(cfg server.Config, addr string, hello protocol.Hello, lag time.Duratio
 		}
 	}
 	go match.Run(ctx)
-	return newLink(ctx, cancel, match, lag, func(ctx context.Context) (transport, error) {
+	return newLink(ctx, cancel, match, network, func(ctx context.Context) (transport, error) {
 		conn, err := match.Connect(ctx, hello)
 		if err != nil {
 			return nil, err
@@ -106,17 +107,17 @@ func host(cfg server.Config, addr string, hello protocol.Hello, lag time.Duratio
 	}), nil
 }
 
-func newLink(ctx context.Context, cancel context.CancelFunc, match *server.Match, lag time.Duration, dial func(context.Context) (transport, error)) *link {
+func newLink(ctx context.Context, cancel context.CancelFunc, match *server.Match, network Network, dial func(context.Context) (transport, error)) *link {
 	l := &link{in: make(chan protocol.Message, 256), out: make(chan protocol.Message, 64), cancel: cancel, match: match}
 	go func() {
 		defer close(l.in)
 		defer cancel()
-		l.err = l.run(ctx, lag, dial)
+		l.err = l.run(ctx, network, dial)
 	}()
 	return l
 }
 
-func (l *link) run(ctx context.Context, lag time.Duration, dial func(context.Context) (transport, error)) error {
+func (l *link) run(ctx context.Context, network Network, dial func(context.Context) (transport, error)) error {
 	dialCtx, stop := context.WithTimeout(ctx, 7*time.Second)
 	conn, err := dial(dialCtx)
 	stop()
@@ -124,36 +125,40 @@ func (l *link) run(ctx context.Context, lag time.Duration, dial func(context.Con
 		return err
 	}
 	defer conn.Close()
+	const mostWaiting = 1024
+	inputs := make(chan late[protocol.Message], mostWaiting)
+	go deliver(ctx, inputs, func(m protocol.Message) bool { return conn.Send(ctx, m) == nil })
 	go func() {
+		up := newRoad(network, inputsApart, rand.Uint64())
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case m := <-l.out:
-				if conn.Send(ctx, m) != nil {
+				select {
+				case inputs <- late[protocol.Message]{m, up.arrival(time.Now())}:
+				case <-ctx.Done():
 					return
 				}
 			}
 		}
 	}()
 
-	type late struct {
-		m  protocol.Message
-		at time.Time
-	}
-	delayed := make(chan late, 1024)
+	down := newRoad(network, snapshotsApart, rand.Uint64())
+	received := make(chan late[protocol.Message], mostWaiting)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for d := range delayed {
-			time.Sleep(time.Until(d.at))
+		deliver(ctx, received, func(m protocol.Message) bool {
 			select {
-			case l.in <- d.m:
+			case l.in <- m:
+				return true
 			case <-ctx.Done():
+				return false
 			}
-		}
+		})
 	}()
-	defer func() { close(delayed); <-done }()
+	defer func() { close(received); <-done }()
 
 	for {
 		m, err := conn.Read(ctx)
@@ -164,7 +169,7 @@ func (l *link) run(ctx context.Context, lag time.Duration, dial func(context.Con
 			return err
 		}
 		select {
-		case delayed <- late{m, time.Now().Add(lag)}:
+		case received <- late[protocol.Message]{m, down.arrival(time.Now())}:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
