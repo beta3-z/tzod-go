@@ -93,7 +93,7 @@ func TestPredictorFollowsShots(t *testing.T) {
 				reloads := make([]float32, total+1)
 				shotsAt := make([][]ShotState, total+1)
 				shotTicks := map[uint32]int{}
-				states[0] = tank.State()
+				states[0] = w.State(tank)
 				reloads[0] = w.ReloadTime(tank)
 				shotsAt[0] = ownShotStates(w, pl)
 
@@ -106,7 +106,7 @@ func TestPredictorFollowsShots(t *testing.T) {
 						t.Fatalf("the tank died at tick %d", tick)
 					}
 					if tank := pl.Tank(); tank != nil {
-						states[tick] = tank.State()
+						states[tick] = w.State(tank)
 						reloads[tick] = w.ReloadTime(tank)
 					}
 					shotsAt[tick] = ownShotStates(w, pl)
@@ -471,5 +471,79 @@ func TestShardsOfOneDiskHaveUniqueSerials(t *testing.T) {
 	}
 	if want := 11*mostBounces + 14; len(shards) != want {
 		t.Errorf("%d shards, want %d", len(shards), want)
+	}
+}
+
+func TestHeatAfterPause(t *testing.T) {
+	for _, class := range []string{"weap_minigun", "weap_zippo"} {
+		for _, pause := range []int{0, 20, 60, 200} {
+			m := loadPredictorMap(t)
+			w, err := NewWorld(m, 5)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pl := w.AddPlayer("tester", DefaultTankClass, "", 0)
+			w.respawn(pl)
+			tank := pl.Tank()
+			gun, err := w.Create(class, tank.Pos)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Equip(tank, gun.(*Pickup)); err != nil {
+				t.Fatal(err)
+			}
+			run := func(ticks int, attack bool) {
+				for range ticks {
+					w.SetControl(pl, Control{Attack: attack})
+					w.Step()
+				}
+			}
+			run(120, true)
+			run(pause, false)
+			p, err := NewPredictor(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			state := w.State(tank)
+			p.Set(state)
+			p.Own(tank.ID)
+			p.Sync(w.Tick(), nil, pause == 0, state.Reload)
+			for tick := range 9 {
+				run(1, true)
+				p.Step(Control{Attack: true})
+				got, want := p.own.tank.weapon.weapon.heat, tank.tank.weapon.weapon.heat
+				if abs(got-want) > 1e-3 {
+					t.Errorf("%s after a pause of %d, tick %d: heat %.3f, server %.3f", class, pause, tick, got, want)
+				}
+			}
+		}
+	}
+}
+
+func TestPredictedDisksBounceLikeReal(t *testing.T) {
+	for _, boosted := range []bool{false, true} {
+		p, s := predictTank(t, KindRipper)
+		least := 6
+		if boosted {
+			s.Flags |= FlagBooster
+			least = 12
+		}
+		seen := map[int]bool{}
+		for serial := range uint32(200) {
+			s.ShotSerial = serial
+			p.Set(s)
+			p.Sync(1, nil, true, 0)
+			p.Step(Control{Attack: true})
+			disk := p.w.projectiles[0]
+			seen[disk.bounces+disk.turns] = true
+		}
+		for n := range seen {
+			if n < least || n > least+3 {
+				t.Errorf("boosted %v: a disk with %d bounces", boosted, n)
+			}
+		}
+		if len(seen) != 4 {
+			t.Errorf("boosted %v: only %d different numbers of bounces", boosted, len(seen))
+		}
 	}
 }

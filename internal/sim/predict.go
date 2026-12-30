@@ -45,12 +45,7 @@ func (p *Predictor) Sync(tick uint64, shots []ShotState, trigger bool, reload fl
 			if reload > 0 {
 				g.nextShot = p.w.time + float64(reload)
 			}
-			if gun.Kind == KindMinigun || gun.Kind == KindZippo {
-				g.lastShot = p.w.time
-				if reload > 0 {
-					g.lastShot += float64(reload) - float64(g.spec.reload(g.booster != nil))
-				}
-			}
+			g.lastShot = p.w.time
 			gun.Pos = b.Pos
 			gun.Dir = b.Dir.Rotate(Direction(g.gun.angle))
 		}
@@ -220,7 +215,6 @@ func (p *Predictor) fire(pick *Pickup, now float64) {
 	pick.tank.tank.shotSerial++
 	serial := pick.tank.tank.shotSerial
 	p.note(Event{Type: EventShoot, Kind: pick.Kind, Flag: boosted, ID: pick.tank.ID, Ref: serial, Value: float32(g.shots), Pos: pick.Pos, Dir: pick.Dir})
-	before := len(p.w.projectiles)
 	seed := p.w.seed
 	p.w.seed = shotSeed(pick.tank.ID, serial)
 	time := p.w.time
@@ -228,14 +222,6 @@ func (p *Predictor) fire(pick *Pickup, now float64) {
 	g.spec.shoot(p.w, pick, pick.tank, pick.Dir, boosted)
 	p.w.time = time
 	p.w.seed = seed
-	for _, q := range p.w.projectiles[before:] {
-		if q.Kind == KindDisk {
-			q.bounces = 9
-			if q.Boosted {
-				q.bounces = 15
-			}
-		}
-	}
 	g.shots++
 	reload := seriesReload
 	if g.shots >= length {

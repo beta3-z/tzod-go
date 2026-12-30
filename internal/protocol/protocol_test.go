@@ -160,3 +160,24 @@ func TestSnapshotForPlayer(t *testing.T) {
 		t.Error("the common snapshot has changed")
 	}
 }
+
+func TestLaunchHidesItsOwner(t *testing.T) {
+	launch := sim.Event{Type: sim.EventLaunch, ID: 5, Ref: 3, Serial: 6}
+	hit := sim.Event{Type: sim.EventHit, ID: 5, Ref: 3}
+	s := &Snapshot{Events: []sim.Event{launch, hit}}
+	if got := s.For(3).Events; got[0] != launch {
+		t.Errorf("the owner gets %+v", got[0])
+	}
+	for _, player := range []uint32{0, 4} {
+		got := s.For(player).Events
+		if got[0] != (sim.Event{Type: sim.EventLaunch, ID: 5}) {
+			t.Errorf("player %d gets %+v", player, got[0])
+		}
+		if got[1] != hit {
+			t.Errorf("player %d: another event has changed to %+v", player, got[1])
+		}
+	}
+	if s.Events[0] != launch {
+		t.Error("the common snapshot has changed")
+	}
+}

@@ -226,7 +226,7 @@ func init() {
 			adjust: func(c *tankClass) { c.health *= 1.3 },
 			shoot: func(w *World, p *Pickup, b *Body, dir Vec2, boosted bool) {
 				g := p.weapon
-				g.heat = min(max(g.heat-float32(w.time-g.lastShot), 0)+0.02*2, zippoCooling)
+				g.heat = min(g.cooled(w.time)+0.02*2, zippoCooling)
 				a := dir.Mul(1 - w.randomFloat(0.2))
 				spark := w.launch(KindFireSpark, p.Pos.Add(a.Mul(18)), b.dyn.lv.Add(a.Mul(speedFire)), b, b.tank.player, boosted)
 				spark.life, spark.heal, spark.setFire = g.heat, boosted, true
@@ -277,7 +277,7 @@ func minigunReload(boosted bool) float32 {
 
 func shootMinigun(w *World, p *Pickup, b *Body, dir Vec2, boosted bool) {
 	g := p.weapon
-	g.heat = min(max(g.heat+float32(g.lastShot-w.time), 0)+minigunReload(boosted)*3, MinigunCooling)
+	g.heat = min(g.cooled(w.time)+minigunReload(boosted)*3, MinigunCooling)
 	spread := g.heat * spreadMinigun / MinigunCooling
 	a := dir.Rotate(Direction(w.randomFloat(spread*2) - spread))
 	a = a.Mul(1 - w.randomFloat(0.2))
@@ -307,6 +307,10 @@ type weapon struct {
 	fuel  float32 // ram
 	ready bool
 	burn  float32 // boosted zippo
+}
+
+func (g *weapon) cooled(now float64) float32 {
+	return max(g.heat-float32(now-g.lastShot), 0)
 }
 
 func (g *weapon) wallPenalty() int {
@@ -437,6 +441,20 @@ func (w *World) ReloadTime(b *Body) float32 {
 		return 0
 	}
 	return float32(max(0, g.nextShot-w.time))
+}
+
+func (w *World) State(b *Body) BodyState {
+	s := b.State()
+	s.Reload = w.ReloadTime(b)
+	if b.tank != nil && b.tank.weapon != nil {
+		switch g := b.tank.weapon.weapon; b.tank.weapon.Kind {
+		case KindMinigun:
+			s.Charge = g.cooled(w.time) / MinigunCooling
+		case KindZippo:
+			s.Charge = g.cooled(w.time)
+		}
+	}
+	return s
 }
 
 func (w *World) stepWeapon(p *Pickup, dt float32) {

@@ -159,6 +159,12 @@ func (m *Snapshot) For(player uint32) *Snapshot {
 			p.Owner, p.Serial, p.Aux = 0, 0, 0
 		}
 	}
+	s.Events = slices.Clone(m.Events)
+	for i := range s.Events {
+		if e := &s.Events[i]; e.Type == sim.EventLaunch && (player == 0 || e.Ref != player) {
+			e.Ref, e.Serial = 0, 0
+		}
+	}
 	return &s
 }
 
