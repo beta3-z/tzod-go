@@ -407,7 +407,7 @@ func TestFullScreenFlagIsNotSaved(t *testing.T) {
 	a.shell.openSettings((*shell).mainPage)
 	a.shell.tab = 2
 	v.press()
-	button := a.shell.spots[len(a.shell.spots)-2-len(themes)]
+	button := a.shell.spots[len(a.shell.spots)-2-lightLevels-len(themes)]
 	v.click(button.x+button.w/2, button.y+button.h/2)
 	is("entered in the settings", true, true)
 }

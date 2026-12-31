@@ -855,6 +855,35 @@ def scenery(p):
     describe("wall_stain", xframes=4)
     old = classic("cat_track")
     write("cat_track", np.broadcast_to(paint("track"), old[..., :3].shape), old[..., 3] / 255 * .95)
+    ruts()
+
+
+def ruts(depths=11, looks=4):
+    long, wide = 16, 32
+    x, y = np.mgrid[0:wide * 4, 0:long * 4][::-1] / 4 + .125
+    side = np.abs(y - wide / 2) / 2
+    joint = np.sin(x / long * np.pi) ** .5
+    rough = [[(noise(wide * 4, long * 4, cell) - .5) * joint for cell in (16, 8, 4)] for _ in range(looks)]
+
+    def piece(i, _):
+        deep = max(0, i % (depths + 1) - 1) / (depths - 1)
+        large, middle, small = rough[i // (depths + 1)]
+        half = 2.5 + 2.2 * deep + middle * 1.1
+        inside = smooth(half - side, -.35, .45)
+        lug = smooth(np.cos(x / 8 * 2 * np.pi - side * .5) + small * 1.2, -.25, .4)
+        wall = inside * smooth(side, half - 1.6, half - .2)
+        reach = .5 + 1.9 * deep + large * 2.4 * deep
+        berm = smooth(side, half - .1, half + .4) * (1 - smooth(side, half + reach * .5, half + reach + .3))
+        berm = berm * np.clip(.62 + small * 1.3 + large * .8, 0, 1)
+        dark = inside * (.04 + .34 * deep + lug * (.2 + .2 * deep) + large * .3) + wall * .4 * deep
+        light = np.clip(berm * .95 * deep + inside * (1 - lug) * (1 - wall) * .2 * deep, 0, 1)
+        dark = np.clip(dark, 0, .94) * (1 - light)
+        c = (paint("track") * dark[..., None] + rgb("8f7d5c") * (1 + small * .5)[..., None] * light[..., None])
+        a = reduced(dark + light, 4)
+        return reduced(c, 4) / np.maximum(a, .001)[..., None], a
+
+    cells("track_rut", depths + 1, looks, long, wide, piece)
+    describe("track_rut", xframes=depths + 1, yframes=looks, xscale=.5, yscale=.5)
 
 
 def wrench(t, size):
@@ -1082,7 +1111,7 @@ def jet(h, w, head, y0, length, radius):
     y, x = np.mgrid[0:h, 0:w]
     along, across = (x + .5 - head) / length, np.abs(y + .5 - y0)
     shape = np.where(along > 0, radius * np.clip(1 - along, 0, 1) ** .75, np.sqrt(np.clip(radius ** 2 - (along * length) ** 2, 0, None)))
-    return (along < 1) * np.clip(1 - across / np.maximum(shape, .01), 0, 1) * np.clip(1.15 - .8 * np.clip(along, 0, 1), 0, 1)
+    return (along < 1) * (shape > 0) * np.clip(1 - across / np.maximum(shape, .01), 0, 1) * np.clip(1.15 - .8 * np.clip(along, 0, 1), 0, 1)
 
 
 def flare(heat, codes, glow=.85):
@@ -1101,8 +1130,20 @@ def flashes(p):
 
     cells("particle_fire3", 1, 4, 64, 16, muzzle(16, (24, 42, 38, 18), (6, 7, 5, 3)))
     cells("particle_fire4", 2, 2, 64, 32, muzzle(32, (32, 52, 50, 26), (9, 11, 8, 4)))
-    heat = np.maximum(jet(32, 64, 38, 16, 25, 7), np.maximum(jet(32, 64, 34, 9, 14, 3.4), jet(32, 64, 34, 23, 14, 3.4)))
-    write("particle_gaussfire", *flare(heat, BLUE))
+    barrel, muzzle = 10.5, 49
+    heat = jet(32, 88, muzzle, barrel, 36, 4.2)
+    for turn in (-1, 1):
+        im = Image.new("L", (88 * 4, 32 * 4))
+        points = [(x, barrel + turn * (random.uniform(1.5, 5.5) if x < 48 else 0)) for x in np.linspace(17, muzzle + 1, 12)]
+        ImageDraw.Draw(im).line([(x * 4, y * 4) for x, y in points], fill=255, width=3)
+        arc = np.asarray(im) / 255.
+        heat = np.maximum(heat, np.clip(reduced(arc, 4) * .5 + reduced(blur(arc, 4), 4) * .35, 0, 1))
+    y, x = np.mgrid[0:32, 0:88]
+    far = np.hypot(x + .5 - muzzle, y + .5 - barrel)
+    heat = np.maximum(heat, np.clip(1.05 - far / 6, 0, 1) ** 1.4)
+    spike = np.clip(1 - np.abs(x + .5 - muzzle) / 1.8, 0, 1) * np.clip(1 - np.abs(y + .5 - barrel) / 10, 0, 1)
+    write("particle_gaussfire", *flare(np.maximum(heat, spike), BLUE, .7))
+    describe("particle_gaussfire", xpivot=28)
     x, y = grid(48, 48)
     heat = np.clip(1 - np.hypot(x - 15, y) / 8.5, 0, 1) * (.7 + .6 * noise(48, 48, 8))
     write("particle_plazma_fire", *flare(np.clip(heat, 0, 1), ACID[2:]))
@@ -1153,6 +1194,12 @@ def fields(p):
     r = np.hypot(x, y)
     rings = sum(np.exp(-((r - ring) / 1.5) ** 2) * power for ring, power in ((14, .3), (20, .34), (26, .5)))
     write("booster", np.broadcast_to(np.array([255, 140, 44.]), (64, 64, 3)), rings + np.clip(1 - r / 30, 0, 1) * .16, .8)
+    x, y = grid(128, 128)
+    r, angle = np.hypot(x, y), np.arctan2(y, x)
+    beads = .62 + .38 * np.sin(angle * 9) * np.sin(angle * 4 + 1)
+    heat = np.clip((np.exp(-((r - 54) / 2.1) ** 2) + np.exp(-((r - 54) / 6) ** 2) * .3) * beads + np.exp(-((r - 45) / 1.4) ** 2) * .3, 0, 1)
+    heat *= 1 - smooth(r, 60, 63)
+    write("booster_ring", shade(heat ** .7, HEAT[2:]), np.clip(heat * 1.1, 0, 1), .9)
 
     height = np.zeros(256)
     for n, depth in ((3, 3), (7, 2.5), (13, 1.8), (23, 1.2), (41, .7)):

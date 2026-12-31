@@ -95,7 +95,7 @@ func (s BodyState) Spread(distance float32) (side, stray float32) {
 	case KindPlasma:
 		return 0, distance * strayPlasma / speedPlasma
 	case KindGauss:
-		return gaussSide, 0
+		return GaussSide, 0
 	case KindRipper:
 		return 0, distance * strayDisk / speedDisk
 	case KindZippo:

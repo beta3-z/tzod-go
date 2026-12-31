@@ -647,6 +647,14 @@ func (s *shell) screenTab(r rect) {
 		set.Names = !set.Names
 		s.a.applySettings()
 	})
+	s.label(r.x, y+8, s.tr("Light of shots"), alignLeft, opaque)
+	for i, title := range [lightLevels]string{"Simple", "With shadows", "Soft shadows"} {
+		if s.button(rect{x + float32(i)*132, y, 126, 28}, s.tr(title), set.Light == i, "") {
+			set.Light = i
+			s.a.applySettings()
+		}
+	}
+	y += 44
 	s.label(r.x, y+8, s.tr("Look of the game"), alignLeft, opaque)
 	const cols, visible = 3, 5
 	total := len(themes) + len(s.ownThemes)

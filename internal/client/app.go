@@ -45,6 +45,9 @@ type assets struct {
 	ownThemes     []string
 	sounds        *soundBank
 	lights        lights
+	light         int
+	lightMap      lightMap
+	cover         cover
 	maps          []string
 	ownMaps       []string
 	draft         *server.MapFile
@@ -203,6 +206,7 @@ func (a *app) saveSettings() {
 
 func (a *app) applySettings() {
 	a.assets.lang, a.assets.names = a.set.Lang, a.set.Names
+	a.assets.light = max(plainLight, min(softLight, a.set.Light))
 	a.applyTheme()
 	a.assets.sounds.volume = float32(a.set.Volume) / 100
 	a.assets.sounds.setMusicVolume(float32(a.set.Music) / 100)

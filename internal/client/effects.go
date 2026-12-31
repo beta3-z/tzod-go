@@ -27,6 +27,7 @@ type particle struct {
 	age, life     float32
 	rest          float32
 	size, grow    float32
+	faint, widen  float32
 	spin          float32
 	fade, slowing bool
 	layer         layer
@@ -40,6 +41,7 @@ type glow struct {
 	tone      tint
 	age, life float32
 	beam      bool
+	colorOnly bool
 }
 
 type effects struct {
@@ -230,7 +232,26 @@ func (g *game) extend(v *shot, to sim.Vec2, speed float32) {
 		}
 		v.left -= length
 	}
+	if v.kind == sim.KindGaussRay && length > 0 {
+		g.lightRay(v.pos, way, v.boost)
+	}
 	v.pos = to
+}
+
+func (g *game) lightRay(from, way sim.Vec2, boosted bool) {
+	const apart = 64
+	if g.assets.light == plainLight {
+		return
+	}
+	tone := blueLight
+	if boosted {
+		tone = yellowLight
+	}
+	parts := float32(math.Ceil(float64(way.Len() / apart)))
+	for i := range int(parts) {
+		at := from.Add(way.Mul((float32(i) + 0.5) / parts))
+		g.effects.glows = append(g.effects.glows, glow{pos: at, radius: 120, intensity: 0.45, life: 0.25, tone: tone, colorOnly: true})
+	}
 }
 
 func (g *game) animateShots() {
@@ -324,8 +345,9 @@ func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 	was := v.last
 	if v.lastDir != (sim.Vec2{}) && s.Pos.Sub(was).Len() < 64 {
 		oldSide := v.lastDir.Perp().Mul(15)
-		v.trackL = g.track(was.Add(oldSide), s.Pos.Add(side), v.trackL)
-		v.trackR = g.track(was.Sub(oldSide), s.Pos.Sub(side), v.trackR)
+		depth := trackDepth(sim.GroundLoad(g.players[s.PlayerID].Class, s.Weapon))
+		v.trackL = g.track(was.Add(oldSide), s.Pos.Add(side), v.trackL, depth)
+		v.trackR = g.track(was.Sub(oldSide), s.Pos.Sub(side), v.trackR, depth)
 	}
 	speed := s.Pos.Sub(was).Len() / dt
 	g.raiseDust(v, s, s.Pos.Sub(was).Len())
@@ -375,7 +397,26 @@ func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 	v.seen = true
 }
 
-func (g *game) track(from, to sim.Vec2, left float32) float32 {
+const (
+	rutDepths = 11
+	rutLooks  = 4
+)
+
+func trackDepth(load float32) float32 {
+	return min(1, max(0, 0.5+0.6*float32(math.Log2(float64(load)))))
+}
+
+func trackMark(depth float32, ruts bool) particle {
+	p := particle{sprite: "cat_track", life: 8 + 8*depth, fade: true, layer: layerGround}
+	if ruts {
+		p.sprite, p.frame = "track_rut", 1+int(math.Round(float64(depth*(rutDepths-1))))
+		return p
+	}
+	p.faint, p.widen = max(0, 0.5-depth), max(0, depth-0.5)
+	return p
+}
+
+func (g *game) track(from, to sim.Vec2, left, depth float32) float32 {
 	const step = 8
 	way := to.Sub(from)
 	length := way.Len()
@@ -383,8 +424,16 @@ func (g *game) track(from, to sim.Vec2, left float32) float32 {
 		return left
 	}
 	dir := way.Mul(1 / length)
+	ruts := g.has("track_rut")
+	mark := trackMark(depth, ruts)
+	rut := mark.frame
+	mark.dir = dir
 	for ; left < length; left += step {
-		g.effects.add(particle{pos: from.Add(dir.Mul(left)), dir: dir, sprite: "cat_track", life: 12, fade: true, layer: layerGround})
+		mark.pos = from.Add(dir.Mul(left))
+		if ruts {
+			mark.frame = rut + rand.IntN(rutLooks)*(rutDepths+1)
+		}
+		g.effects.add(mark)
 	}
 	return left - length
 }
@@ -588,15 +637,16 @@ func (g *game) shoot(e sim.Event) {
 		}
 	}
 	if e.Kind != sim.KindZippo {
-		tone := warmLight
+		tone, side := warmLight, v.shotOffset
 		switch e.Kind {
 		case sim.KindPlasma, sim.KindBFG:
 			tone = greenLight
 		case sim.KindGauss:
-			tone = blueLight
+			tone, side = blueLight, sim.GaussSide
 		}
-		f.lightOf(tone, e.Pos.Add(e.Dir.Mul(20)), 200, 1, 0.15)
-		g.muzzleHaze(e.Pos.Add(e.Dir.Mul(20)), e.Dir)
+		muzzle := e.Pos.Add(e.Dir.Mul(20)).Add(e.Dir.Perp().Mul(side))
+		f.lightOf(tone, muzzle, 200, 1, 0.15)
+		g.muzzleHaze(muzzle, e.Dir)
 	}
 }
 

@@ -31,7 +31,7 @@ const (
 
 	rocketRack     = 15
 	autoCannonSide = 9
-	gaussSide      = 5
+	GaussSide      = 5
 	zippoCooling   = 1
 	rocketSeries   = 6
 	defaultClassHP = 100
@@ -153,7 +153,7 @@ func init() {
 				c.maxSpeed *= 0.9
 			},
 			shoot: func(w *World, p *Pickup, b *Body, dir Vec2, boosted bool) {
-				from := Vec2{p.Pos.X + dir.X + gaussSide*dir.Y, p.Pos.Y + dir.Y - gaussSide*dir.X}
+				from := Vec2{p.Pos.X + dir.X + GaussSide*dir.Y, p.Pos.Y + dir.Y - GaussSide*dir.X}
 				w.launch(KindGaussRay, from, dir.Mul(speedGauss), b, b.tank.player, boosted)
 			},
 			aim: aim{maxAngle: cos(0.01), near: 400, far: 800, wallPenalty: 9, wallPenaltyB: 5},

@@ -53,6 +53,8 @@ func (g *game) view(width, height int) sim.Vec2 {
 func (g *game) draw(screen *ebiten.Image) {
 	size := screen.Bounds().Size()
 	c := &canvas{dst: screen, sprites: g.assets.sprites, origin: g.view(size.X, size.Y)}
+	g.prepareLight(size.X, size.Y, c.origin)
+	g.prepareCover()
 	screen.Fill(color.Black)
 	c.tile("background", g.left, g.top, g.right, g.bottom)
 
@@ -134,7 +136,7 @@ func (g *game) draw(screen *ebiten.Image) {
 		if s.Kind == sim.KindTank {
 			g.drawFlash(c, s)
 		}
-		if s.Kind != sim.KindCrate && !g.still {
+		if s.Kind != sim.KindCrate && !g.still && s.ID != g.assets.cover.tank {
 			g.drawLabels(c, s)
 		}
 	}
@@ -157,7 +159,12 @@ func (g *game) draw(screen *ebiten.Image) {
 		})
 	}
 
-	if g.has("glow") {
+	g.drawCovered(c, bodies)
+
+	switch {
+	case g.assets.light != plainLight:
+		c.shineOn(&g.assets.lightMap)
+	case g.has("glow"):
 		g.drawGlows(c)
 	}
 	if !g.still {
@@ -320,7 +327,7 @@ func (g *game) drawItems(c *canvas) {
 			c.sprite(gun, 0, shadowTint, i.Pos.Add(sim.Vec2{X: 4, Y: 4}), dir)
 			c.sprite(gun, 0, opaque, i.Pos, dir)
 			if i.Boosted {
-				c.sprite("booster", 0, opaque, i.Pos, sim.Direction(float32(math.Mod(g.time*50, 2*math.Pi))))
+				c.sprite("booster", 0, opaque, i.Pos, boosterTurn(g.time))
 			}
 			continue
 		}
@@ -337,6 +344,7 @@ func (g *game) drawTank(c *canvas, s sim.BodyState) {
 		skin = "skin/red"
 	}
 	c.shadow(g.assets.sprites.get(skin), s.Pos, s.Dir)
+	g.drawBoost(c, s, false)
 	look := g.assets.sprites.get(skin)
 	if v := g.tanks[s.ID]; v != nil {
 		look = v.wear.paint(g.assets, skin)
@@ -356,9 +364,7 @@ func (g *game) drawGun(c *canvas, s sim.BodyState) {
 			c.sprite("projectile_disk", 0, opaque, s.Pos.Sub(dir.Mul(8)), sim.Direction(float32(math.Mod(g.clock*10, 2*math.Pi))))
 		}
 	}
-	if s.Flags&sim.FlagBooster != 0 {
-		c.sprite("booster", 0, opaque, s.Pos, sim.Direction(float32(math.Mod(g.clock*50, 2*math.Pi))))
-	}
+	g.drawBoost(c, s, true)
 	if s.Flags&sim.FlagShield != 0 && (s.Flags&sim.FlagShieldEnding == 0 || math.Mod(g.clock, 0.16) > 0.08) {
 		c.sprite("shield", g.frameOf("shield", animationRate), opaque, s.Pos, s.Dir)
 	}
@@ -456,7 +462,7 @@ func (f *effects) draw(c *canvas, l layer) {
 		state := p.age / p.life
 		tone := opaque
 		if p.fade {
-			tone = fade(1 - state)
+			tone = fade((1 - state) * (1 - p.faint))
 		}
 		turned := p.age
 		if landed {
@@ -476,6 +482,7 @@ func (f *effects) draw(c *canvas, l layer) {
 			side := p.size + p.grow*(1-(1-state)*(1-state))
 			w, h = side, side
 		}
+		h *= 1 + p.widen
 		c.sized(s, frame, tone, p.pos, dir, w, h)
 	}
 }
@@ -540,6 +547,9 @@ func (g *game) drawNight(c *canvas, bodies []sim.BodyState) {
 		}
 	})
 	for _, e := range g.effects.glows {
+		if e.colorOnly {
+			continue
+		}
 		k := e.age / e.life
 		power := e.intensity * (1 - k*k*k)
 		if e.beam {

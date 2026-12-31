@@ -79,6 +79,18 @@ var tankClasses = map[string]tankClass{
 	},
 }
 
+func GroundLoad(class string, weapon Kind) float32 {
+	usual := tankClasses[DefaultTankClass]
+	c, ok := tankClasses[class]
+	if !ok {
+		c = usual
+	}
+	if spec := weaponSpecs[weapon]; spec != nil {
+		spec.adjust(&c)
+	}
+	return c.mass / usual.mass * usual.maxSpeed / c.maxSpeed
+}
+
 func newTank(p *Player, c tankClass, pos Vec2) *Body {
 	b := newBody(KindTank, pos)
 	b.dyn = &dynamics{}
