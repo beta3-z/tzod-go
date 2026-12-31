@@ -32,6 +32,7 @@ type settings struct {
 	Team    int            `json:"team"`
 	Roster  []server.Bot   `json:"roster"`
 	AimKeys bool           `json:"aimKeys"`
+	Look    int            `json:"look"`
 	Keys    bindings       `json:"keys"`
 	Names   bool           `json:"names"`
 	Stars   map[string]int `json:"stars"`
@@ -57,7 +58,7 @@ func (f *fullScreen) step(now, toggle bool) (chosen bool) {
 func defaultSettings() settings {
 	return settings{
 		Lang: "en", Nick: "Player", Skin: "blue", Class: "default", Volume: 80, Music: 40, Address: "localhost:8080",
-		Map: "dm2", Bots: 3, Difficulty: 1, Frags: 20, Minutes: 10,
+		Map: "dm2", Bots: 3, Difficulty: 1, Frags: 20, Minutes: 10, Look: usualLook,
 	}
 }
 
@@ -104,6 +105,7 @@ func parseSettings(data []byte) (settings, error) {
 		s.Lang = languages[0]
 	}
 	s.Difficulty, s.Team = max(0, min(2, s.Difficulty)), max(0, min(sim.MaxTeam, s.Team))
+	s.Look = max(0, min(100, s.Look))
 	if s.Roster == nil {
 		s.Roster = server.UsualBots(max(0, min(maxBots, s.Bots)), sim.Difficulty(s.Difficulty))
 	}

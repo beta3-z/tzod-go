@@ -115,6 +115,7 @@ type game struct {
 	messages  []message
 	banner    message
 	camera    sim.Vec2
+	ahead     lookout
 	shake     float32
 	roundEnd  int
 	lastRound bool

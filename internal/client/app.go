@@ -107,6 +107,7 @@ type app struct {
 	size      [2]int
 	chat      *string
 	lightsOff bool
+	mouseSeen bool
 	aim       aim
 	final     *ebiten.Image
 	demo      sim.Control
@@ -375,6 +376,7 @@ func (a *app) Update() error {
 	if g := a.game; g != nil && !a.paused() {
 		in := g.control(a.controls())
 		a.link.send(&in)
+		a.lookAround()
 		g.step()
 	}
 	a.showCursor(!a.aiming())

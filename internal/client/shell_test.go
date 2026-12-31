@@ -201,8 +201,13 @@ func TestOldSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := must(loadSettings())
-	if s.Nick != "Игрок" || len(s.Roster) != 5 || s.Roster[4].Difficulty != sim.Hard || !s.Night || s.Names || s.Lang != "en" {
+	if s.Nick != "Игрок" || len(s.Roster) != 5 || s.Roster[4].Difficulty != sim.Hard || !s.Night || s.Names || s.Lang != "en" || s.Look != usualLook {
 		t.Errorf("got %+v", s)
+	}
+	for text, want := range map[string]int{`{"look":0}`: 0, `{"look":900}`: 100, `{"look":-5}`: 0} {
+		if s := must(parseSettings([]byte(text))); s.Look != want {
+			t.Errorf("%s: look %d", text, s.Look)
+		}
 	}
 	if err := writeStored(settingsNow, []byte(`{"roster":[]}`)); err != nil {
 		t.Fatal(err)

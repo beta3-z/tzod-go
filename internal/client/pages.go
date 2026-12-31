@@ -555,7 +555,14 @@ func (s *shell) controlsTab(r rect) {
 	}
 	two(s.tr("Steering"), s.tr("by tank"), s.tr("by screen"), s.tr("Forward, backward and turns"), s.tr("The tank goes where the key points"), &set.Arcade)
 	two(s.tr("Aiming"), s.tr("mouse"), s.tr("keys"), s.tr("The left button shoots, the right one swaps weapons"), s.tr("The mouse is not needed"), &set.AimKeys)
-	y += 6
+	tone := opaque
+	if set.AimKeys {
+		tone = fade(0.4)
+	}
+	s.label(r.x, y+8, s.tr("Look ahead"), alignLeft, tone)
+	s.slider("look", rect{x, y, 250, 28}, &set.Look, 100)
+	s.number("look number", rect{x + 262, y, 130, 28}, &set.Look, 0, 100, itoa(set.Look)+"%")
+	y += 42
 	row := min(30, (r.y+r.h-y-34)/float32(len(actions)))
 	for _, act := range actions {
 		tone := opaque

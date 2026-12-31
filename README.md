@@ -25,6 +25,10 @@ To start in full screen this time only, without changing the settings: `go run .
 Keys can be changed in the settings. There you can also aim without the mouse, and drive where the key points on the
 screen. Menus work with the mouse and with arrows and Enter.
 
+To look farther, hold the cursor at the very edge of the screen for a moment: the camera shifts that way and shows less
+behind the tank. It returns as soon as the cursor leaves the edge. "Look ahead" in the settings of controls says
+how far, 0% switches it off.
+
 A tank appears without a weapon: drive over one to take it.
 
 In the campaign a victory gives from one to three stars, depending on the difficulty. The next tier opens when all maps

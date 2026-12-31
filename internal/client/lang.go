@@ -103,6 +103,7 @@ var russian = map[string]string{
 	"keys":                                        "клавиши",
 	"The left button shoots, the right one swaps weapons": "Левая кнопка стреляет, правая меняет оружие",
 	"The mouse is not needed":                             "Мышь не нужна",
+	"Look ahead":                                          "Обзор вперёд",
 	"press a key":                                         "нажмите клавишу",
 	"Esc: cancel.  Backspace: no key":                     "Esc: отмена.  Backspace: без клавиши",
 	"Usual keys":                                          "Обычные клавиши",

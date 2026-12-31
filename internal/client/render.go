@@ -26,18 +26,27 @@ func (g *game) shakeOffset() sim.Vec2 {
 	return sim.Vec2{X: float32(math.Cos(float64(g.shake)*70.7)) * k, Y: float32(math.Sin(float64(g.shake)*86.6)) * k}
 }
 
+func fit(at, size, lo, hi float32) float32 {
+	if hi-lo <= size {
+		return (lo+hi)/2 - size/2
+	}
+	return max(lo, min(hi-size, at))
+}
+
+func (g *game) fit(corner sim.Vec2, w, h float32) sim.Vec2 {
+	return sim.Vec2{X: fit(corner.X, w, g.left, g.right), Y: fit(corner.Y, h, g.top, g.bottom)}
+}
+
+func (g *game) aroundTank(w, h float32) sim.Vec2 {
+	return g.fit(g.camera.Sub(sim.Vec2{X: w / 2, Y: h / 2}), w, h)
+}
+
 func (g *game) view(width, height int) sim.Vec2 {
 	w, h := float32(width), float32(height)
-	if g.still {
-		return sim.Vec2{X: float32(math.Floor(float64(g.camera.X - w/2))), Y: float32(math.Floor(float64(g.camera.Y - h/2)))}
+	p := g.camera.Sub(sim.Vec2{X: w / 2, Y: h / 2})
+	if !g.still {
+		p = g.fit(g.aroundTank(w, h).Add(g.ahead.shift), w, h).Add(g.shakeOffset())
 	}
-	fit := func(eye, size, lo, hi float32) float32 {
-		if hi-lo <= size {
-			return (lo+hi)/2 - size/2
-		}
-		return max(lo, min(hi-size, eye-size/2))
-	}
-	p := sim.Vec2{X: fit(g.camera.X, w, g.left, g.right), Y: fit(g.camera.Y, h, g.top, g.bottom)}.Add(g.shakeOffset())
 	return sim.Vec2{X: float32(math.Floor(float64(p.X))), Y: float32(math.Floor(float64(p.Y)))}
 }
 
