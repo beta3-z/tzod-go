@@ -33,27 +33,34 @@ const viewHeight = 768
 func itoa(n int) string { return strconv.Itoa(n) }
 
 type assets struct {
-	lang     string
-	data     fs.FS
-	user     fs.FS
-	sprites  sprites
-	sounds   *soundBank
-	lights   lights
-	maps     []string
-	ownMaps  []string
-	draft    *server.MapFile
-	previews previews
-	received map[[32]byte][]byte
-	names    bool
-	skins    []string
+	lang          string
+	data          fs.FS
+	user          fs.FS
+	sprites       sprites
+	classic       sprites
+	theme         string
+	reread        bool
+	themeLoads    int
+	themeProblems []string
+	ownThemes     []string
+	sounds        *soundBank
+	lights        lights
+	maps          []string
+	ownMaps       []string
+	draft         *server.MapFile
+	previews      previews
+	received      map[[32]byte][]byte
+	names         bool
+	skins         []string
 }
 
 func loadAssets(data fs.FS) (*assets, error) {
 	a := &assets{data: data, user: userFiles()}
 	var err error
-	if a.sprites, err = loadSprites(data); err != nil {
+	if a.classic, err = loadSprites(data); err != nil {
 		return nil, err
 	}
+	a.sprites = a.classic
 	if a.sounds, err = loadSounds(data); err != nil {
 		return nil, err
 	}
@@ -196,6 +203,7 @@ func (a *app) saveSettings() {
 
 func (a *app) applySettings() {
 	a.assets.lang, a.assets.names = a.set.Lang, a.set.Names
+	a.applyTheme()
 	a.assets.sounds.volume = float32(a.set.Volume) / 100
 	a.assets.sounds.setMusicVolume(float32(a.set.Music) / 100)
 }

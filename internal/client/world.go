@@ -34,6 +34,7 @@ type tankView struct {
 	shotOffset   float32
 	shots        int
 	health       float32
+	wear         wear
 	engine       *voice
 	fire         *voice
 	turn         *voice
@@ -111,6 +112,7 @@ type game struct {
 	ownIDs    map[uint32]bool
 
 	effects   effects
+	strikes   []strike
 	texts     []floatingText
 	messages  []message
 	banner    message
@@ -306,6 +308,7 @@ func (g *game) removeBody(id uint32) {
 		v.turn.stop()
 		v.boost.stop()
 		v.reload.stop()
+		v.wear.drop()
 		delete(g.tanks, id)
 	}
 }
@@ -487,6 +490,7 @@ func (g *game) show(s *protocol.Snapshot) {
 		g.items[i.ID] = i
 	}
 	for _, e := range s.Events {
+		g.noteStrike(e)
 		if g.ownShotEvent(e, s.Tick) {
 			continue
 		}

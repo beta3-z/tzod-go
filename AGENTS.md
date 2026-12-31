@@ -30,6 +30,10 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
   scripts a part of a longer string: it keeps the whole in memory. A search with a pattern such as `.-.-.-x` cannot be
   interrupted, so mods of strangers need a separate process.
 - Received maps stay in memory, are never saved or hosted, and their scripts are not run.
+- `data/themes/<name>` holds only the pictures that differ from `data/sprites`, with the same names and frames: a missing one is
+  taken from there. `tools/themes/paint.py` (Python with numpy and Pillow) draws them, change the script and not the files.
+- Themes of players (`own_theme.go`) may come from strangers: check size, frames and numbers before use, a mistake costs one picture.
+- Marks of damage (`wear.go`) are only a picture, each client makes its own from events and health.
 - Never draw to another image between two draws to the final screen: Ebitengine then clears the screen on macOS.
 
 ## How to check

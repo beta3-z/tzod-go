@@ -473,6 +473,7 @@ func (s *shell) pausePage() {
 func (s *shell) openSettings(from page) {
 	s.a.open((*shell).settingsPage)
 	s.from = from
+	s.findOwnThemes()
 }
 
 func (s *shell) settingsPage() {
@@ -486,7 +487,7 @@ func (s *shell) settingsPage() {
 	x := area.x
 	for i, name := range []string{s.tr("Player settings"), s.tr("Controls"), s.tr("Sound and screen")} {
 		if s.bigButton(rect{x, area.y, 230, 34}, name, s.tab == i, "") {
-			s.tab, s.focus, s.binding = i, "", ""
+			s.tab, s.focus, s.binding, s.scroll = i, "", "", 0
 		}
 		x += 238
 	}
@@ -646,4 +647,40 @@ func (s *shell) screenTab(r rect) {
 		set.Names = !set.Names
 		s.a.applySettings()
 	})
+	s.label(r.x, y+8, s.tr("Look of the game"), alignLeft, opaque)
+	const cols, visible = 3, 5
+	total := len(themes) + len(s.ownThemes)
+	rows := (total + cols - 1) / cols
+	shown := min(rows, visible)
+	s.scrolled(rect{r.x, y, r.w, float32(shown) * 36}, &s.scroll, rows, shown)
+	for i := s.scroll * cols; i < min(total, (s.scroll+shown)*cols); i++ {
+		id, title := "", ""
+		if i < len(themes) {
+			id, title = themes[i].name, s.tr(themes[i].title)
+		} else {
+			id = s.ownThemes[i-len(themes)]
+			title = strings.TrimPrefix(id, ownThemePrefix)
+		}
+		at := rect{x + float32(i%cols)*132, y + float32(i/cols-s.scroll)*36, 126, 28}
+		if s.button(at, s.fit(title, at.w-10), set.Theme == id, "") {
+			s.a.chooseTheme(id)
+		}
+	}
+	y += float32(shown)*36 + 12
+	sample := rect{r.x, y, 480, 64}
+	s.draw(func(dst *ebiten.Image) {
+		s.drawSample(&canvas{dst: dst, sprites: s.sprites}, sample)
+	})
+	y += sample.h + 12
+	if where := userPath(ownThemesFolder); where != "" {
+		s.label(r.x, y, s.fit(s.trf("Your own themes: %s", where), r.w), alignLeft, fade(0.6))
+		y += 20
+	}
+	if len(s.themeProblems) > 0 {
+		const most = 5
+		s.label(r.x, y, s.tr("Taken from Classic because of mistakes:"), alignLeft, tint{1, 0.6, 0.4, 1})
+		for i, problem := range s.themeProblems[:min(most, len(s.themeProblems))] {
+			s.label(r.x, y+18+float32(i)*16, s.fit(problem, r.w), alignLeft, opaque)
+		}
+	}
 }

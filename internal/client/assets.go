@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"path"
 	"strconv"
 	"strings"
@@ -19,7 +20,10 @@ type sprite struct {
 	width, height float32
 	pivot         sim.Vec2
 	leadChar      int
+	rate, pause   float32
+	pulse         float32
 	smooth        bool
+	shadow        bool
 }
 
 type sprites map[string]*sprite
@@ -32,9 +36,17 @@ func (s sprites) get(name string) *sprite {
 }
 
 func loadSprites(data fs.FS) (sprites, error) {
-	blank := ebiten.NewImage(1, 1)
-	all := sprites{"": {frames: []*ebiten.Image{blank}, width: 1, height: 1}}
-	err := fs.WalkDir(data, "sprites", func(file string, d fs.DirEntry, err error) error {
+	all, err := loadPictures(data, "sprites")
+	if err != nil {
+		return nil, err
+	}
+	all[""] = &sprite{frames: []*ebiten.Image{ebiten.NewImage(1, 1)}, width: 1, height: 1}
+	return all, nil
+}
+
+func loadPictures(data fs.FS, root string) (sprites, error) {
+	all := sprites{}
+	err := fs.WalkDir(data, root, func(file string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || path.Ext(file) != ".tga" {
 			return err
 		}
@@ -49,12 +61,15 @@ func loadSprites(data fs.FS) (sprites, error) {
 		img := ebiten.NewImage(width, height)
 		img.WritePixels(pixels)
 
-		base := strings.TrimSuffix(file, ".tga")
-		meta, err := fs.ReadFile(data, base+".lua")
+		name := strings.TrimPrefix(strings.TrimSuffix(file, ".tga"), root+"/")
+		meta, err := fs.ReadFile(data, path.Join(root, name+".lua"))
+		if errors.Is(err, fs.ErrNotExist) {
+			meta, err = fs.ReadFile(data, path.Join("sprites", name+".lua"))
+		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		all[strings.TrimPrefix(base, "sprites/")] = cutSprite(img, parseMeta(string(meta)))
+		all[name] = cutSprite(img, parseMeta(string(meta)))
 		return nil
 	})
 	return all, err
@@ -70,21 +85,46 @@ func parseMeta(text string) map[string]string {
 	return meta
 }
 
-func cutSprite(img *ebiten.Image, meta map[string]string) *sprite {
-	number := func(name string, def float32) float32 {
-		if x, err := strconv.ParseFloat(meta[name], 32); err == nil {
-			return float32(x)
-		}
-		return def
+func (s *sprite) frameAt(seconds, usualRate float64) int {
+	rate := usualRate
+	if s.rate > 0 {
+		rate = float64(s.rate)
 	}
-	cols, rows := max(1, int(number("xframes", 1))), max(1, int(number("yframes", 1)))
+	count := len(s.frames)
+	cycle := float64(count)/rate + float64(s.pause)
+	if frame := int(math.Mod(math.Abs(seconds), cycle) * rate); frame < count {
+		return frame
+	}
+	return 0
+}
+
+func (s *sprite) scaleAt(seconds float64) float32 {
+	const period = 1.2
+	return 1 + s.pulse*float32(math.Sin(seconds*2*math.Pi/period))
+}
+
+func metaNumber(meta map[string]string, name string, def float32) float32 {
+	if x, err := strconv.ParseFloat(meta[name], 32); err == nil && math.Abs(x) <= maxPictureSide {
+		return float32(x)
+	}
+	return def
+}
+
+func frameGrid(meta map[string]string) (cols, rows int) {
+	return max(1, int(metaNumber(meta, "xframes", 1))), max(1, int(metaNumber(meta, "yframes", 1)))
+}
+
+func cutSprite(img *ebiten.Image, meta map[string]string) *sprite {
+	number := func(name string, def float32) float32 { return metaNumber(meta, name, def) }
+	cols, rows := frameGrid(meta)
 	size := img.Bounds().Size()
 	w, h := float32(size.X)/float32(cols), float32(size.Y)/float32(rows)
 	scaleX, scaleY := number("xscale", 1), number("yscale", 1)
 	s := &sprite{
 		width: w * scaleX, height: h * scaleY,
 		pivot:    sim.Vec2{X: number("xpivot", w/2) * scaleX, Y: number("ypivot", h/2) * scaleY},
-		leadChar: ' ', smooth: meta["magfilter"] == "true",
+		leadChar: ' ', smooth: meta["magfilter"] == "true", shadow: meta["shadow"] == "true",
+		rate: number("rate", 0), pause: max(0, number("pause", 0)), pulse: max(0, min(0.5, number("pulse", 0))),
 	}
 	if c := meta["leadchar"]; c != "" {
 		s.leadChar = int(c[0])
@@ -97,6 +137,8 @@ func cutSprite(img *ebiten.Image, meta map[string]string) *sprite {
 	return s
 }
 
+var errTooLarge = fmt.Errorf("larger than %d pixels", maxPictureSide)
+
 func decodeTGA(data []byte) (width, height int, pixels []byte, err error) {
 	const headerSize = 18
 	if len(data) < headerSize {
@@ -107,6 +149,9 @@ func decodeTGA(data []byte) (width, height int, pixels []byte, err error) {
 	depth := int(data[16]) / 8
 	if kind != 2 && kind != 10 || depth != 3 && depth != 4 || width == 0 || height == 0 {
 		return 0, 0, nil, fmt.Errorf("unsupported format: type %d, %d bytes per pixel", kind, depth)
+	}
+	if width > maxPictureSide || height > maxPictureSide {
+		return 0, 0, nil, errTooLarge
 	}
 	r := bytes.NewReader(data[min(len(data), headerSize+int(data[0])):])
 	raw := make([]byte, width*height*depth)

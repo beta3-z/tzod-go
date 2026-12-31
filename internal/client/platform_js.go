@@ -30,6 +30,8 @@ func writeStored(name string, data []byte) error {
 	return nil
 }
 
+func userPath(string) string { return "" }
+
 func userFiles() fs.FS { return nil }
 
 func writeMap(string, []byte) error { return errors.New("maps cannot be saved in a browser") }

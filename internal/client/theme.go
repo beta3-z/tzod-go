@@ -1,0 +1,112 @@
+package client
+
+import (
+	"io/fs"
+	"log/slog"
+	"maps"
+
+	"tzod/internal/sim"
+)
+
+const (
+	classicTheme = "classic"
+	usualTheme   = "military"
+)
+
+var themes = []struct{ name, title string }{
+	{name: classicTheme, title: "Classic"},
+	{name: "arcade", title: "Arcade"},
+	{name: usualTheme, title: "Military"},
+	{name: "comic", title: "Comic"},
+	{name: "paper", title: "Paper"},
+	{name: "toys", title: "Toys"},
+}
+
+func knownTheme(name string) bool {
+	if _, own := ownThemeFolder(name); own {
+		return true
+	}
+	for _, t := range themes {
+		if t.name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func loadTheme(data fs.FS, classic sprites, name string) (sprites, error) {
+	if name == classicTheme {
+		return classic, nil
+	}
+	own, err := loadPictures(data, "themes/"+name)
+	if err != nil {
+		return nil, err
+	}
+	all := maps.Clone(classic)
+	maps.Copy(all, own)
+	return all, nil
+}
+
+func (a *assets) useTheme(id string) error {
+	if a.theme == id && !a.reread || a.classic == nil {
+		return nil
+	}
+	var loaded sprites
+	var problems []string
+	var err error
+	if folder, own := ownThemeFolder(id); own {
+		var pictures sprites
+		if pictures, problems, err = loadOwnPictures(a.user, a.data, folder, a.classic); err == nil {
+			loaded = maps.Clone(a.classic)
+			maps.Copy(loaded, pictures)
+		}
+	} else {
+		loaded, err = loadTheme(a.data, a.classic, id)
+	}
+	if err != nil {
+		return err
+	}
+	a.sprites, a.theme, a.previews.pictures = loaded, id, nil
+	a.themeProblems, a.reread = problems, false
+	a.themeLoads++
+	return nil
+}
+
+func (a *app) applyTheme() {
+	for _, id := range []string{a.set.Theme, a.assets.theme, usualTheme, classicTheme} {
+		if id == "" {
+			continue
+		}
+		err := a.assets.useTheme(id)
+		if err == nil {
+			a.set.Theme = id
+			for _, problem := range a.assets.themeProblems {
+				slog.Warn("a picture of the theme is not used", "theme", id, "problem", problem)
+			}
+			return
+		}
+		slog.Error("theme is not loaded", "theme", id, "err", err)
+	}
+}
+
+func (a *app) chooseTheme(id string) {
+	a.set.Theme, a.assets.reread = id, true
+	a.applyTheme()
+}
+
+func (a *assets) drawSample(c *canvas, r rect) {
+	c.origin = sim.Vec2{X: -r.x, Y: -r.y}
+	c.tile("background", 0, 0, r.w, r.h)
+	right := sim.Vec2{X: 1}
+	at := func(column int) sim.Vec2 { return sim.Vec2{X: float32(column)*block + block/2, Y: r.h / 2} }
+	for i, name := range []string{"concrete_wall", "brick_wall", "crate01", "water", "wood"} {
+		frame := 0
+		if name == "water" || name == "wood" {
+			frame = 4
+		}
+		c.sprite(name, frame, opaque, at(i), right)
+	}
+	for i, skin := range a.skins {
+		c.sprite("skin/"+skin, 0, opaque, at(6).Add(sim.Vec2{X: float32(i) * 52}), right)
+	}
+}

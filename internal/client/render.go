@@ -15,7 +15,7 @@ import (
 const animationRate = 30
 
 func (g *game) frameOf(sprite string, rate float64) int {
-	return int(math.Abs(g.time)*rate) % len(g.assets.sprites.get(sprite).frames)
+	return g.assets.sprites.get(sprite).frameAt(g.time, rate)
 }
 
 func (g *game) shakeOffset() sim.Vec2 {
@@ -283,7 +283,9 @@ func (g *game) drawItems(c *canvas) {
 			continue
 		}
 		name := itemSprites[i.Kind]
-		c.sprite(name, g.frameOf(name, animationRate), opaque, i.Pos, sim.Vec2{X: 1})
+		s := g.assets.sprites.get(name)
+		k := s.scaleAt(g.time + float64(i.ID%7)*0.4)
+		c.sized(s, g.frameOf(name, animationRate), opaque, i.Pos, sim.Vec2{X: 1}, s.width*k, s.height*k)
 	}
 }
 
@@ -293,7 +295,11 @@ func (g *game) drawTank(c *canvas, s sim.BodyState) {
 		skin = "skin/red"
 	}
 	c.sprite(skin, 0, shadowTint, s.Pos.Add(sim.Vec2{X: 4, Y: 4}), s.Dir)
-	c.sprite(skin, 0, opaque, s.Pos, s.Dir)
+	look := g.assets.sprites.get(skin)
+	if v := g.tanks[s.ID]; v != nil {
+		look = v.wear.paint(g.assets, skin)
+	}
+	c.sized(look, 0, opaque, s.Pos, s.Dir, look.width, look.height)
 }
 
 func (g *game) drawGun(c *canvas, s sim.BodyState) {

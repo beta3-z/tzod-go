@@ -13,6 +13,7 @@ import (
 
 type settings struct {
 	Lang       string `json:"lang"`
+	Theme      string `json:"theme"`
 	Nick       string `json:"nick"`
 	Skin       string `json:"skin"`
 	Class      string `json:"class"`
@@ -57,7 +58,7 @@ func (f *fullScreen) step(now, toggle bool) (chosen bool) {
 
 func defaultSettings() settings {
 	return settings{
-		Lang: "en", Nick: "Player", Skin: "blue", Class: "default", Volume: 80, Music: 40, Address: "localhost:8080",
+		Lang: "en", Theme: usualTheme, Nick: "Player", Skin: "blue", Class: "default", Volume: 80, Music: 40, Address: "localhost:8080",
 		Map: "dm2", Bots: 3, Difficulty: 1, Frags: 20, Minutes: 10, Look: usualLook,
 	}
 }
@@ -103,6 +104,9 @@ func parseSettings(data []byte) (settings, error) {
 	s := *read
 	if !slices.Contains(languages, s.Lang) {
 		s.Lang = languages[0]
+	}
+	if !knownTheme(s.Theme) {
+		s.Theme = usualTheme
 	}
 	s.Difficulty, s.Team = max(0, min(2, s.Difficulty)), max(0, min(sim.MaxTeam, s.Team))
 	s.Look = max(0, min(100, s.Look))

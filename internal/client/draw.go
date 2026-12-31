@@ -163,6 +163,13 @@ const (
 func drawText(dst *ebiten.Image, font *sprite, text string, x, y float32, a align, tone tint) {
 	x -= textWidth(font, text) * float32(a) / 2
 	x, y = float32(math.Round(float64(x))), float32(math.Round(float64(y)))
+	if font.shadow {
+		drawLetters(dst, font, text, x+1, y+1, tint{0, 0, 0, tone.a})
+	}
+	drawLetters(dst, font, text, x, y, tone)
+}
+
+func drawLetters(dst *ebiten.Image, font *sprite, text string, x, y float32, tone tint) {
 	for _, r := range text {
 		frame := cp1251(r) - font.leadChar
 		if frame >= 0 && frame < len(font.frames) {

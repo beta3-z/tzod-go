@@ -32,6 +32,14 @@ func userDir() (string, error) {
 	return filepath.Join(dir, "tzod-go"), err
 }
 
+func userPath(name string) string {
+	dir, err := userDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, name)
+}
+
 func readStored(name string) ([]byte, error) {
 	dir, err := userDir()
 	if err != nil {
