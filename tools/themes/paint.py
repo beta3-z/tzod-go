@@ -697,18 +697,392 @@ def floor(p):
     p.write("background", c, np.ones((size, size)))
 
 
-def blasts(p):
-    if p.name not in ("comic", "paper"):
-        return
-    fire = ["d8321e", "ff8a1c", "ffd93a", "fffbe0"] if p.name == "comic" else ["b8543c", "dd8c50", "efc673", "f8efd8"]
-    for name in ("explosion_big", "explosion_s", "explosion_e"):
+HEAT = {
+    "arcade": dict(fire=["d8321e", "ff8a1c", "ffd93a", "fffbe0"], smoke="b4bccb", trail="c8d4e6", soot="14161c"),
+    "military": dict(fire=["7a2c10", "e8661a", "ffb634", "fff0c0"], smoke="8d8678", trail="c8bfa0", soot="1b150e"),
+    "comic": dict(fire=["d8321e", "ff8a1c", "ffd93a", "fffbe0"], smoke="ffffff", trail="ffffff", soot="120e14"),
+    "paper": dict(fire=["b8543c", "dd8c50", "efc673", "f8efd8"], smoke="f4ecdc", trail="ffffff", soot="4a3420"),
+    "toys": dict(fire=["d8301c", "ff7a1c", "ffc72e", "fff6d0"], smoke="f2f6ff", trail="ffffff", soot="3a2416"),
+}
+GREEN = ["0f7a2a", "22c544", "8cf77a", "f2ffe8"]
+BLUE = ["2a49d8", "3f9cf5", "9fe2ff", "ffffff"]
+YELLOW = ["b87a10", "f0b820", "ffe95a", "fffce0"]
+
+
+def grid(h, w):
+    y, x = np.mgrid[0:h, 0:w]
+    return x + .5 - w / 2, y + .5 - h / 2
+
+
+def tones(p, codes):
+    colors = np.array([rgb(c) for c in codes])
+    gray = lum(colors)[:, None]
+    if p.name == "military":
+        return (gray + (colors - gray) * .8) * .95
+    if p.name == "paper":
+        return (gray + (colors - gray) * .95) * .9 + 18
+    return colors
+
+
+def shade(value, colors, steps=0):
+    value = np.clip(value, 0, 1)
+    if steps:
+        value = np.minimum(np.floor(value * steps), steps - 1) / (steps - 1)
+    at = np.linspace(0, 1, len(colors))
+    return np.stack([np.interp(value, at, colors[:, i]) for i in range(3)], -1)
+
+
+def blaze(p, field, codes, edge=True):
+    colors = tones(p, codes)
+    mask = field > 0
+    h, w = field.shape
+    if p.name == "military":
+        rough = field * (.7 + .6 * p.noise(h, w, 4)) if min(h, w) > 16 else field
+        return shade(rough * 1.2, colors), np.clip(field * 3, 0, 1)
+    c = shade(field * 1.25, colors, 3 if p.name in ("paper", "toys") else 4)
+    if not edge:
+        return c, mask.astype(float)
+    rim = mask & ~shrink(mask)
+    x, y = grid(h, w)
+    if p.name == "arcade":
+        c[rim] = colors[0] * .5
+    elif p.name == "comic":
+        c[grow(mask) & ~shrink(shrink(mask) if min(h, w) > 48 else mask)] = p.color("ink")
+        mask = grow(mask)
+    elif p.name == "paper":
+        c[rim & (y < 0)] = np.clip(colors[-1] + 10, 0, 255)
+        c[rim & (y >= 0)] = colors[0] * .62
+    else:
+        c[rim] = colors[0] * .7
+        if mask.any():
+            r = np.sqrt(mask.sum() / np.pi)
+            gloss = ((x + r * .38) / (r * .3 + .1)) ** 2 + ((y + r * .5) / (r * .16 + .1)) ** 2 < 1
+            c[gloss & mask] = 255
+    return c, mask.astype(float)
+
+
+def cells(p, name, cols, rows, w, h, draw):
+    color, alpha = np.zeros((rows * h, cols * w, 3)), np.zeros((rows * h, cols * w))
+    for i in range(cols * rows):
+        c, a = draw(i, i / max(1, cols * rows - 1))
+        part = np.s_[i // cols * h:(i // cols + 1) * h, i % cols * w:(i % cols + 1) * w]
+        color[part], alpha[part] = c, a
+    p.write(name, color, alpha)
+
+
+def burst(p, size, reach, t, waves, spikes=0.):
+    x, y = grid(size, size)
+    r, angle = np.hypot(x, y), np.arctan2(y, x)
+    wide = reach * (.4 + .6 * min(1, t / .35) ** .5) * (1 - .25 * max(0, t - .35))
+    wobble = 1 + sum(depth * np.cos(angle * n + turn) for n, depth, turn in waves)
+    if spikes:
+        wobble *= 1 - spikes + 2 * spikes * np.abs(np.mod(angle * 11 / (2 * np.pi), 1) - .5) * 2
+    field = 1 - r / (wide * wobble)
+    late = max(0, (t - .35) / .65)
+    holes = p.noise(size, size, 8 if size > 48 else 4)
+    return field * (1 - .45 * late) - late * (.75 * holes + .3 * late) * (1.1 - r / wide * .5)
+
+
+def waves(p, rough=.1):
+    return [(n, p.random.uniform(.3, 1) * rough * 2 / n ** .5, p.random.uniform(0, 6.28)) for n in (2, 3, 5, 7)]
+
+
+def explosions(p):
+    heat = HEAT[p.name]
+    star = .22 if p.name == "comic" else .1 if p.name == "paper" else 0
+    rough = .05 if p.name == "toys" else .11
+    for name, cols, rows, size, reach, codes, sharp in (
+            ("explosion_big", 6, 3, 128, 45 if star > .2 else 52, heat["fire"], star),
+            ("explosion_o", 8, 1, 64, 23 if star > .2 else 27, heat["fire"], star),
+            ("explosion_e", 8, 1, 64, 21, YELLOW, max(.18, star)),
+            ("explosion_g", 2, 4, 64, 23 if star > .2 else 27, GREEN, star),
+            ("explosion_plazma", 5, 2, 48, 18, GREEN, star),
+            ("explosion_s", 2, 4, 64, 16, heat["fire"], max(.15, star)),
+            ("minigun_fire", 2, 2, 64, 24, heat["fire"], max(.2, star))):
+        shape = waves(p, rough)
+        state = p.random.bit_generator.state
+
+        def draw(i, t):
+            p.random.bit_generator.state = state
+            return blaze(p, burst(p, size, reach, t * .95, shape, sharp), codes)
+
+        cells(p, name, cols, rows, size, size, draw)
+
+
+def smoke(p):
+    heat = HEAT[p.name]
+    base = tones(p, [heat["smoke"]])[0]
+    shape = waves(p, .06)
+    strength = {"arcade": .15, "military": .26, "comic": .2, "paper": .19, "toys": .18}[p.name]
+
+    def draw(i, t):
+        x, y = grid(32, 32)
+        angle = np.arctan2(y, x)
+        wide = (4.5 + 9 * t ** .6) * (1 + sum(d * np.cos(angle * n + a) for n, d, a in shape))
+        field = 1 - np.hypot(x, y) / wide
+        power = strength * (1 - t ** 1.5) * min(1, .4 + t * 3)
+        c = np.broadcast_to(base, (32, 32, 3)).copy()
+        if p.name == "military":
+            return c, np.clip(field * 1.6, 0, 1) * power
+        mask = field > 0
+        c[mask & (x + y > wide * .55)] = base * .78
+        a = mask * power
+        rim = mask & ~shrink(mask)
+        if p.name == "comic":
+            c[rim], a[rim] = p.color("ink"), min(1, power * 1.6)
+        elif p.name != "arcade":
+            c[rim] = base * .7
+        return c, a
+
+    cells(p, "particle_smoke", 4, 4, 32, 32, draw)
+
+
+def scorch(p):
+    soot = rgb(HEAT[p.name]["soot"])
+    for name, size in (("bigblast", 128), ("smallblast", 64)):
+        x, y = grid(size, size)
+        r, angle = np.hypot(x, y) / (size / 2), np.arctan2(y, x)
+        rays = np.zeros((size, size))
+        for _ in range(5):
+            n = p.random.integers(5, 23)
+            rays += p.random.uniform(.05, .13) * np.cos(angle * n + p.random.uniform(0, 6.28))
+        field = 1 - r / np.clip(.66 + rays * (.45 if p.name == "toys" else 1), .2, .97)
+        c = np.broadcast_to(soot, (size, size, 3)).copy()
+        if p.name == "military":
+            a = np.clip(field * 2.2, 0, 1) * (.45 + .45 * p.noise(size, size, 8))
+        elif p.name == "comic":
+            a = np.where(field > .45, .72, np.where((field > 0) & ((x.astype(int) + y.astype(int)) % 2 == 0), .62, 0))
+        elif p.name == "paper":
+            a = np.where(field > .5, .7, np.where(field > .12, .42, (field > 0) * .7))
+        else:
+            a = np.where(field > .5, .66, np.where(field > .2, .44, (field > 0) * .22))
+        p.write(name, c, a)
+        (p.out / f"{name}.lua").write_text("magfilter = true\n", newline="\n")
+
+
+def sparks(p):
+    heat = HEAT[p.name]
+    fire = heat["fire"]
+
+    def dot(size, codes, most, least, fading=False):
+        colors = tones(p, codes)
+
+        def draw(i, t):
+            x, y = grid(size, size)
+            r = most + (least - most) * t
+            if p.name in ("arcade", "comic", "paper"):
+                far = np.maximum(np.abs(x), np.abs(y)) if p.name != "comic" else np.abs(x) + np.abs(y) * 1.01
+            else:
+                far = np.hypot(x, y)
+            mask = far < max(r, .8)
+            c = np.broadcast_to(shade(np.array(1 - t), colors), (size, size, 3)).copy()
+            a = mask.astype(float)
+            if size >= 8 and r > 2:
+                rim = grow(mask) & ~mask if p.name == "comic" else mask & ~shrink(mask)
+                c[rim] = p.color("ink") if p.name == "comic" else colors[0] * .8
+                a[rim] = 1
+            return c, a * (1 - t * .85 if fading else 1)
+        return draw
+
+    cells(p, "particle_1", 10, 1, 16, 16, dot(16, fire, 2.4, .9))
+    cells(p, "particle_2", 5, 1, 16, 16, dot(16, fire, 4.6, 1.2))
+    cells(p, "particle_3", 10, 1, 8, 8, dot(8, BLUE, 3, .9))
+    cells(p, "particle_fire", 16, 2, 4, 4, dot(4, fire, 2, .9, True))
+    cells(p, "particle_fire2", 16, 2, 8, 8, dot(8, fire, 3.4, 1.2, True))
+    cells(p, "particle_green", 16, 2, 4, 4, dot(4, GREEN, 2, .9, True))
+    cells(p, "particle_yellow", 1, 32, 1, 1, dot(1, fire, 1, 1, True))
+
+    def streak(codes, power):
+        colors = tones(p, codes)
+
+        def draw(i, t):
+            x, y = grid(5, 20)
+            tail = 9 - 13 * (1 - t * .45)
+            along = np.clip((x - tail) / (9 - tail), 0, 1)
+            mask = (x > tail) & (x < 9) & (np.abs(y) < .4 + 1.2 * along * (1 - t * .5))
+            fades = along if p.name in ("military", "toys") else np.where(along > .4, 1, .6)
+            return shade(along, colors), mask * fades * power * (1 - t * .5)
+        return draw
+
+    cells(p, "particle_trace", 1, 4, 20, 5, streak(fire[1:], 1))
+    cells(p, "particle_trace2", 1, 4, 20, 5, streak([heat["trail"]] * 2, .4))
+
+
+def comet(h, w, head, y0, tail, radius):
+    x, y = np.mgrid[0:h, 0:w][::-1]
+    x, y = x + .5 - head, y + .5 - y0
+    along = np.clip(-x / tail, 0, 1)
+    back = 1 - np.hypot(np.maximum(x, 0), y) / np.maximum(radius * (1 - along) ** .8, .01)
+    return np.where(x > -tail, back, -1) * (1 - .5 * along)
+
+
+def flashes(p):
+    fire = HEAT[p.name]["fire"]
+
+    def muzzle(h, lengths, radius):
+        def draw(i, t):
+            field = comet(h, 64, 10, h / 2, 9, radius[i])
+            x, y = np.mgrid[0:h, 0:64][::-1]
+            along = np.clip((x + .5 - 8) / lengths[i], 0, 1)
+            jet = np.where(x > 7, 1 - np.abs(y + .5 - h / 2) / np.maximum(radius[i] * (1 - along) ** .7, .01), -1)
+            return blaze(p, np.maximum(field, jet * (1 - .55 * along)), fire)
+        return draw
+
+    cells(p, "particle_fire3", 1, 4, 64, 16, muzzle(16, (18, 34, 38, 14), (5.5, 6, 5, 3)))
+    cells(p, "particle_fire4", 2, 2, 64, 32, muzzle(32, (26, 48, 52, 20), (7, 8.5, 7, 4)))
+
+    field = np.maximum(comet(32, 64, 40, 9, 12, 4), comet(32, 64, 40, 23, 12, 4))
+    x, y = np.mgrid[0:32, 0:64][::-1]
+    along = np.clip((x + .5 - 36) / 26, 0, 1)
+    jet = np.where(x > 35, 1 - np.abs(y + .5 - 16) / np.maximum(9 * (1 - along) ** .8, .01), -1)
+    p.write("particle_gaussfire", *blaze(p, np.maximum(field, jet), BLUE))
+
+    x, y = grid(48, 48)
+    field = np.maximum(burst(p, 48, 7.5, .35, waves(p, .08)), -1)
+    field = np.roll(field, 15, 1)
+    p.write("particle_plazma_fire", *blaze(p, field, GREEN))
+    p.write("particle_gausshit", *blaze(p, 1 - np.hypot(*np.array(grid(8, 12)) / np.array([5.4, 3.4])[:, None, None]), BLUE))
+
+    for name, codes in (("particle_gauss1", BLUE), ("particle_gauss2", fire)):
+        colors = tones(p, codes)
+        c, a = np.zeros((7, 16, 3)), np.zeros((7, 16))
+        c[2:5], a[2:5] = colors[1], 1
+        c[3] = colors[3]
+        for row in (1, 5):
+            c[row], a[row] = (p.color("ink"), 1) if p.name == "comic" else (colors[0], .45)
+        p.write(name, c, a)
+
+
+def shots(p):
+    fire = HEAT[p.name]["fire"]
+    c, a = blaze(p, comet(16, 64, 52, 8, 34, 5.6), GREEN)
+    p.write("projectile_plazma", c, a)
+
+    base = waves(p, .05)
+
+    def orb(i, t):
+        x, y = grid(128, 128)
+        r, angle = np.hypot(x, y), np.arctan2(y, x)
+        turned = [(n, d, turn + i * np.pi / 2) for n, d, turn in base]
+        wide = 19 * (1 + sum(d * np.cos(angle * n + turn) for n, d, turn in turned))
+        c, a = blaze(p, 1 - r / wide, GREEN)
+        rays = 34 + 12 * np.cos(angle * 9 + i * np.pi / 2)
+        halo = (r < rays) & (a == 0) if p.name != "military" else a < 1
+        power = np.clip(1 - r / rays, 0, 1) if p.name in ("military", "toys") else np.where(r < rays * .75, .4, .22)
+        c[halo], a[halo] = tones(p, GREEN)[1], np.maximum(a, power * (.7 if p.name in ("military", "toys") else 1))[halo]
+        return c, a
+
+    cells(p, "projectile_bfg", 2, 2, 128, 128, orb)
+
+    def flame(i, t):
+        return blaze(p, burst(p, 64, 28, .3 + .1 * i, waves(p, .12), .1), fire)
+
+    cells(p, "projectile_fire", 2, 2, 64, 64, flame)
+    c, a = np.zeros((4, 4, 3)), np.zeros((4, 4))
+    a[:, 1:3] = a[1:3, :] = 1
+    c[:] = tones(p, YELLOW)[1]
+    c[1:3, 1:3] = 255
+    p.write("projectile_ac", c, a)
+
+
+def fields(p):
+    colors = tones(p, BLUE)
+
+    def shield(i, t):
+        x, y = grid(56, 56)
+        far = (np.abs(x) ** 5 + np.abs(y) ** 5) ** .2
+        turn = np.mod(np.arctan2(y, x) / (2 * np.pi) * 2 - i / 16, 1)
+        lit = np.clip(1 - np.abs(turn - .5) * 4, 0, 1)
+        line = np.abs(far - 23) < 1.2
+        c = np.broadcast_to(colors[1], (56, 56, 3)).copy()
+        a = np.where(far < 23, .1, 0.)
+        near = np.abs(far - 23) < 2.4
+        if p.name == "military":
+            a = np.maximum(a, np.clip(1 - np.abs(far - 23) / 4, 0, 1) * .75)
+        else:
+            a[near] = .45
+            if p.name == "comic":
+                c[near], a[near] = p.color("ink"), .9
+        c[line], a[line] = shade(.35 + lit * .65, colors, 0 if p.name in ("military", "toys") else 3)[line], 1
+        if p.name == "toys":
+            gloss = ((x + 9) / 7) ** 2 + ((y + 15) / 2.6) ** 2 < 1
+            c[gloss], a[gloss] = 255, .5
+        return c, a
+
+    cells(p, "shield", 4, 4, 56, 56, shield)
+
+    x, y = grid(64, 64)
+    r = np.hypot(x, y)
+    fire = tones(p, HEAT[p.name]["fire"])
+    c = np.broadcast_to(fire[1], (64, 64, 3)).copy()
+    a = np.where(r < 27, .12, 0.)
+    for ring, power in ((14, .4), (20, .34), (26, .42)):
+        near = np.abs(r - ring) < 1.1
+        if p.name == "military":
+            a = np.maximum(a, np.clip(1 - np.abs(r - ring) / 3, 0, 1) * power)
+        else:
+            a[near], c[near] = power + .08, fire[2]
+    p.write("booster", c, a)
+
+    height = np.zeros(256)
+    if p.name in ("arcade", "comic", "paper"):
+        at = np.linspace(0, 256, 17)
+        points = np.where(np.arange(17) % 2, 1, -1) * p.random.uniform(2, 8, 17)
+        points[-1] = points[0]
+        height = np.interp(np.arange(256) + .5, at, points)
+    else:
+        for n, depth in ((3, 3), (7, 2.5), (13, 1.6), (23, .9)):
+            height += depth * np.sin(np.arange(256) / 256 * 2 * np.pi * n + p.random.uniform(0, 6.28))
+    y = np.mgrid[0:32, 0:256][0] + .5 - 16
+    slope = np.abs(np.roll(height, -1) - height)
+    far = np.maximum(np.abs(y - height) - slope / 2, 0)
+    c = np.where((far < 1)[..., None], colors[3], colors[1])
+    a = np.clip(1.5 - far / 3.2, 0, 1) * .9 if p.name in ("military", "toys") else np.where(far < 2.2, 1., 0.)
+    if p.name == "comic":
+        edge = (far >= 2.2) & (far < 3.6)
+        c[edge], a[edge] = p.color("ink"), 1
+    p.write("lightning", c, a)
+
+    t = Art(p, 16, 16)
+    t.solid(t.box(-6, -4, 3, 4), DARK, bevel=1)
+    t.solid(t.poly([(3, -4), (6, -5), (6, 4.9), (3, 4)], False), STEEL, bevel=1)
+    t.fill(t.box(5, -3, 7, 3), "ffe98a")
+    t.save("spotlight")
+
+
+def signs(p):
+    ink = p.color("ink")
+    for name, codes in (("indicator_health", ["e5281e", "f0b820", "46c83c"]), ("indicator_fuel", ["e5281e", "f0b820", "f0b820"]),
+                        ("indicator_ammo", ["2f8fe0", "2f8fe0"])):
         old = classic(name)
-        power = np.maximum(lum(old), old[..., 3] * .4)
-        mask = power > 62
-        c = ramp((power - 62) / 150, fire, 4)
-        edge = mask & ~shrink(mask)
-        c[edge] = p.color("ink") if p.name == "comic" else rgb(fire[0]) * .8
-        p.write(name, c, mask)
+        h, w = old.shape[:2]
+        steps = 0 if p.name in ("military", "toys") else 12
+        line = shade(np.arange(w) / (w - 1), tones(p, codes), steps)
+        c = np.broadcast_to(line, (h, w, 3)).copy()
+        c[1] = np.clip(c[1] * 1.15 + 30, 0, 255)
+        c[h - 2] *= .75
+        a = np.ones((h, w))
+        c[0], c[h - 1] = ink, ink
+        a[0] = a[h - 1] = .85
+        p.write(name, c, a)
+
+    accents = {"arcade": "ffd93a", "military": "d8c88a", "comic": "ffe23a", "paper": "fff6e2", "toys": "ffd23a"}
+    for name, cols, rows, code in (("font_digits_green", 5, 4, "46d83c"), ("font_digits_red", 5, 4, "f0382c"),
+                                   ("font_default", 20, 12, accents[p.name])):
+        old = classic(name)
+        mask = old[..., 3] > 100
+        light = lum(old)
+        h, w = mask.shape
+        body = mask & (light > 45)
+        y = np.mgrid[0:h, 0:w][0] % (h // rows) / (h // rows)
+        top, bottom = np.clip(tones(p, [code])[0] * 1.1 + 25, 0, 255), tones(p, [code])[0] * .78
+        c = np.broadcast_to(ink, (h, w, 3)).copy()
+        if p.name in ("comic", "arcade"):
+            full = np.where((y < .5)[..., None], top, bottom)
+        else:
+            full = top + (bottom - top) * y[..., None]
+        c[body] = full[body]
+        p.write(name, c, np.where(body, 1, old[..., 3] / 255))
 
 
 def wear(p):
@@ -758,7 +1132,8 @@ def fonts(p):
 def main():
     for name in sys.argv[1:] or THEMES:
         p = Painter(name)
-        for draw in (tanks, weapons, turrets, items, concrete, bricks, crates, nature, floor, blasts, wear, fonts):
+        for draw in (tanks, weapons, turrets, items, concrete, bricks, crates, nature, floor, explosions, smoke, scorch, sparks, flashes, shots,
+                     fields, signs, wear, fonts):
             draw(p)
 
 

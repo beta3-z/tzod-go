@@ -240,3 +240,21 @@ func TestRepairPulsesInAllThemes(t *testing.T) {
 		t.Errorf("a crate has size %v", k)
 	}
 }
+
+func TestThemesDrawEverythingSeenInBattle(t *testing.T) {
+	classic := must(loadSprites(testData))
+	shared := map[string]bool{
+		"": true, "concrete_wall1": true, "concrete_wall2": true, "concrete_wall3": true, "cursor": true, "dotted_line": true,
+		"editor_respawn": true, "editor_trigger": true, "grid": true, "gui_logos": true, "gui_splash": true,
+		"indicator_crosshair1": true, "indicator_crosshair2": true, "particle_white": true, "projectile_bullet": true,
+		"shine": true, "wood_shadow": true, "skin/yellow_move": true,
+	}
+	for _, theme := range themes[1:] {
+		own := must(loadPictures(testData, "themes/"+theme.name))
+		for name := range classic {
+			if own[name] == nil && !shared[name] && !strings.HasPrefix(name, "ui/") && !strings.HasPrefix(name, "user/") {
+				t.Errorf("%s has no %s", theme.name, name)
+			}
+		}
+	}
+}
