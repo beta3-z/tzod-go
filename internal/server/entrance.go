@@ -2,6 +2,9 @@ package server
 
 import (
 	"cmp"
+	"context"
+	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -10,18 +13,20 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"tzod/internal/protocol"
 )
 
 const (
-	maxWaiting, maxWaitingPerAddress         = 128, 8
+	maxWaiting, maxWaitingPerAddress         = 1024, 64
 	maxFiles, maxFilesPerAddress             = 128, 16
-	maxConnections, maxConnectionsPerAddress = 2048, 64
+	maxConnections, maxConnectionsPerAddress = 2048, 256
 
-	joinRate, joinBurst = 0.5, 20
+	joinRate, joinBurst = 2, 96
 	mapRate, mapBurst   = 0.1, 10
 	maxAddresses        = 4096
 
-	usualSeatsPerAddress = 4
+	usualSeatsPerAddress = 64
 	UnlimitedSeats       = -1
 
 	stalledDownload = 30 * time.Second
@@ -56,11 +61,11 @@ func NewEntrance(a Access) *Entrance {
 
 func Handler(m *Match) http.Handler { return NewEntrance(Access{}).Handler(m) }
 
-func Health(m *Match) http.Handler {
+func Health(alive func() bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		if !m.Alive() {
-			http.Error(w, "the match does not run", http.StatusServiceUnavailable)
+		if !alive() {
+			http.Error(w, "the game does not run", http.StatusServiceUnavailable)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -75,11 +80,13 @@ func NewHTTPServer(h http.Handler) *http.Server {
 	}
 }
 
-func (e *Entrance) Handler(m *Match) http.Handler {
+func (e *Entrance) Handler(m *Match) http.Handler { return e.Open(m.key, m.cfg.Log, m.visit) }
+
+func (e *Entrance) Open(key protocol.Key, log *slog.Logger, visit Visit) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", func(w http.ResponseWriter, r *http.Request) {
 		from := e.from(r)
-		log := m.cfg.Log.With("remote", from.prefix.String())
+		log := log.With("remote", from.prefix.String())
 		if !e.joins.allow(from, time.Now()) {
 			log.Warn("connections come too often")
 			refuse(w, http.StatusTooManyRequests)
@@ -99,7 +106,7 @@ func (e *Entrance) Handler(m *Match) http.Handler {
 		}
 		defer ws.CloseNow()
 		ws.SetReadLimit(maxClientMessage)
-		if err := serve(r.Context(), m, ws, v, log); err != nil {
+		if err := v.serve(r.Context(), ws, key, log, visit); err != nil {
 			ws.Close(websocket.StatusPolicyViolation, err.Error())
 		}
 	})
@@ -143,6 +150,17 @@ type visitor struct {
 	from         place
 	leaveWaiting func()
 	leaveSeat    func()
+}
+
+func (v *visitor) serve(ctx context.Context, ws *websocket.Conn, key protocol.Key, log *slog.Logger, visit Visit) error {
+	hello, err := greet(ctx, ws, key, log)
+	if err != nil {
+		return err
+	}
+	if !v.sit() {
+		return errors.New(protocol.Crowded)
+	}
+	return visit(ctx, *hello, &Line{ws: ws, visitor: v, flow: bucket{rate: messageRate, burst: messageBurst}})
 }
 
 func (v *visitor) sit() bool {

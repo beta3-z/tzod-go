@@ -11,7 +11,7 @@ import (
 	"tzod/internal/sim"
 )
 
-const Version = 12
+const Version = 13
 
 type Message interface {
 	kind() byte
@@ -30,6 +30,15 @@ const (
 	kindChallenge
 	kindMapRequest
 	kindMap
+	kindSession
+	kindRooms
+	kindRoom
+	kindOutside
+	kindNotice
+	kindOrder
+	kindProfile
+	kindWake
+	kindEcho
 )
 
 type Challenge struct {
@@ -41,6 +50,7 @@ type Challenge struct {
 type Hello struct {
 	Version uint16
 	Proof   [32]byte
+	Token   [16]byte
 	Nick    string
 	Class   string
 	Skin    string
@@ -201,6 +211,24 @@ func Decode(data []byte) (Message, error) {
 		m = &MapRequest{}
 	case kindMap:
 		m = &Map{}
+	case kindSession:
+		m = &Session{}
+	case kindRooms:
+		m = &Rooms{}
+	case kindRoom:
+		m = &Room{}
+	case kindOutside:
+		m = &Outside{}
+	case kindNotice:
+		m = &Notice{}
+	case kindOrder:
+		m = &Order{}
+	case kindWake:
+		m = &Wake{}
+	case kindEcho:
+		m = &Echo{}
+	case kindProfile:
+		m = &Profile{}
 	default:
 		return nil, fmt.Errorf("unknown message type %d", data[0])
 	}
@@ -243,7 +271,7 @@ func (m *Map) append(b []byte) []byte { return append(b, m.Packed...) }
 func (m *Map) read(r *reader)         { m.Packed = r.take(len(r.data)) }
 
 func (m *Hello) append(b []byte) []byte {
-	b = append(le.AppendUint16(b, m.Version), m.Proof[:]...)
+	b = append(append(le.AppendUint16(b, m.Version), m.Proof[:]...), m.Token[:]...)
 	b = appendString(b, m.Nick)
 	b = appendString(b, m.Class)
 	return append(appendString(b, m.Skin), m.Team)
@@ -252,6 +280,7 @@ func (m *Hello) append(b []byte) []byte {
 func (m *Hello) read(r *reader) {
 	m.Version = r.uint16()
 	copy(m.Proof[:], r.take(len(m.Proof)))
+	copy(m.Token[:], r.take(len(m.Token)))
 	m.Nick, m.Class, m.Skin, m.Team = r.string(), r.string(), r.string(), r.byte()
 }
 

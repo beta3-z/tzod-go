@@ -27,6 +27,7 @@ const (
 	pingsEvery    = sim.TickRate
 	mostPing      = 999
 	stalledAfter  = 5 * time.Second
+	scoreKept     = 30 * time.Second
 )
 
 var (
@@ -35,8 +36,15 @@ var (
 )
 
 type MapFile struct {
-	Name string
-	Data []byte
+	Name  string
+	Data  []byte
+	Ready *ReadyMap
+}
+
+type ReadyMap struct {
+	Parsed *mapfile.Map
+	Packed []byte
+	Hash   [32]byte
 }
 
 type Scripts interface {
@@ -64,6 +72,8 @@ type Config struct {
 	Bots          int
 	Difficulty    sim.Difficulty
 	Roster        []Bot
+	Fill          int
+	OneRound      bool
 	FragLimit     int
 	TimeLimit     time.Duration
 	Night         bool
@@ -85,6 +95,11 @@ func UsualBots(n int, d sim.Difficulty) []Bot {
 		list[i] = Bot{Nick: botNames[i%len(botNames)], Class: sim.DefaultTankClass, Skin: botSkins[i%len(botSkins)], Difficulty: d}
 	}
 	return list
+}
+
+type score struct {
+	score, deaths int
+	left          time.Time
 }
 
 type client struct {
@@ -111,7 +126,7 @@ type client struct {
 }
 
 func newClient(hello protocol.Hello) *client {
-	hello.Nick, hello.Skin = cleanNick(hello.Nick), cleanText(hello.Skin, maxNick)
+	hello.Nick, hello.Skin = protocol.CleanNick(hello.Nick), protocol.CleanText(hello.Skin, protocol.MaxNick)
 	return &client{hello: hello, out: make(chan []byte, sendQueue), quit: make(chan struct{}), talk: bucket{rate: chatRate, burst: chatBurst}}
 }
 
@@ -176,6 +191,8 @@ func (c *client) takeAsked() [32]byte {
 }
 
 type Match struct {
+	scores map[[16]byte]score
+
 	cfg    Config
 	key    protocol.Key
 	hashes [][32]byte
@@ -192,6 +209,7 @@ type Match struct {
 	scripts   Scripts
 	scenario  Scenario
 	breakLeft int
+	over      bool
 
 	goneForever  []uint32
 	lastBodies   map[uint32]sim.BodyState
@@ -228,6 +246,10 @@ func NewMatch(cfg Config) (*Match, error) {
 	}
 	m := &Match{cfg: cfg, key: key, joins: make(chan joinRequest), ended: make(chan struct{})}
 	for _, f := range cfg.Maps {
+		if f.Ready != nil {
+			m.hashes = append(m.hashes, f.Ready.Hash)
+			continue
+		}
 		if _, _, err := newWorld(f, 0); err != nil {
 			return nil, err
 		}
@@ -239,8 +261,15 @@ func NewMatch(cfg Config) (*Match, error) {
 	return m, nil
 }
 
+func (f MapFile) parse() (*mapfile.Map, error) {
+	if f.Ready != nil {
+		return f.Ready.Parsed, nil
+	}
+	return mapfile.Parse(f.Data)
+}
+
 func newWorld(f MapFile, seed uint32) (*sim.World, *mapfile.Map, error) {
-	data, err := mapfile.Parse(f.Data)
+	data, err := f.parse()
 	if err != nil {
 		return nil, nil, fmt.Errorf("map %q: %w", f.Name, err)
 	}
@@ -279,6 +308,7 @@ func (m *Match) startRound() error {
 	for _, b := range m.cfg.Roster {
 		w.AddBot(b.Nick, b.Class, b.Skin, b.Team, b.Difficulty)
 	}
+	m.balanceBots(w)
 	if m.cfg.StartScripts != nil {
 		if m.scripts, err = m.cfg.StartScripts(w, data); err != nil {
 			m.cfg.Log.Warn("scripts failed", "map", m.cfg.Maps[m.mapNow].Name, "err", err)
@@ -288,8 +318,41 @@ func (m *Match) startRound() error {
 	return nil
 }
 
+func (m *Match) balanceBots(w *sim.World) {
+	if m.cfg.Fill == 0 {
+		return
+	}
+	var bots []*sim.Player
+	for _, p := range w.Players() {
+		if p.IsBot() {
+			bots = append(bots, p)
+		}
+	}
+	want := max(0, m.cfg.Fill-len(m.clients))
+	for ; len(bots) > want; m.playersDirty = true {
+		worst := 0
+		for i, p := range bots {
+			if p.Score < bots[worst].Score {
+				worst = i
+			}
+		}
+		w.RemovePlayer(bots[worst])
+		bots = slices.Delete(bots, worst, worst+1)
+	}
+	for _, b := range UsualBots(m.cfg.Fill, m.cfg.Difficulty) {
+		if len(bots) >= want {
+			return
+		}
+		if !slices.ContainsFunc(bots, func(p *sim.Player) bool { return p.Nick == b.Nick }) {
+			bots = append(bots, w.AddBot(b.Nick, b.Class, b.Skin, b.Team, b.Difficulty))
+			m.playersDirty = true
+		}
+	}
+}
+
 func (m *Match) enter(w *sim.World) {
 	m.world, m.breakLeft = w, 0
+	m.scores = map[[16]byte]score{}
 	m.goneForever, m.removed, m.events = nil, nil, nil
 	m.lastBodies, m.lastItems = map[uint32]sim.BodyState{}, map[uint32]sim.ItemState{}
 	m.extraBodies = map[uint32]struct{}{}
@@ -321,6 +384,7 @@ func (m *Match) classFor(c *client) string {
 func (m *Match) addPlayer(c *client) {
 	if m.scenario == nil {
 		c.player = m.world.AddPlayer(c.hello.Nick, m.classFor(c), c.hello.Skin, int(c.hello.Team))
+		m.returnScore(c)
 		return
 	}
 	var sample *sim.Player
@@ -339,6 +403,28 @@ func (m *Match) addPlayer(c *client) {
 		c.player = m.world.AddPlayer(c.hello.Nick, sample.Class, c.hello.Skin, sample.Team)
 		c.player.OnDie, c.player.OnRespawn = sample.OnDie, sample.OnRespawn
 	}
+}
+
+func (m *Match) keepScore(c *client) {
+	if c.hello.Token == ([16]byte{}) {
+		return
+	}
+	now := time.Now()
+	maps.DeleteFunc(m.scores, func(_ [16]byte, s score) bool { return now.Sub(s.left) >= scoreKept })
+	m.scores[c.hello.Token] = score{c.player.Score, c.player.Deaths, now}
+}
+
+func (m *Match) returnScore(c *client) {
+	for _, old := range m.clients {
+		if old != c && old.player != nil && old.hello.Token == c.hello.Token && c.hello.Token != ([16]byte{}) {
+			m.keepScore(old)
+			old.hello.Token = [16]byte{}
+		}
+	}
+	if s, ok := m.scores[c.hello.Token]; ok && time.Since(s.left) < scoreKept {
+		c.player.Score, c.player.Deaths = s.score, s.deaths
+	}
+	delete(m.scores, c.hello.Token)
 }
 
 func (m *Match) SetPaused(paused bool) { m.paused.Store(paused) }
@@ -401,7 +487,9 @@ func (m *Match) loop(ctx context.Context) {
 				if time.Until(next) > 0 {
 					break
 				}
-				m.step()
+				if m.step(); m.over {
+					return
+				}
 				next = next.Add(tick)
 			}
 			if time.Since(next) > 0 {
@@ -437,8 +525,9 @@ func (m *Match) addClient(c *client) error {
 	if len(m.clients) >= m.cfg.MaxPlayers {
 		return errFull
 	}
-	m.addPlayer(c)
 	m.clients = append(m.clients, c)
+	m.balanceBots(m.world)
+	m.addPlayer(c)
 	m.sendWelcome(c)
 	m.playersDirty = true
 	return nil
@@ -466,6 +555,9 @@ func (m *Match) sendMap(c *client) {
 		return
 	}
 	c.mapSent = true
+	if file.Ready != nil {
+		m.packed, m.packedHash = file.Ready.Packed, hash
+	}
 	if m.packedHash != hash {
 		packed, err := mapfile.Pack(file.Data)
 		if err != nil {
@@ -530,7 +622,9 @@ func (m *Match) step() {
 		for _, c := range m.clients {
 			c.nextInput()
 		}
-		if m.breakLeft--; m.breakLeft == 0 {
+		if m.breakLeft--; m.breakLeft == 0 && m.cfg.OneRound {
+			m.over = true
+		} else if m.breakLeft == 0 {
 			m.round++
 			if err := m.startRound(); err != nil {
 				m.cfg.Log.Error("cannot start a round", "err", err)
@@ -633,6 +727,7 @@ func (m *Match) dismissIdle() {
 }
 
 func (m *Match) dropClients() {
+	before := len(m.clients)
 	kept := m.clients[:0]
 	for _, c := range m.clients {
 		select {
@@ -640,6 +735,7 @@ func (m *Match) dropClients() {
 			if p := c.player; p != nil && p.Local {
 				m.world.SetControl(p, sim.Control{})
 			} else if p != nil {
+				m.keepScore(c)
 				m.world.RemovePlayer(p)
 			}
 			m.playersDirty = true
@@ -649,7 +745,9 @@ func (m *Match) dropClients() {
 		}
 	}
 	clear(m.clients[len(kept):])
-	m.clients = kept
+	if m.clients = kept; len(kept) < before {
+		m.balanceBots(m.world)
+	}
 }
 
 func (m *Match) broadcast(msg protocol.Message) {

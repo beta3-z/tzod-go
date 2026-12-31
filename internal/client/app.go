@@ -116,10 +116,13 @@ type app struct {
 	debug     bool
 	server    string
 	retries   int
+	lostAt    time.Time
 	wanted    *protocol.Welcome
 	waiting   bool
 	passwords map[string]string
 	lock      string
+	lobby     *lobbyState
+	pass      pass
 }
 
 func Run(opt Options) error {
@@ -225,7 +228,11 @@ func (a *app) readInput() input {
 }
 
 func (a *app) hello() protocol.Hello {
-	return protocol.Hello{Nick: a.set.Nick, Class: a.set.Class, Skin: a.set.Skin, Team: uint8(a.set.Team)}
+	hello := protocol.Hello{Nick: a.set.Nick, Class: a.set.Class, Skin: a.set.Skin, Team: uint8(a.set.Team)}
+	if a.server != "" && a.pass.server == a.server {
+		hello.Token = a.pass.token
+	}
+	return hello
 }
 
 func (a *app) join(address string) { a.joinAfter(address, 0) }
@@ -307,7 +314,7 @@ func (a *app) leave(notice string) {
 		a.link = nil
 	}
 	a.assets.sounds.stopAll()
-	a.game, a.chat, a.mission = nil, nil, nil
+	a.game, a.chat, a.mission, a.lobby = nil, nil, nil, nil
 	a.server, a.retries = "", 0
 	a.wanted, a.assets.received, a.assets.draft = nil, nil, nil
 	if a.home == nil {
@@ -335,6 +342,7 @@ func (a *app) Update() error {
 	a.ticks++
 	a.assets.sounds.step()
 	a.receive()
+	a.stepLobby()
 	if inpututil.IsKeyJustPressed(ebiten.KeyF3) {
 		a.debug = !a.debug
 	}
@@ -356,7 +364,7 @@ func (a *app) Update() error {
 		if a.keys().pressed(actLights) {
 			a.lightsOff = !a.lightsOff
 		}
-		if a.keys().pressed(actChat) {
+		if a.lobby == nil && a.keys().pressed(actChat) {
 			a.chat = new("")
 			ebiten.AppendInputChars(nil)
 		}
@@ -429,12 +437,7 @@ func (a *app) receive() {
 		select {
 		case m, ok := <-a.link.in:
 			if !ok {
-				const maxRetries = 3
-				if server := a.server; server != "" && a.retries < maxRetries && !a.link.dismissed() && (a.game != nil || a.retries > 0) {
-					retries := a.retries + 1
-					a.joinAfter(server, rejoinPause(a.link.err, retries))
-					a.retries = retries
-					a.notice = a.assets.trf("Connection lost, attempt %d of %d", retries, maxRetries)
+				if a.rejoin() {
 					return
 				}
 				text := a.assets.tr("The connection is closed")
@@ -455,6 +458,9 @@ func (a *app) receive() {
 }
 
 func (a *app) message(m protocol.Message) error {
+	if taken, err := a.lobbyMessage(m); taken {
+		return err
+	}
 	if w, ok := m.(*protocol.Welcome); ok {
 		if !a.assets.hasMap(w) {
 			a.askMap(w)
@@ -479,6 +485,7 @@ func (a *app) message(m protocol.Message) error {
 			return err
 		}
 		g.seq, g.ping = seq, known
+		g.lastRound = a.lobby != nil && a.lobby.room != nil && !a.lobby.room.Quick
 		if starting || a.game.welcome.Map != w.Map {
 			g.say(a.assets.trf("Map %s", strings.TrimSuffix(path.Base(w.Map), path.Ext(w.Map))))
 		}

@@ -12,12 +12,14 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 
 	"tzod/internal/mapfile"
+	"tzod/internal/netclient"
 	"tzod/internal/protocol"
 	"tzod/internal/server"
 	"tzod/internal/sim"
@@ -261,12 +263,15 @@ func TestBusyServerIsNotHurried(t *testing.T) {
 	busy = true
 	mu.Unlock()
 	stop()
+	v.wait("attempts", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(refusals) >= 3
+	})
+	a.lostAt = a.lostAt.Add(-rejoinTime)
 	v.wait("end of attempts", func() bool { return a.link == nil })
 	mu.Lock()
 	defer mu.Unlock()
-	if len(refusals) != 3 {
-		t.Fatalf("%d attempts", len(refusals))
-	}
 	for i := 1; i < len(refusals); i++ {
 		if d := refusals[i].Sub(refusals[i-1]); d < 900*time.Millisecond {
 			t.Errorf("attempt %d comes after %v", i+1, d)
@@ -279,9 +284,96 @@ func TestBusyServerIsNotHurried(t *testing.T) {
 
 func TestPauseBeforeTheNextAttempt(t *testing.T) {
 	lost := errors.New("lost")
-	for attempt, want := range []time.Duration{0, 2 * time.Second, 4 * time.Second} {
+	for attempt, want := range []time.Duration{0, 2 * time.Second, 4 * time.Second, 5 * time.Second, 5 * time.Second} {
 		if got := rejoinPause(lost, attempt+1); got != want {
 			t.Errorf("attempt %d waits for %v", attempt+1, got)
 		}
 	}
+}
+
+func TestLongBreakOfTheConnection(t *testing.T) {
+	t.Parallel()
+	match, err := server.NewMatch(server.Config{Maps: []server.MapFile{{Name: "arena", Data: arena(t, "a")}}, MaxPlayers: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go match.Run(t.Context())
+	var broken atomic.Bool
+	inner := server.Handler(match)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if broken.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		inner.ServeHTTP(w, r)
+	}))
+	conns := &trackingListener{Listener: srv.Listener}
+	srv.Listener = conns
+	srv.Start()
+	defer srv.Close()
+	a := &app{assets: silent(), set: defaultSettings()}
+	a.join("ws" + strings.TrimPrefix(srv.URL, "http") + "/ws")
+	play := func(what string, most time.Duration, ok func() bool) {
+		t.Helper()
+		for start := time.Now(); !ok(); time.Sleep(10 * time.Millisecond) {
+			if time.Since(start) > most || a.link == nil {
+				t.Fatalf("no %s, notice %q", what, a.notice)
+			}
+			a.receive()
+		}
+	}
+	play("game", 5*time.Second, func() bool { return a.game != nil })
+	first, begin := a.game, time.Now()
+	broken.Store(true)
+	conns.dropAll()
+	play("patience", 12*time.Second, func() bool { return time.Since(begin) > 10*time.Second })
+	broken.Store(false)
+	play("same server", 10*time.Second, func() bool { return a.game != nil && a.game != first })
+	a.leave("")
+}
+
+func TestReasonsThatEndAttempts(t *testing.T) {
+	for reason, want := range map[string]bool{
+		protocol.LobbyClosed: true, protocol.Crowded: true, protocol.Busy: true, "lost": true,
+		protocol.Idle: false, protocol.OtherPlace: false, protocol.WrongPassword: false, protocol.OldClient: false, protocol.OldServer: false,
+	} {
+		if rejoinable(errors.New(reason)) != want {
+			t.Errorf("%q: another attempt is not %v", reason, want)
+		}
+	}
+}
+
+func TestLastAttemptIsInTime(t *testing.T) {
+	for _, err := range []error{errors.New("lost"), netclient.Busy{Wait: 30 * time.Second}} {
+		if got := pauseBefore(err, 9, rejoinTime-2*time.Second); got > 2*time.Second {
+			t.Errorf("%v: the last attempt waits for %v", err, got)
+		}
+		if got := pauseBefore(err, 3, 0); got != rejoinPause(err, 3) && got != rejoinTime {
+			t.Errorf("%v: an early attempt waits for %v", err, got)
+		}
+	}
+}
+
+func TestBusyServerAtTheFirstAttempt(t *testing.T) {
+	v := newVisitor(t)
+	a := v.a
+	match, err := server.NewMatch(server.Config{Maps: []server.MapFile{{Name: "arena", Data: arena(t, "a")}}, MaxPlayers: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go match.Run(t.Context())
+	var refused atomic.Int32
+	inner := server.Handler(match)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refused.Add(1) <= 2 {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		inner.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	a.join("ws" + strings.TrimPrefix(srv.URL, "http") + "/ws")
+	v.wait("game", func() bool { return a.game != nil })
+	a.leave("")
 }

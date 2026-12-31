@@ -81,7 +81,7 @@ func (s *shell) setup(public bool) {
 		return
 	}
 	const side = 348
-	s.mapGrid(rect{area.x, area.y, area.w - side - 16, area.h}, &set.Map)
+	s.mapGrid(rect{area.x, area.y, area.w - side - 16, area.h}, s.maps, &set.Map)
 
 	r := rect{area.x + area.w - side, area.y, side, area.h}
 	s.panel(r)
@@ -186,7 +186,7 @@ func (s *shell) roster(x float32, y *float32, w, bottom float32) {
 	}
 }
 
-func (s *shell) mapGrid(r rect, chosen *string) {
+func (s *shell) mapGrid(r rect, maps []string, chosen *string) {
 	s.label(r.x, r.y+6, s.tr("Search"), alignLeft, opaque)
 	if s.field("filter", rect{r.x + 70, r.y, min(260, r.w-70), 24}, &s.filter, 40) {
 		s.scroll = 0
@@ -199,7 +199,7 @@ func (s *shell) mapGrid(r rect, chosen *string) {
 	h := (area.h - gap*float32(rows-1)) / float32(rows)
 
 	var found []string
-	for _, name := range s.maps {
+	for _, name := range maps {
 		if strings.Contains(strings.ToLower(name), strings.ToLower(s.filter)) {
 			found = append(found, name)
 		}
@@ -419,6 +419,10 @@ func (s *shell) waitPage() {
 	s.title(r.x+w/2, r.y+18, s.tr("Connecting..."), alignCenter)
 	s.label(r.x+w/2, r.y+50, s.fit(s.a.notice, w-20), alignCenter, fade(0.8))
 	if s.bigButton(rect{r.x + w/2 - 70, r.y + h - 48, 140, 34}, s.tr("Cancel"), false, "Esc") || s.escape() {
+		if s.a.lobby != nil {
+			s.a.order(protocol.Order{Action: protocol.ActLeave})
+			return
+		}
 		s.a.leave("")
 	}
 }
@@ -439,6 +443,11 @@ func (s *shell) pausePage() {
 	list = append(list, entry{label: "Settings", act: func() { s.openSettings((*shell).pausePage) }})
 	if a.editor != nil {
 		list = append(list, entry{label: "Back to the editor", act: func() { a.leave("") }})
+	} else if a.lobby != nil {
+		if r := a.lobby.room; r != nil && r.Owner == a.lobby.me && len(r.Members) > 1 {
+			list = append(list, entry{label: "Players of the room", act: func() { a.open((*shell).peoplePage) }})
+		}
+		list = append(list, entry{label: "Leave the game", act: func() { a.order(protocol.Order{Action: protocol.ActLeave}) }})
 	} else {
 		list = append(list, entry{label: "Leave the game", act: func() { a.leave("") }})
 	}

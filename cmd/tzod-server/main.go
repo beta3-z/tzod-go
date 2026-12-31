@@ -25,6 +25,7 @@ import (
 
 type options struct {
 	addr, health, web string
+	rooms             int
 	access            server.Access
 }
 
@@ -36,9 +37,10 @@ func main() {
 		opt.access.Proxies, err = parseProxies(s)
 		return err
 	})
-	seats := flag.Int("per-address", 4, "maximum number of players from one address, 0 is no limit")
+	seats := flag.Int("per-address", 64, "maximum number of players from one address, 0 is no limit")
 	data := flag.String("data", "data", "directory with game data")
-	maps := flag.String("maps", "dm1", "comma separated names of maps to play in turn")
+	maps := flag.String("maps", "", "comma separated names of maps to play in turn, with -rooms for quick games")
+	flag.IntVar(&opt.rooms, "rooms", 0, "let players open so many rooms besides quick games, 0 is one game for everybody")
 	cfg := server.Config{Seed: rand.Uint32(), Log: slog.New(server.LimitLog(slog.Default().Handler()))}
 	flag.IntVar(&cfg.MaxPlayers, "players", 16, "maximum number of players")
 	flag.IntVar(&cfg.Bots, "bots", 0, "number of bots")
@@ -47,7 +49,7 @@ func main() {
 	flag.DurationVar(&cfg.TimeLimit, "time", 10*time.Minute, "time limit, 0 is no limit")
 	flag.BoolVar(&cfg.Night, "night", false, "night mode")
 	heavy := flag.Bool("heavy", true, "allow the heavy tank")
-	flag.DurationVar(&cfg.IdleLimit, "idle", 0, "disconnect players who do nothing for so long, e.g. 5m; 0 is never")
+	flag.DurationVar(&cfg.IdleLimit, "idle", 0, "take players who do nothing for so long out of the match, e.g. 5m; 0 is never")
 	mod := flag.String("script", "", "Lua file to run at the start of every round")
 	scenario := flag.String("scenario", "", "play a scenario, e.g. \"campaign/Battle City.lua\", instead of maps")
 	flag.StringVar(&opt.web, "web", "", "directory with the browser version, see tools/web.sh")
@@ -122,17 +124,13 @@ func run(opt options, data, maps string, cfg server.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	for name := range strings.SplitSeq(maps, ",") {
-		file, err := os.ReadFile(filepath.Join(data, "maps", name+".tzod"))
-		if err != nil {
-			return err
-		}
-		if _, err := mapfile.Pack(file); err != nil {
-			slog.Warn("only players who have the map can join", "map", name, "err", err)
-		}
-		cfg.Maps = append(cfg.Maps, server.MapFile{Name: name, Data: file})
+	var play game
+	var err error
+	if opt.rooms > 0 {
+		play, err = newRooms(opt, os.DirFS(data), maps, cfg)
+	} else {
+		play, err = newSingle(os.DirFS(data), maps, cfg)
 	}
-	match, err := server.NewMatch(cfg)
 	if err != nil {
 		return err
 	}
@@ -140,13 +138,13 @@ func run(opt options, data, maps string, cfg server.Config) error {
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
-		failure = match.Run(ctx)
+		failure = play.run(ctx)
 		stop()
 	}()
 
 	entrance := server.NewEntrance(opt.access)
 	mux := http.NewServeMux()
-	mux.Handle("/", entrance.Handler(match))
+	mux.Handle("/", play.open(entrance))
 	if opt.web != "" {
 		files := entrance.Files(http.FileServer(http.Dir(opt.web)))
 		mux.Handle("GET /{$}", files)
@@ -165,7 +163,7 @@ func run(opt options, data, maps string, cfg server.Config) error {
 		if err != nil {
 			return err
 		}
-		health := server.NewHTTPServer(server.Health(match))
+		health := server.NewHTTPServer(server.Health(play.alive))
 		go health.Serve(internal)
 		defer health.Close()
 	}
@@ -175,7 +173,7 @@ func run(opt options, data, maps string, cfg server.Config) error {
 		defer cancel()
 		srv.Shutdown(ctx)
 	})
-	slog.Info("server started", "addr", opt.addr, "maps", maps, "players", cfg.MaxPlayers, "bots", cfg.Bots, "password", cfg.Password != "")
+	slog.Info("server started", "addr", opt.addr, "rooms", opt.rooms, "maps", maps, "players", cfg.MaxPlayers, "bots", cfg.Bots, "password", cfg.Password != "")
 	if err := srv.Serve(entrance.Listener(listener)); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

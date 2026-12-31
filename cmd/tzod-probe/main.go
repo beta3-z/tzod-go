@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"math"
@@ -42,6 +43,10 @@ func play(url string, n int, duration time.Duration) error {
 		return fmt.Errorf("driver %d: %w", n, err)
 	}
 	defer c.Close()
+	welcome, err := enter(ctx, c)
+	if err != nil {
+		return fmt.Errorf("driver %d: %w", n, err)
+	}
 
 	var sent, acked uint32
 	var snapshots, bytes, removed int
@@ -70,7 +75,7 @@ func play(url string, n int, duration time.Duration) error {
 		}
 		alive := false
 		for _, b := range s.Bodies {
-			if b.PlayerID == c.Welcome.PlayerID {
+			if b.PlayerID == welcome.PlayerID {
 				alive = true
 				if last != nil {
 					distance += float64(b.Pos.Sub(*last).Len())
@@ -92,7 +97,28 @@ func play(url string, n int, duration time.Duration) error {
 	}
 	seconds := time.Since(start).Seconds()
 	fmt.Printf("driver %d: map %s, %.1f snapshots/s, %.1f KB/s, drove %.0f px, saw %d removals, input answered in %v (worst %v)\n",
-		n, c.Welcome.Map, float64(snapshots)/seconds, float64(bytes)/seconds/1024, distance, removed,
+		n, welcome.Map, float64(snapshots)/seconds, float64(bytes)/seconds/1024, distance, removed,
 		(latency / time.Duration(max(acked, 1))).Round(time.Millisecond), worst.Round(time.Millisecond))
 	return nil
+}
+
+func enter(ctx context.Context, c *netclient.Conn) (*protocol.Welcome, error) {
+	if c.Welcome != nil {
+		return c.Welcome, nil
+	}
+	if err := c.Send(ctx, &protocol.Order{Action: protocol.ActQuick}); err != nil {
+		return nil, err
+	}
+	for {
+		m, err := c.Read(ctx)
+		if err != nil {
+			return nil, err
+		}
+		switch m := m.(type) {
+		case *protocol.Welcome:
+			return m, nil
+		case *protocol.Notice:
+			return nil, errors.New(m.Text)
+		}
+	}
 }

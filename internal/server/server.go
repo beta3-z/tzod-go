@@ -7,9 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"runtime/debug"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/coder/websocket"
 
@@ -18,7 +16,6 @@ import (
 
 const (
 	maxClientMessage = 1024
-	maxNick          = 24
 	maxChat          = 100
 	helloTimeout     = 5 * time.Second
 	idleTimeout      = 15 * time.Second
@@ -26,60 +23,92 @@ const (
 	guessDelay       = time.Second
 )
 
-func serve(ctx context.Context, m *Match, ws *websocket.Conn, v *visitor, log *slog.Logger) error {
-	challenge := &protocol.Challenge{Version: protocol.Version, Locked: m.key != nil}
+type Visit func(ctx context.Context, hello protocol.Hello, line *Line) error
+
+type Line struct {
+	ws      *websocket.Conn
+	visitor *visitor
+	flow    bucket
+}
+
+func (l *Line) Read(ctx context.Context) (protocol.Message, error) {
+	if wait := l.flow.delay(time.Now()); wait > 0 {
+		time.Sleep(wait)
+	}
+	return read(ctx, l.ws, idleTimeout)
+}
+
+func (l *Line) Write(ctx context.Context, data []byte) error { return write(ctx, l.ws, data) }
+
+func (l *Line) MayTakeMap() bool { return l.visitor.mayTakeMap() }
+
+func (l *Line) Address() string {
+	if l.visitor.from.free {
+		return ""
+	}
+	return l.visitor.from.prefix.String()
+}
+
+func greet(ctx context.Context, ws *websocket.Conn, key protocol.Key, log *slog.Logger) (*protocol.Hello, error) {
+	challenge := &protocol.Challenge{Version: protocol.Version, Locked: key != nil}
 	rand.Read(challenge.Nonce[:])
 	if err := write(ctx, ws, protocol.Encode(challenge)); err != nil {
-		return err
+		return nil, err
 	}
 	msg, err := read(ctx, ws, helloTimeout)
 	if err != nil {
-		return errors.New("hello expected")
+		return nil, errors.New("hello expected")
 	}
 	hello, ok := msg.(*protocol.Hello)
 	if !ok {
-		return errors.New("hello expected")
+		return nil, errors.New("hello expected")
 	}
 	if hello.Version != protocol.Version {
-		return errors.New("client and server versions differ")
+		return nil, errors.New("client and server versions differ")
 	}
-	if m.key != nil && !m.key.Check(challenge.Nonce, hello.Proof) {
+	if key != nil && !key.Check(challenge.Nonce, hello.Proof) {
 		log.Warn("wrong password")
 		select {
 		case <-time.After(guessDelay):
 		case <-ctx.Done():
 		}
-		return errors.New(protocol.WrongPassword)
+		return nil, errors.New(protocol.WrongPassword)
 	}
-	if !v.sit() {
-		return errors.New(protocol.Crowded)
-	}
-	c := newClient(*hello)
-	c.mayTakeMap = v.mayTakeMap
+	return hello, nil
+}
+
+func (m *Match) visit(ctx context.Context, hello protocol.Hello, line *Line) error {
+	c := newClient(hello)
+	c.mayTakeMap = line.MayTakeMap
 	if err := m.join(ctx, c); err != nil {
 		return err
 	}
+	log := m.cfg.Log.With("remote", line.visitor.from.prefix.String())
 	log.Info("player joined", "nick", c.hello.Nick)
 	defer log.Info("player left", "nick", c.hello.Nick)
 
 	readerDone := make(chan struct{})
 	go func() {
 		defer close(readerDone)
-		c.listen(log, func() (protocol.Message, error) { return read(ctx, ws, idleTimeout) })
+		c.listen(log, func() (protocol.Message, error) { return line.Read(ctx) })
 	}()
 
 	for data := range c.out {
-		if err := write(ctx, ws, data); err != nil {
+		if err := line.Write(ctx, data); err != nil {
 			c.leave()
 			break
 		}
 	}
-	const goodbye = time.Second
-	timer := time.AfterFunc(goodbye, func() { ws.CloseNow() })
-	defer timer.Stop()
-	ws.Close(websocket.StatusGoingAway, cmp.Or(c.reason(), "disconnected by the server"))
+	line.Close(cmp.Or(c.reason(), "disconnected by the server"))
 	<-readerDone
 	return nil
+}
+
+func (l *Line) Close(reason string) {
+	const goodbye = time.Second
+	timer := time.AfterFunc(goodbye, func() { l.ws.CloseNow() })
+	defer timer.Stop()
+	l.ws.Close(websocket.StatusGoingAway, reason)
 }
 
 func (c *client) listen(log *slog.Logger, next func() (protocol.Message, error)) {
@@ -89,11 +118,7 @@ func (c *client) listen(log *slog.Logger, next func() (protocol.Message, error))
 			log.Error("the connection failed", "err", reason, "stack", string(debug.Stack()))
 		}
 	}()
-	flow := bucket{rate: messageRate, burst: messageBurst}
 	for {
-		if wait := flow.delay(time.Now()); wait > 0 {
-			time.Sleep(wait)
-		}
 		msg, err := next()
 		if err != nil || !c.handle(msg) {
 			return
@@ -106,7 +131,7 @@ func (c *client) handle(msg protocol.Message) bool {
 	case *protocol.Input:
 		c.addInput(*msg)
 	case *protocol.Chat:
-		if text := cleanText(msg.Text, maxChat); text != "" {
+		if text := protocol.CleanText(msg.Text, maxChat); text != "" {
 			c.addChat(text)
 		}
 	case *protocol.MapRequest:
@@ -131,17 +156,4 @@ func write(ctx context.Context, ws *websocket.Conn, data []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
 	return ws.Write(ctx, websocket.MessageBinary, data)
-}
-
-func cleanNick(s string) string { return cmp.Or(cleanText(s, maxNick), "Player") }
-
-func cleanText(s string, limit int) string {
-	s = strings.Map(func(r rune) rune {
-		if !unicode.IsPrint(r) || r == unicode.ReplacementChar {
-			return -1
-		}
-		return r
-	}, s)
-	runes := []rune(strings.TrimSpace(s))
-	return string(runes[:min(len(runes), limit)])
 }

@@ -3,9 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -69,6 +73,30 @@ func TestServerStopsAfterAFailure(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Error("the server stays without a match")
+	}
+}
+
+func TestModulesDoNotKnowEachOther(t *testing.T) {
+	modules := []string{"server", "lobby", "catalog"}
+	for _, m := range modules {
+		files, err := filepath.Glob("../../internal/" + m + "/*.go")
+		if err != nil || len(files) == 0 {
+			t.Fatal(files, err)
+		}
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			code, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, i := range code.Imports {
+				if other := strings.TrimPrefix(strings.Trim(i.Path.Value, `"`), "tzod/internal/"); slices.Contains(modules, other) {
+					t.Errorf("%s imports %s", file, other)
+				}
+			}
+		}
 	}
 }
 

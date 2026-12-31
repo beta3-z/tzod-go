@@ -18,6 +18,8 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
   single generator of the original and its bots, which get stuck at corners, for the tests that compare with it.
 - The server moves the newest objects first, as the original does. This order decides matches.
 - Any change of the wire format changes `protocol.Version`.
+- `server`, `lobby` and `catalog` do not import each other: `cmd/tzod-server` connects them. The state of the lobby belongs
+  to the goroutine of `Lobby.Run`, others change it only through `Lobby.do`, which must never wait for a player.
 - What only the owner of a tank needs is left out for other players in `Snapshot.For` and `BodiesFor`.
 - Numbers from a server are checked in `client/trust.go`: a bad server must not crash or hang the client.
 - Always compile scripts with `Engine.load`, call `Engine.charge` in functions that take much memory, and never give

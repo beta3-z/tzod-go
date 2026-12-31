@@ -523,7 +523,7 @@ func (g *game) drawHUD(screen *ebiten.Image, scores bool) {
 	switch {
 	case g.roundEnd > 0:
 		next := max(0, g.roundEnd-int(g.clock-g.endedAt))
-		drawText(screen, font, g.assets.trf("The round is over. Next one in %d", next), w/2, h-60, alignCenter, opaque)
+		drawText(screen, font, g.roundEndText(next), w/2, h-60, alignCenter, opaque)
 		scores = true
 	case g.me == 0:
 	case !g.alive:

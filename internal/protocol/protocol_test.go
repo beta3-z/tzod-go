@@ -19,8 +19,9 @@ func samples() []Message {
 		ShotSerial: 9, ProjSerial: 11,
 	}
 	item := sim.ItemState{ID: 9, Kind: sim.KindHealth, Pos: sim.Vec2{X: 5}, Dir: sim.Vec2{Y: 1}, Visible: true, Boosted: true}
+	settings := RoomSettings{Map: 260, Seats: 8, Bots: 3, Difficulty: 2, Teams: 4, Frags: 300, Minutes: 400, Night: true, Heavy: true}
 	return []Message{
-		&Hello{Version: Version, Proof: [32]byte{5, 31: 6}, Nick: "Танкист", Class: "heavy", Skin: "red", Team: 4},
+		&Hello{Version: Version, Proof: [32]byte{5, 31: 6}, Token: [16]byte{7, 15: 8}, Nick: "Танкист", Class: "heavy", Skin: "red", Team: 4},
 		&Input{Seq: 9, Ping: 300, Control: sim.Control{Steering: sim.Vec2{Y: 1}, Gas: -1, WeaponAngle: 2, Attack: true, Light: true}},
 		&Input{Seq: 10, Control: sim.Control{RotateWeapon: true, Pickup: true, Reload: true}},
 		&Welcome{PlayerID: 3, TickRate: 60, Tick: 1 << 40, Map: "dm1", MapHash: [32]byte{1, 31: 2}, Night: true, FragLimit: 10, TimeLimit: 600, Removed: []uint32{4, 5}, Bodies: []sim.BodyState{body}, Items: []sim.ItemState{item}},
@@ -39,6 +40,16 @@ func samples() []Message {
 		&Snapshot{},
 		&Challenge{Version: Version, Locked: true, Nonce: [16]byte{1, 15: 2}},
 		&MapRequest{Hash: [32]byte{3, 31: 4}},
+		&Session{Token: [16]byte{1, 15: 2}, Guest: 0xBEEF, Maps: []string{"dm1", "Арена"}},
+		&Rooms{Online: 300, Rooms: []RoomInfo{{ID: 7, Owner: "Танкист", Map: 300, Players: 2, Seats: 16, Bots: 3, Quick: true, Playing: true, Locked: true}, {ID: 8}}},
+		&Room{ID: 7, Owner: 9, Quick: true, Playing: true, Locked: true, Settings: settings, Members: []Member{{ID: 9, Nick: "a", Class: "heavy", Skin: "red", Team: 2, Ready: true, Away: true}}},
+		&Room{},
+		&Outside{Reason: Idle},
+		&Notice{Text: RoomFull},
+		&Order{Action: ActChange, Target: 5, On: true, Password: "secret", Settings: settings},
+		&Profile{Nick: "a", Class: "heavy", Skin: "red"},
+		&Wake{Seconds: 60},
+		&Echo{Seq: 1 << 30},
 	}
 }
 

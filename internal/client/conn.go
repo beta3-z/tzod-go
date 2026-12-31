@@ -1,10 +1,12 @@
 package client
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math/rand/v2"
 	"net"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -31,27 +33,15 @@ type transport interface {
 
 type remote struct {
 	*netclient.Conn
-	welcome protocol.Message
+	first protocol.Message
 }
 
 func (r *remote) Read(ctx context.Context) (protocol.Message, error) {
-	if w := r.welcome; w != nil {
-		r.welcome = nil
-		return w, nil
+	if m := r.first; m != nil {
+		r.first = nil
+		return m, nil
 	}
 	return r.Conn.Read(ctx)
-}
-
-func (r *remote) Send(ctx context.Context, m protocol.Message) error {
-	switch m := m.(type) {
-	case *protocol.Input:
-		return r.SendInput(ctx, *m)
-	case *protocol.Chat:
-		return r.SendChat(ctx, m.Text)
-	case *protocol.MapRequest:
-		return r.AskMap(ctx, m.Hash)
-	}
-	return nil
 }
 
 func (r *remote) Close() { r.Conn.Close() }
@@ -68,10 +58,37 @@ func normalizeAddress(s string) string {
 	if strings.HasPrefix(s, "ws://") || strings.HasPrefix(s, "wss://") {
 		return s
 	}
-	if _, _, err := net.SplitHostPort(s); err != nil {
-		s = net.JoinHostPort(strings.Trim(s, "[]"), "8080")
+	for page, scheme := range map[string]string{"https://": "wss://", "http://": "ws://"} {
+		if rest, ok := strings.CutPrefix(s, page); ok {
+			host, _, _ := strings.Cut(rest, "/")
+			return scheme + host + "/ws"
+		}
 	}
-	return "ws://" + s + "/ws"
+	host, port, err := net.SplitHostPort(s)
+	if err != nil {
+		host, port = strings.Trim(s, "[]"), ""
+	}
+	if nearby(host) {
+		return "ws://" + net.JoinHostPort(host, cmp.Or(port, "8080")) + "/ws"
+	}
+	if port != "" {
+		return "wss://" + net.JoinHostPort(host, port) + "/ws"
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return "wss://" + host + "/ws"
+}
+
+var sharedNetwork = netip.MustParsePrefix("100.64.0.0/10")
+
+func nearby(host string) bool {
+	if a, err := netip.ParseAddr(host); err == nil {
+		a = a.Unmap()
+		return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || sharedNetwork.Contains(a)
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	return !strings.Contains(host, ".") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".lan")
 }
 
 func connect(url, password string, hello protocol.Hello, network Network, pause time.Duration) *link {
@@ -81,7 +98,7 @@ func connect(url, password string, hello protocol.Hello, network Network, pause 
 		if err != nil {
 			return nil, err
 		}
-		return &remote{Conn: conn, welcome: conn.Welcome}, nil
+		return &remote{Conn: conn, first: conn.First}, nil
 	})
 }
 
@@ -185,10 +202,8 @@ func rejoinPause(err error, attempt int) time.Duration {
 	if busy, ok := errors.AsType[netclient.Busy](err); ok {
 		return busy.Wait
 	}
-	return time.Duration(attempt-1) * 2 * time.Second
+	return min(time.Duration(attempt-1)*2, 5) * time.Second
 }
-
-func (l *link) dismissed() bool { return l.err != nil && l.err.Error() == protocol.Idle }
 
 func (l *link) send(m protocol.Message) {
 	select {

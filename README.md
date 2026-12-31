@@ -58,7 +58,25 @@ TZOD_PASSWORD=secret go run ./cmd/tzod-server -addr :8080
 
 The game asks for it on the page "Join a server", and "Host a server" has a field for it. The password itself is not sent
 and not saved, but the connection is not encrypted: others in the same network can read the chat. A short password can be
-guessed from what they record. For a public server put a proxy with HTTPS before it and join by `wss://`.
+guessed from what they record. For a public server put a proxy with HTTPS before it.
+
+The game joins an address of a local network by `ws://` and port 8080, any other by `wss://`. To choose yourself, write
+the whole address: `ws://example.com:8080/ws`.
+
+A server with rooms, where players choose maps and rules themselves or start a quick game with those who are there:
+
+```bash
+go run ./cmd/tzod-server -addr :8080 -rooms 10
+```
+
+Here `-maps` are the maps of quick games, and players can choose any map from `data/maps`. The rules are set in the room, so
+`-players`, `-bots`, `-frags` and similar flags do nothing, and there is no chat. A player who loses the connection has 30
+seconds to come back to the same room with the same score.
+
+The owner of a room sets the map, the rules, the teams and a password, removes players and can reset the room to the
+usual settings. A game lasts one round and starts when half of the players are ready with the owner, but at least two.
+An owner who is alone can play with bots. Others can join it later. An owner who does nothing for 5 minutes before a
+game leaves the room, and the next player owns it. Quick games are always open and do not count among the rooms.
 
 Behind a proxy on the same computer:
 
@@ -68,14 +86,16 @@ go run ./cmd/tzod-server -addr localhost:8080 -proxy 127.0.0.1,::1 -health local
 
 - `-proxy`: addresses or networks of your proxies. Only they may tell the address of a player in `X-Forwarded-For`. The
   proxy must replace this header or add the address of the player to its end, never pass it on as it came.
-- `-health`: a separate address for `/healthz`. It answers 204 while the match runs, else 503. Do not open it to players.
-- `-idle`: disconnects players who do nothing for so long. It is off by default, so set it for a public server.
-- `-per-address`: how many players may join from one address, 4 by default. Players on the computer of the server are not
+- `-health`: a separate address for `/healthz`. It answers 204 while all matches run, else 503. Do not open it to players.
+- `-idle`: takes players who do nothing for so long out of the match. It is off by default, so set it for a public server.
+  With `-rooms` they return to the lobby.
+- `-per-address`: how many players may join from one address, 64 by default. Players on the computer of the server are not
   counted when there is no proxy. People behind one router, in a dormitory or at a mobile operator can share an address:
   raise the number if they are refused, 0 is no limit.
 - `-heavy=false`: forbids the heavy tank.
 
-If the match fails, the server writes the reason to the log and ends with an error, so let a service manager start it again.
+If the only match fails, the server writes the reason to the log and ends with an error, so let a service manager start
+it again. With `-rooms` only the room of the failed match ends its game.
 
 Lua mods and scenarios: `-script mod.lua` and `-scenario "campaign/Battle City.lua"`.
 

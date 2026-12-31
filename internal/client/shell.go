@@ -35,6 +35,9 @@ func (s *shell) update(in input, width, height int) {
 	s.assets.previews.busy = false
 	s.spin += 1. / sim.TickRate
 	s.nav = s.binding == ""
+	if l := s.a.lobby; l != nil && in.differs(s.in) {
+		l.touchedAt = s.a.ticks
+	}
 	s.begin(in)
 	s.a.menu(s)
 	s.showTip(s.width)
@@ -111,4 +114,9 @@ func (s *shell) stars(x, y float32, n int) {
 			c.sized(sp, 0, tone, sim.Vec2{X: x + float32(i)*20, Y: y}, sim.Vec2{X: 1}, 18, 18)
 		}
 	})
+}
+
+func (in input) differs(old input) bool {
+	return in.x != old.x || in.y != old.y || in.left.down || in.right.down || in.middle.down ||
+		in.wheelX != 0 || in.wheelY != 0 || len(in.typed) > 0 || len(in.keys) > 0
 }

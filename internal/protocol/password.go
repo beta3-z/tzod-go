@@ -11,6 +11,8 @@ const (
 	Crowded       = "too many players from your address"
 	Idle          = "you did nothing for too long"
 	Busy          = "the server is busy, try again later"
+	OldClient     = "the server needs a newer version of the game"
+	OldServer     = "the server has an older version of the game"
 )
 
 type Key []byte

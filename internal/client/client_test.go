@@ -59,8 +59,12 @@ func TestFontEncoding(t *testing.T) {
 
 func TestAddress(t *testing.T) {
 	for in, want := range map[string]string{
-		" example.com ": "ws://example.com:8080/ws", "10.0.0.1:99": "ws://10.0.0.1:99/ws",
-		"wss://a.b/ws": "wss://a.b/ws", "[::1]:5": "ws://[::1]:5/ws", "::1": "ws://[::1]:8080/ws",
+		" example.com ": "wss://example.com/ws", "example.com:99": "wss://example.com:99/ws", "example.com.": "wss://example.com./ws",
+		"10.0.0.1:99": "ws://10.0.0.1:99/ws", "192.168.1.5": "ws://192.168.1.5:8080/ws", "100.64.1.1": "ws://100.64.1.1:8080/ws",
+		"wss://a.b/ws": "wss://a.b/ws", "ws://a.b:1/ws": "ws://a.b:1/ws", "[::1]:5": "ws://[::1]:5/ws", "::1": "ws://[::1]:8080/ws",
+		"localhost": "ws://localhost:8080/ws", "Laptop:81": "ws://Laptop:81/ws", "pc.local": "ws://pc.local:8080/ws",
+		"8.8.8.8": "wss://8.8.8.8/ws", "2001:db8::1": "wss://[2001:db8::1]/ws", "[2001:db8::1]:5": "wss://[2001:db8::1]:5/ws",
+		"https://a.b/play?x=1": "wss://a.b/ws", "http://a.b:5": "ws://a.b:5/ws",
 	} {
 		if got := normalizeAddress(in); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)

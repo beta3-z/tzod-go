@@ -119,7 +119,7 @@ func TestFailedConnectionLeaves(t *testing.T) {
 
 func healthOf(m *Match) int {
 	w := httptest.NewRecorder()
-	Health(m).ServeHTTP(w, httptest.NewRequest("GET", "/healthz", nil))
+	Health(m.Alive).ServeHTTP(w, httptest.NewRequest("GET", "/healthz", nil))
 	return w.Code
 }
 
@@ -305,7 +305,7 @@ func TestSeatsOfAnAddress(t *testing.T) {
 func TestSeatsOfAnAddressByDefault(t *testing.T) {
 	from := placeOf(netip.MustParseAddr("192.0.2.1"))
 	sit := func(a Access) (seats int) {
-		for e := NewEntrance(a); seats < 100; seats++ {
+		for e := NewEntrance(a); seats < 1000; seats++ {
 			if _, ok := e.seats.enter(from); !ok {
 				break
 			}
@@ -315,7 +315,7 @@ func TestSeatsOfAnAddressByDefault(t *testing.T) {
 	if got := sit(Access{}); got != usualSeatsPerAddress {
 		t.Errorf("%d seats without a setting", got)
 	}
-	if got := sit(Access{SeatsPerAddress: UnlimitedSeats}); got != 100 {
+	if got := sit(Access{SeatsPerAddress: UnlimitedSeats}); got != 1000 {
 		t.Errorf("%d seats without a limit", got)
 	}
 }
@@ -468,7 +468,7 @@ func TestClassAndSkinAreChecked(t *testing.T) {
 		{"usual", false, "heavy", "FBI Tank", "heavy", "FBI Tank"},
 		{"heavy is forbidden", true, "heavy", "blue", "default", "blue"},
 		{"unknown", false, "boss", "blue", "default", "blue"},
-		{"long", false, long, long, "default", strings.Repeat("Ж", maxNick)},
+		{"long", false, long, long, "default", strings.Repeat("Ж", protocol.MaxNick)},
 		{"garbage", false, "\xff\x00", "\x1b[2J\xff red\n", "default", "[2J red"},
 		{"empty", false, "", "", "default", "red"},
 	} {
@@ -775,5 +775,179 @@ func TestOpenConnectionsAreLimited(t *testing.T) {
 		if come(2); x.want == maxConnectionsPerAddress && len(accept(l)) != 1 {
 			t.Errorf("%s: the place is counted wrong after closing", x.name)
 		}
+	}
+}
+
+func TestBotsGiveWayToPeople(t *testing.T) {
+	m, err := NewMatch(Config{Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: 8, Fill: 3, FragLimit: 1, Break: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func() (people, bots int) {
+		nicks := map[string]bool{}
+		for _, p := range m.world.Players() {
+			if nicks[p.Nick] = true; p.IsBot() {
+				bots++
+			} else {
+				people++
+			}
+		}
+		if len(nicks) != people+bots {
+			t.Errorf("the same names: %v", nicks)
+		}
+		return people, bots
+	}
+	var all []*client
+	for i, want := range []int{2, 1, 0, 0} {
+		c := newClient(protocol.Hello{Nick: strings.Repeat("p", i+1)})
+		if err := m.addClient(c); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, c)
+		if people, bots := count(); people != i+1 || bots != want {
+			t.Errorf("%d people, %d bots", people, bots)
+		}
+	}
+	for i, want := range []int{0, 1, 2} {
+		all[i].leave()
+		m.step()
+		if people, bots := count(); people != 3-i || bots != want {
+			t.Errorf("after leaving: %d people, %d bots", people, bots)
+		}
+	}
+	round := m.round
+	m.endRound()
+	for m.round == round {
+		m.step()
+		for len(all[3].out) > 0 {
+			<-all[3].out
+		}
+	}
+	if people, bots := count(); people != 1 || bots != 2 {
+		t.Errorf("in the next round: %d people, %d bots", people, bots)
+	}
+}
+
+func TestMatchOfOneRound(t *testing.T) {
+	t.Parallel()
+	m, err := NewMatch(Config{Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: 2, OneRound: true, TimeLimit: time.Second, Break: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- m.Run(t.Context()) }()
+	seat, err := m.Sit(testContext(t), protocol.Hello{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rounds := 0
+	for data := range seat.Out() {
+		msg, err := protocol.Decode(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := msg.(*protocol.RoundEnd); ok {
+			rounds++
+		}
+	}
+	if err := <-ended; err != nil || rounds != 1 || seat.Reason() != "" {
+		t.Errorf("%d rounds, %v, %q", rounds, err, seat.Reason())
+	}
+}
+
+func TestScoreAfterALostConnection(t *testing.T) {
+	m, err := NewMatch(Config{Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	come := func(token byte) *client {
+		c := newClient(protocol.Hello{Nick: "a", Token: [16]byte{token}})
+		if err := m.addClient(c); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	leave := func(c *client) {
+		c.player.Score, c.player.Deaths = 7, 3
+		c.leave()
+		m.dropClients()
+	}
+	check := func(what string, c *client, score, deaths int) {
+		t.Helper()
+		if c.player.Score != score || c.player.Deaths != deaths {
+			t.Errorf("%s: score %d, deaths %d", what, c.player.Score, c.player.Deaths)
+		}
+	}
+	leave(come(1))
+	check("another player", come(2), 0, 0)
+	back := come(1)
+	check("the same player", back, 7, 3)
+	leave(come(0))
+	check("without a token", come(0), 0, 0)
+
+	leave(back)
+	kept := m.scores[[16]byte{1}]
+	kept.left = kept.left.Add(-scoreKept)
+	m.scores[[16]byte{1}] = kept
+	m.cfg.MaxPlayers = 9
+	check("too late", come(1), 0, 0)
+	leave(come(3))
+	if err := m.startRound(); err != nil {
+		t.Fatal(err)
+	}
+	check("the next round", come(3), 0, 0)
+}
+
+func TestScoreAfterAQuickReturn(t *testing.T) {
+	for name, leaves := range map[string]bool{"the old connection is closed": true, "the old connection is still open": false} {
+		m, err := NewMatch(Config{Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: 4})
+		if err != nil {
+			t.Fatal(err)
+		}
+		come := func() *client {
+			c := newClient(protocol.Hello{Nick: "a", Token: [16]byte{1}})
+			if err := m.addClient(c); err != nil {
+				t.Fatal(err)
+			}
+			return c
+		}
+		old := come()
+		old.player.Score, old.player.Deaths = 7, 3
+		if leaves {
+			old.leave()
+		}
+		back := come()
+		if back.player.Score != 7 || back.player.Deaths != 3 {
+			t.Errorf("%s: score %d, deaths %d", name, back.player.Score, back.player.Deaths)
+		}
+		back.player.Score = 9
+		back.leave()
+		m.dropClients()
+		old.leave()
+		m.dropClients()
+		if last := come(); last.player.Score != 9 {
+			t.Errorf("%s: the old score %d comes back", name, last.player.Score)
+		}
+	}
+}
+
+func TestCrowdFromOneAddress(t *testing.T) {
+	t.Parallel()
+	s := startBehindProxy(t, Config{Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: 2 * usualSeatsPerAddress}, Access{})
+	errs := make(chan error, usualSeatsPerAddress)
+	for range usualSeatsPerAddress {
+		go func() {
+			_, err := joinFrom(t, s, "192.0.2.1")
+			errs <- err
+		}()
+	}
+	refused := 0
+	for range usualSeatsPerAddress {
+		if <-errs != nil {
+			refused++
+		}
+	}
+	if refused > 0 {
+		t.Errorf("%d players are refused", refused)
 	}
 }

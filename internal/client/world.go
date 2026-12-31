@@ -110,15 +110,16 @@ type game struct {
 	applied   sim.Control
 	ownIDs    map[uint32]bool
 
-	effects  effects
-	texts    []floatingText
-	messages []message
-	banner   message
-	camera   sim.Vec2
-	shake    float32
-	roundEnd int
-	endedAt  float64
-	clock    float64
+	effects   effects
+	texts     []floatingText
+	messages  []message
+	banner    message
+	camera    sim.Vec2
+	shake     float32
+	roundEnd  int
+	lastRound bool
+	endedAt   float64
+	clock     float64
 }
 
 type lamp struct{ pos, dir sim.Vec2 }
