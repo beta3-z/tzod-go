@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,7 +21,10 @@ func TestThemesFitTheClassicPictures(t *testing.T) {
 			t.Fatal(err)
 		}
 		for name, s := range own {
-			if name == "wear" || name == "wear_dust" {
+			if frames, extra := themeExtras[name]; extra {
+				if len(s.frames) != frames {
+					t.Errorf("%s: %s has %d frames, want %d", theme.name, name, len(s.frames), frames)
+				}
 				continue
 			}
 			old := classic[name]
@@ -37,8 +41,10 @@ func TestThemesFitTheClassicPictures(t *testing.T) {
 				t.Errorf("%s has no %s", theme.name, name)
 			}
 		}
-		if marks := own["wear"]; marks == nil || len(marks.frames) != int(markKinds)*markLooks || own["wear_dust"] == nil {
-			t.Errorf("%s has no marks of damage", theme.name)
+		for name := range themeExtras {
+			if own[name] == nil {
+				t.Errorf("%s has no %s", theme.name, name)
+			}
 		}
 	}
 	entries := must(fs.ReadDir(testData, "themes"))
@@ -77,10 +83,10 @@ func (w withoutPicture) ReadDir(name string) ([]fs.DirEntry, error) {
 
 func TestMissingPicturesAreClassic(t *testing.T) {
 	a := silent()
-	a.data = withoutPicture{testData, "themes/toys/brick_wall.tga"}
+	a.data = withoutPicture{testData, "themes/military/brick_wall.tga"}
 	a.classic = must(loadSprites(testData))
 	a.sprites, a.theme = a.classic, classicTheme
-	a.useTheme("toys")
+	a.useTheme("military")
 	if a.sprites["brick_wall"] != a.classic["brick_wall"] || a.sprites["crate01"] == a.classic["crate01"] {
 		t.Error("a missing picture is not the classic one")
 	}
@@ -101,16 +107,15 @@ func TestBrokenThemeIsNotChosen(t *testing.T) {
 		a.set.Theme = theme
 		a.applySettings()
 	}
-	choose("toys")
-	toys := a.assets.sprites["crate01"]
-	a.assets.data = withoutPicture{testData, "themes/paper"}
-	choose("paper")
-	if a.set.Theme != "toys" || a.assets.theme != "toys" || a.assets.sprites["crate01"] != toys {
+	files := a.assets.data
+	a.assets.data = withoutPicture{testData, "themes/military"}
+	choose("military")
+	if a.set.Theme != classicTheme || a.assets.theme != classicTheme {
 		t.Errorf("after an error the settings have %q, the game has %q", a.set.Theme, a.assets.theme)
 	}
-	a.assets.data = testData
-	choose("paper")
-	if a.set.Theme != "paper" || a.assets.theme != "paper" || a.assets.sprites["crate01"] == toys {
+	a.assets.data = files
+	choose("military")
+	if a.set.Theme != "military" || a.assets.theme != "military" || a.assets.sprites["crate01"] == a.assets.classic["crate01"] {
 		t.Errorf("the second try gives %q, the game has %q", a.set.Theme, a.assets.theme)
 	}
 }
@@ -127,7 +132,7 @@ func TestOnlyThemesHaveShadowsOfText(t *testing.T) {
 
 func TestUnknownThemeIsTheUsualOne(t *testing.T) {
 	for data, want := range map[string]string{
-		`{}`: usualTheme, `{"theme":"../../maps"}`: usualTheme, `{"theme":"classic"}`: classicTheme, `{"theme":"paper"}`: "paper",
+		`{}`: usualTheme, `{"theme":"../../maps"}`: usualTheme, `{"theme":"classic"}`: classicTheme, `{"theme":"arcade"}`: usualTheme,
 	} {
 		if s, err := parseSettings([]byte(data)); err != nil || s.Theme != want {
 			t.Errorf("%s: theme %q, %v", data, s.Theme, err)
@@ -256,5 +261,55 @@ func TestThemesDrawEverythingSeenInBattle(t *testing.T) {
 				t.Errorf("%s has no %s", theme.name, name)
 			}
 		}
+	}
+}
+
+func TestCratesShowDamage(t *testing.T) {
+	for health, want := range map[float32]int{100: -1, 99: 0, 67: 0, 60: 1, 34: 1, 20: 2, 0: 2, 120: -1} {
+		if got := crateDamage(sim.BodyState{Health: health, HealthMax: 100}); got != want {
+			t.Errorf("health %v: %d, want %d", health, got, want)
+		}
+	}
+	if got := crateDamage(sim.BodyState{}); got != -1 {
+		t.Errorf("no health: %d", got)
+	}
+}
+
+func TestBrokenCrateGivesSplinters(t *testing.T) {
+	g, _ := predictedGame(t)
+	g.assets.sprites = must(loadTheme(testData, must(loadSprites(testData)), "military"))
+	count := func(sprite string) (n int) {
+		for _, p := range g.effects.particles {
+			if p.sprite == sprite {
+				n++
+			}
+		}
+		return n
+	}
+	shoot := func(healthMax float32) int {
+		g.effects.particles = nil
+		g.bodies[900] = sim.BodyState{ID: 900, Kind: sim.KindCrate, Health: healthMax, HealthMax: healthMax}
+		g.hit(sim.Event{Type: sim.EventHit, Kind: sim.KindTankBullet, Body: 900, Dir: sim.Vec2{X: 1}})
+		return count("particle_wood")
+	}
+	if weak, strong := shoot(50), shoot(0); weak != 1 || strong != 0 {
+		t.Errorf("a hit gives %d splinters, %d of a crate that cannot be broken", weak, strong)
+	}
+	g.effects.particles = nil
+	g.bodyGone(sim.Removed{ID: 900, Kind: sim.KindCrate, Destroyed: true})
+	if wood, bricks := count("particle_wood"), count("particle_brick"); wood != 7 || bricks != 0 {
+		t.Errorf("%d splinters, %d bricks", wood, bricks)
+	}
+	for range 30 {
+		g.effects.step(1. / 60)
+	}
+	i := slices.IndexFunc(g.effects.particles, func(p particle) bool { return p.sprite == "particle_wood" })
+	if i < 0 {
+		t.Fatal("splinters do not stay on the floor")
+	}
+	before := g.effects.particles[i].pos
+	g.effects.step(1. / 60)
+	if _, landed := g.effects.particles[i].flight(); !landed || g.effects.particles[i].pos != before {
+		t.Error("a splinter still moves")
 	}
 }

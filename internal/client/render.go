@@ -73,10 +73,24 @@ func (g *game) draw(screen *ebiten.Image) {
 			c.sprite("water", waterFrame, opaque, pos, right)
 		} else if g.inside(pos) {
 			g.shore(c, at, pos)
+			if g.has("ground_decal") {
+				g.drawDecal(c, at, pos)
+			}
 		}
 	})
+	if g.has("water_light") {
+		drift := float32(math.Mod(g.clock, 6000))
+		blocks(func(at [2]int, pos sim.Vec2) {
+			if g.water[at] {
+				area := rect{pos.X - block/2, pos.Y - block/2, block, block}
+				c.pattern("water_light", area, sim.Vec2{X: 7, Y: 4}.Mul(drift), 1, opaque)
+				c.pattern("water_light", area, sim.Vec2{X: -5, Y: 6}.Mul(drift), 1, fade(0.7))
+			}
+		})
+	}
 	g.effects.draw(c, layerGround)
 	g.effects.draw(c, layerRay)
+	blocks(func(at [2]int, _ sim.Vec2) { g.drawWallShadow(c, at) })
 	blocks(func(at [2]int, _ sim.Vec2) {
 		for _, id := range g.grid[at] {
 			g.drawWall(c, g.walls[id])
@@ -91,7 +105,11 @@ func (g *game) draw(screen *ebiten.Image) {
 	for _, s := range bodies {
 		switch {
 		case s.Kind == sim.KindCrate:
+			c.shadow(c.sprites.get(crateSprite(s.HealthMax)), s.Pos, s.Dir)
 			c.sprite(crateSprite(s.HealthMax), 0, opaque, s.Pos, s.Dir)
+			if frame := crateDamage(s); frame >= 0 && c.sprites["crate_wear"] != nil {
+				c.sprite("crate_wear", frame, opaque, s.Pos, s.Dir.Mul(float32(1-2*int(s.ID%2))))
+			}
 		case s.Kind.IsTurret():
 			g.drawTurret(c, s)
 		}
@@ -130,7 +148,21 @@ func (g *game) draw(screen *ebiten.Image) {
 		g.drawWood(c, at, pos.Add(sim.Vec2{X: 8, Y: 8}), "wood_shadow", tint{0, 0, 0, 0.31})
 	})
 	blocks(func(at [2]int, pos sim.Vec2) { g.drawWood(c, at, pos, "wood", opaque) })
+	if g.has("wood_light") {
+		sway := sim.Vec2{X: float32(math.Sin(g.clock*0.5)) * 9, Y: float32(math.Sin(g.clock*0.37)) * 6}
+		blocks(func(at [2]int, pos sim.Vec2) {
+			if g.wood[at] {
+				c.pattern("wood_light", rect{pos.X - block/2, pos.Y - block/2, block, block}, sway, 1, opaque)
+			}
+		})
+	}
 
+	if g.has("glow") {
+		g.drawGlows(c)
+	}
+	if !g.still {
+		g.drawAir(c)
+	}
 	if g.welcome.Night {
 		g.drawNight(c, bodies)
 	}
@@ -213,7 +245,17 @@ func (g *game) drawWall(c *canvas, w *wall) {
 		return
 	}
 	s := g.assets.sprites.get(wallSprite(w.kind, w.corner))
-	c.sized(s, int(float32(len(s.frames)-1)*w.damage+0.999), opaque, w.pos, sim.Vec2{X: 1}, block, block)
+	c.sized(s, g.wallFrame(w), opaque, w.pos, toRight, block, block)
+	if w.kind == sim.KindConcrete && w.corner == 0 && g.has("wall_stain") {
+		if frame := int(scatter(int(w.pos.X), int(w.pos.Y)) % 10); frame < wallStains {
+			c.sprite("wall_stain", frame, opaque, w.pos, toRight)
+		}
+	}
+}
+
+func (g *game) wallFrame(w *wall) int {
+	last := len(g.assets.sprites.get(wallSprite(w.kind, w.corner)).frames) - 1
+	return int(float32(last)*w.damage + 0.999)
 }
 
 func wallSprite(kind sim.Kind, corner int) string {
@@ -294,7 +336,7 @@ func (g *game) drawTank(c *canvas, s sim.BodyState) {
 	if g.assets.sprites[skin] == nil {
 		skin = "skin/red"
 	}
-	c.sprite(skin, 0, shadowTint, s.Pos.Add(sim.Vec2{X: 4, Y: 4}), s.Dir)
+	c.shadow(g.assets.sprites.get(skin), s.Pos, s.Dir)
 	look := g.assets.sprites.get(skin)
 	if v := g.tanks[s.ID]; v != nil {
 		look = v.wear.paint(g.assets, skin)
@@ -402,7 +444,12 @@ func (g *game) drawProjectile(c *canvas, p protocol.Projectile) {
 func (f *effects) draw(c *canvas, l layer) {
 	for i := range f.particles {
 		p := &f.particles[i]
-		if p.layer != l || !c.visible(p.pos, 128) {
+		_, landed := p.flight()
+		at := p.layer
+		if landed {
+			at = layerGround
+		}
+		if at != l || !c.visible(p.pos, 128) {
 			continue
 		}
 		s := c.sprites.get(p.sprite)
@@ -411,17 +458,23 @@ func (f *effects) draw(c *canvas, l layer) {
 		if p.fade {
 			tone = fade(1 - state)
 		}
+		turned := p.age
+		if landed {
+			turned = p.life - p.rest
+			tone = fade(min(1, (p.life-p.age)/p.rest*3))
+		}
 		frame := p.frame
 		if frame < 0 {
 			frame = int(float32(len(s.frames)) * state)
 		}
 		dir := p.dir
 		if p.spin != 0 {
-			dir = dir.Rotate(sim.Direction(p.spin * p.age))
+			dir = dir.Rotate(sim.Direction(p.spin * turned))
 		}
 		w, h := s.width, s.height
 		if p.size > 0 {
-			w, h = p.size, p.size
+			side := p.size + p.grow*(1-(1-state)*(1-state))
+			w, h = side, side
 		}
 		c.sized(s, frame, tone, p.pos, dir, w, h)
 	}

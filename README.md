@@ -32,8 +32,8 @@ how far, 0% switches it off.
 A tank appears without a weapon: drive over one to take it.
 
 "Look of the game" in the settings of screen changes the pictures: Classic as in the original (only the first aid kit
-pulses), Arcade, Military, Comic, Paper or Toys. Everybody sees their own choice. In all of them but Classic a tank wears
-out as it loses health, on the side where it was hit, and a repair makes it like new.
+pulses, walls and tanks have softer shadows and shots light the floor) or Military. Everybody sees their own choice. In
+Military a tank wears out as it loses health, on the side where it was hit, and a repair makes it like new.
 
 In the campaign a victory gives from one to three stars, depending on the difficulty. The next tier opens when all maps
 of the previous one are won.
@@ -43,12 +43,17 @@ of the previous one are won.
 Make a folder in `tzod-go/themes` of the directory for settings (it is shown on the same page) and put pictures there, for
 example `themes/mine/crate01.png` or `themes/mine/skin/blue.png`. The names are those of `data/sprites`, what you do not
 draw is taken from Classic. The folder appears in the settings, one more click on its button reads the pictures again. The
-easiest start is a copy of a folder from `data/themes`.
+easiest start is a copy of `data/themes/military`.
 
 - Pictures are PNG or TGA, at most 2048 pixels on a side. Tanks and weapons look to the right.
 - An animation keeps the number of its frames. A file `.lua` with the same name describes them, as in `data/sprites`:
   `xframes`, `yframes`, `xpivot`, `ypivot`, and `xscale = 0.5`, `yscale = 0.5` for a picture of double size.
 - `wear` (scratches, chips and soot, four of each) and `wear_dust` are the damage of tanks. Without them tanks stay clean.
+  `crate_wear` is three stages of damage drawn over a crate. `rest` in `particle_brick.lua` and `particle_wood.lua` is
+  how many seconds pieces lie on the floor.
+- More pictures that Classic does not have, each can be left out: `ground_decal` (4 x 2 things on the floor),
+  `wall_stain` (4), `water_light`, `wood_light`, `cloud_shadow`, `vignette`, `mote`, `shock_ring`, `ember_bigblast`,
+  `ember_smallblast`, `particle_soot` (16 frames), `particle_dust` (8).
 - A picture with a mistake is taken from Classic, the settings say what is wrong.
 
 Only you see your look. In a browser there are no own looks.

@@ -30,6 +30,7 @@ type tankView struct {
 	trackL       float32
 	trackR       float32
 	smoke        float32
+	dust         float32
 	shotAt       float64
 	shotOffset   float32
 	shots        int

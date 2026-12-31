@@ -9,6 +9,7 @@ import (
 	"image/draw"
 	"image/png"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -57,7 +58,7 @@ func loadOwnPictures(user, data fs.FS, folder string, classic sprites) (sprites,
 	if _, err := fs.ReadDir(user, folder); err != nil {
 		return nil, nil, err
 	}
-	frames := map[string]int{"wear": int(markKinds) * markLooks, "wear_dust": 1}
+	frames := maps.Clone(themeExtras)
 	for name, s := range classic {
 		if name != "" {
 			frames[name] = len(s.frames)

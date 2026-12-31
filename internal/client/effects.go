@@ -25,7 +25,8 @@ type particle struct {
 	pos, vel, dir sim.Vec2
 	sprite        string
 	age, life     float32
-	size          float32
+	rest          float32
+	size, grow    float32
 	spin          float32
 	fade, slowing bool
 	layer         layer
@@ -36,6 +37,7 @@ type glow struct {
 	pos, to   sim.Vec2
 	radius    float32
 	intensity float32
+	tone      tint
 	age, life float32
 	beam      bool
 }
@@ -60,8 +62,19 @@ func (f *effects) add(p particle) {
 	f.particles = append(f.particles, p)
 }
 
+var (
+	warmLight   = tint{1, 0.62, 0.28, 1}
+	greenLight  = tint{0.3, 1, 0.42, 1}
+	blueLight   = tint{0.4, 0.68, 1, 1}
+	yellowLight = tint{1, 0.86, 0.4, 1}
+)
+
 func (f *effects) light(pos sim.Vec2, radius, intensity, life float32) {
-	f.glows = append(f.glows, glow{pos: pos, radius: radius, intensity: intensity, life: life})
+	f.lightOf(warmLight, pos, radius, intensity, life)
+}
+
+func (f *effects) lightOf(tone tint, pos sim.Vec2, radius, intensity, life float32) {
+	f.glows = append(f.glows, glow{pos: pos, radius: radius, intensity: intensity, life: life, tone: tone})
 }
 
 func (f *effects) step(dt float32) {
@@ -69,8 +82,10 @@ func (f *effects) step(dt float32) {
 		p := &f.particles[i]
 		p.age += dt
 		v := p.vel
-		if p.slowing {
-			v = v.Mul(float32(math.Cos(float64(p.age / p.life * math.Pi / 2))))
+		if part, landed := p.flight(); landed {
+			continue
+		} else if p.slowing {
+			v = v.Mul(float32(math.Cos(float64(part * math.Pi / 2))))
 		}
 		p.pos = p.pos.Add(v.Mul(dt))
 	}
@@ -102,14 +117,33 @@ func (f *effects) spray(pos, normal sim.Vec2, sprite string, count int, angle, s
 	}
 }
 
-func (f *effects) bricks(pos sim.Vec2, count int, spread float32) {
+const shardLooks = 32
+
+func (g *game) shards(sprite string, pos sim.Vec2, count int, spread float32) {
+	rest := float32(0)
+	if s := g.assets.sprites[sprite]; s != nil {
+		rest = s.rest
+	}
 	for range count {
 		vel := sim.Vec2{X: rnd(100) - 50, Y: -rnd(100)}
-		f.add(particle{
-			pos: pos.Add(rndVec(rnd(spread))), vel: vel, dir: rndVec(1), sprite: "particle_brick",
-			life: 0.2 + rnd(0.1), spin: rnd(20) - 10, slowing: true, layer: layerAir, frame: 1 + rand.IntN(31),
-		})
+		if rest > 0 {
+			vel = rndVec(60 + rnd(110))
+		}
+		p := particle{
+			pos: pos.Add(rndVec(rnd(spread))), vel: vel, dir: rndVec(1), sprite: sprite,
+			life: 0.2 + rnd(0.1), spin: rnd(20) - 10, slowing: true, layer: layerAir, frame: 1 + rand.IntN(shardLooks-1),
+		}
+		if rest > 0 {
+			p.rest = rest * (0.7 + rnd(0.6))
+			p.life += p.rest
+		}
+		g.effects.add(p)
 	}
+}
+
+func (p *particle) flight() (part float32, landed bool) {
+	fly := p.life - p.rest
+	return min(1, p.age/fly), p.rest > 0 && p.age >= fly
 }
 
 func (f *effects) explosion(kind sim.Kind, pos sim.Vec2) {
@@ -294,12 +328,14 @@ func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 		v.trackR = g.track(was.Sub(oldSide), s.Pos.Sub(side), v.trackR)
 	}
 	speed := s.Pos.Sub(was).Len() / dt
+	g.raiseDust(v, s, s.Pos.Sub(was).Len())
 	v.last, v.lastDir = s.Pos, s.Dir
 
 	if hurt := max(0, s.Health/s.HealthMax); hurt < 0.4 {
 		for v.smoke += dt; v.smoke > 0; v.smoke -= 1 / (60 * (1 - hurt*2)) {
 			g.effects.smoke(s.Pos.Add(rndVec(rnd(24))), smokeSpeed, 0.5+rnd(1))
 		}
+		g.burn(s, hurt)
 	}
 	if s.PlayerID == g.me && s.Health < v.health {
 		g.shake = min(1, g.shake+0.5*min(1, (v.health-s.Health)/30))
@@ -396,6 +432,7 @@ func (g *game) event(e sim.Event) {
 		g.hit(e)
 	case sim.EventExplosion:
 		f.explosion(e.Kind, e.Pos)
+		g.fury(e.Kind, e.Pos)
 		if e.Kind == sim.KindExplosionBig {
 			sounds.play("explosions/big", e.Pos)
 		} else {
@@ -407,7 +444,7 @@ func (g *game) event(e sim.Event) {
 			}
 		}
 	case sim.EventDamage:
-		f.bricks(e.Pos, 1, 4)
+		g.shards("particle_brick", e.Pos, 1, 4)
 		f.smoke(e.Pos.Add(rndVec(8)), smokeSpeed, 0.3+rnd(0.2))
 	case sim.EventShieldHit:
 		side := e.Dir.Perp()
@@ -466,7 +503,7 @@ func (g *game) event(e sim.Event) {
 			g.say(g.assets.trf("%s destroyed %s", killer, victim))
 		}
 	case sim.EventShock:
-		f.glows = append(f.glows, glow{pos: e.Pos, to: e.Dir, radius: 100, intensity: 1, life: 0.2, beam: true})
+		f.glows = append(f.glows, glow{pos: e.Pos, to: e.Dir, radius: 100, intensity: 1, life: 0.2, beam: true, tone: blueLight})
 	case sim.EventImpact:
 		if e.Value/60 > 10 {
 			sounds.play("vehicle/impact2", e.Pos)
@@ -551,13 +588,24 @@ func (g *game) shoot(e sim.Event) {
 		}
 	}
 	if e.Kind != sim.KindZippo {
-		f.light(e.Pos.Add(e.Dir.Mul(20)), 200, 1, 0.15)
+		tone := warmLight
+		switch e.Kind {
+		case sim.KindPlasma, sim.KindBFG:
+			tone = greenLight
+		case sim.KindGauss:
+			tone = blueLight
+		}
+		f.lightOf(tone, e.Pos.Add(e.Dir.Mul(20)), 200, 1, 0.15)
+		g.muzzleHaze(e.Pos.Add(e.Dir.Mul(20)), e.Dir)
 	}
 }
 
 func (g *game) hit(e sim.Event) {
 	f, sounds := &g.effects, g.assets.sounds
 	g.finishOwnTrail(e)
+	if crate, ok := g.bodies[e.Body]; ok && crate.Kind == sim.KindCrate && crate.HealthMax > 0 {
+		g.shards("particle_wood", e.Pos, 1, 4)
+	}
 	if v := g.shots[e.ID]; v != nil {
 		g.extend(v, e.Pos, 0)
 		if e.Value == 0 {
@@ -582,12 +630,12 @@ func (g *game) hit(e sim.Event) {
 	case sim.KindPlasmaClod:
 		sounds.play("projectiles/plazmahit", e.Pos)
 		f.spray(e.Pos, e.Dir, "particle_green", 15, 1.5, 50, 100, 0.05, 0.2)
-		f.light(e.Pos, 90, 1.5, 0.4)
+		f.lightOf(greenLight, e.Pos, 90, 1.5, 0.4)
 		burst("explosion_plazma", 0.3)
 	case sim.KindBFGCore:
 		sounds.play("projectiles/bfgflash", e.Pos)
 		f.spray(e.Pos, e.Dir, "particle_green", 64, 1.4, 50, 100, 0.15, 0.3)
-		f.light(e.Pos, 600, 1.5, 0.5)
+		f.lightOf(greenLight, e.Pos, 600, 1.5, 0.5)
 		burst("explosion_g", 0.3)
 	case sim.KindACBullet:
 		name := "projectiles/ac_hit_1"
@@ -604,7 +652,7 @@ func (g *game) hit(e sim.Event) {
 		if e.Value == 0 {
 			sounds.play("projectiles/bullet", e.Pos)
 			burst("explosion_e", 0.2)
-			f.light(e.Pos, 100, 1.5, 0.2)
+			f.lightOf(yellowLight, e.Pos, 100, 1.5, 0.2)
 		} else {
 			sounds.play("projectiles/DiskHit", e.Pos)
 			f.light(e.Pos.Add(e.Dir.Mul(5)), 70, 1.5, 0.1)
@@ -618,7 +666,11 @@ func (g *game) bodyGone(r sim.Removed) {
 	}
 	switch r.Kind {
 	case sim.KindBrick, sim.KindCrate:
-		g.effects.bricks(r.Pos, 5, 22)
+		if r.Kind == sim.KindCrate {
+			g.shards("particle_wood", r.Pos, 7, 18)
+		} else {
+			g.shards("particle_brick", r.Pos, 5, 22)
+		}
 		g.effects.smoke(r.Pos, smokeSpeed, 0.3+rnd(0.2))
 		g.assets.sounds.play("explosions/wall", r.Pos)
 	}

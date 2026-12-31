@@ -116,3 +116,12 @@ func (g *game) between(s sim.BodyState) sim.BodyState {
 	}
 	return s
 }
+
+const crateDamages = 3
+
+func crateDamage(s sim.BodyState) int {
+	if s.HealthMax <= 0 || s.Health >= s.HealthMax {
+		return -1
+	}
+	return min(crateDamages-1, int((1-max(0, s.Health)/s.HealthMax)*crateDamages))
+}

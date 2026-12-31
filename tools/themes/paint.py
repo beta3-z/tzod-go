@@ -1,264 +1,373 @@
 import pathlib
 import shutil
 import struct
-import sys
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CLASSIC = ROOT / "data" / "sprites"
-THEMES = {
-    "arcade": dict(
-        ink="14161c", floor="3b3f47", wall="9aa0aa", brick="c2503f", mortar="6b3a34", crack="2a1c1c",
-        water=["1f74cc", "3ba4ee", "b5e6ff"], shore="59616f", leaves=["256b33", "3f9a40", "6cc552", "a4e276"],
-        track="1f2228", crate="c8842e", under="c3cad4", rim="4b4034", dust="6b5a40", rock="8d95a3"),
-    "military": dict(
-        ink="16150f", floor="5a5344", wall="938b7a", brick="8c5340", mortar="5f5648", crack="241c16",
-        water=["2f4c4c", "44706b", "88aba0"], shore="4d4431", leaves=["333f22", "4a5a2c", "66753a", "8a9450"],
-        track="2b261b", crate="94703c", under="7d4a2a", rim="33251a", dust="574a33", rock="7f7a6c"),
-    "comic": dict(
-        ink="120e14", floor="c9b78f", wall="d8643a", brick="b8402f", mortar="120e14", crack="120e14",
-        water=["1c7fd0", "3fb2f4", "ffffff"], shore="120e14", leaves=["1f7a34", "2fa646", "57d45c", "b6f07a"],
-        track="6a5838", crate="e39a35", under="f3ead6", rim="120e14", dust="4a4038", rock="a9b2c0"),
-    "paper": dict(
-        ink="4a3826", floor="a9855a", wall="efe6d4", brick="c47a62", mortar="e9dcc4", crack="6a4a34",
-        water=["6a9cc0", "8abbd8", "dcecf2"], shore="f1e8d6", leaves=["5d8a55", "78a868", "94c07e", "b4d79a"],
-        track="75583a", crate="cfa670", under="f4ecdc", rim="a88a62", dust="96774f", rock="b9b4a8"),
-    "toys": dict(
-        ink="3a2416", floor="b07b46", wall="e6c690", brick="d8382c", mortar="a82820", crack="4a1812",
-        water=["2673d8", "469af2", "c8e6ff"], shore="8a5a30", leaves=["217a3c", "2fa04c", "4cc766", "9aef98"],
-        track="6b431f", crate="d99a4e", under="dcb27a", rim="6a4424", dust="9a7a54", rock="aab0ba"),
-}
+FOLDER = ROOT / "data" / "themes" / "military"
+FINE = 6
+LIGHT = np.array([-.46, -.62, .64]) / np.linalg.norm([-.46, -.62, .64])
+
+PALETTE = dict(
+    ink="0f0d0a", wall="8d887c", brick="7d4635", mortar="5b5247", crack="19130f", crate="7d5e38", rock="7b776b",
+    under="8b8a84", rust="7a4524", dust="54452f", track="17130d")
+STEEL, DARK, WHITE = "a3aab4", "4a4f59", "c6c5ba"
+FIRE = ["7a2c10", "e8661a", "ffb634", "fff0c0"]
+GREEN = ["0f7a2a", "22c544", "8cf77a", "f2ffe8"]
+BLUE = ["2a49d8", "3f9cf5", "9fe2ff", "ffffff"]
+YELLOW = ["b87a10", "f0b820", "ffe95a", "fffce0"]
+
+random = np.random.default_rng(7)
 
 
 def rgb(code):
     return np.array([int(code[i:i + 2], 16) for i in (0, 2, 4)], float)
 
 
+def lum(pixels):
+    return pixels[..., :3] @ [.3, .59, .11]
+
+
+def paint(code):
+    if code in PALETTE:
+        return rgb(PALETTE[code])
+    c = rgb(code)
+    gray = lum(c)
+    return np.clip((gray + (c - gray) * .78) * .92 + np.array([4, 2, -4]), 0, 255)
+
+
 def shrink(mask):
-    p = np.pad(mask, 1)
-    return mask & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+    q = np.pad(mask, 1)
+    return mask & q[:-2, 1:-1] & q[2:, 1:-1] & q[1:-1, :-2] & q[1:-1, 2:]
 
 
 def grow(mask):
-    p = np.pad(mask, 1)
-    return mask | p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:]
+    q = np.pad(mask, 1)
+    return mask | q[:-2, 1:-1] | q[2:, 1:-1] | q[1:-1, :-2] | q[1:-1, 2:]
 
 
 def torn_edge(mask):
-    p = np.pad(mask, 1, mode="edge")
-    return mask & ~(p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:])
+    q = np.pad(mask, 1, mode="edge")
+    return mask & ~(q[:-2, 1:-1] & q[2:, 1:-1] & q[1:-1, :-2] & q[1:-1, 2:])
 
 
-def lum(pixels):
-    return pixels[..., :3] @ [0.3, 0.59, 0.11]
+def blur(field, radius, wrap=False):
+    size = max(1, int(round(radius)))
+    for axis in (0, 1):
+        for _ in range(3):
+            pad = [(0, 0)] * field.ndim
+            pad[axis] = (size + 1, size)
+            total = np.cumsum(np.pad(field, pad, mode="wrap" if wrap else "edge"), axis)
+            width = 2 * size + 1
+            low = [slice(None)] * field.ndim
+            high = list(low)
+            high[axis], low[axis] = slice(width, None), slice(None, -width)
+            field = (total[tuple(high)] - total[tuple(low)]) / width
+    return field
 
 
-def ramp(value, codes, steps=0):
-    value = np.clip(value, 0, 1)
-    if steps:
-        value = np.minimum(np.floor(value * steps), steps - 1) / (steps - 1)
-    colors = np.array([rgb(c) for c in codes])
+def noise(h, w, cell):
+    z = random.random((max(1, h // cell), max(1, w // cell)))
+    z = np.pad(z, 2, mode="wrap")
+    big = Image.fromarray((z * 255).astype(np.uint8)).resize((z.shape[1] * cell, z.shape[0] * cell), Image.BICUBIC)
+    return np.asarray(big)[2 * cell:2 * cell + h, 2 * cell:2 * cell + w] / 255
+
+
+def cloudy(h, w, cell, layers=4):
+    total, power = np.zeros((h, w)), 0
+    for i in range(layers):
+        if cell >> i < 1:
+            break
+        total += noise(h, w, cell >> i) * .55 ** i
+        power += .55 ** i
+    return total / power
+
+
+def smooth(value, lo, hi):
+    t = np.clip((value - lo) / (hi - lo), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def lit(height, scale=1., wrap=False):
+    if wrap:
+        dx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * scale / 2
+        dy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * scale / 2
+    else:
+        dy, dx = np.gradient(height * scale)
+    size = np.sqrt(dx * dx + dy * dy + 1)
+    toward = (-dx * LIGHT[0] - dy * LIGHT[1] + LIGHT[2]) / size
+    half = LIGHT + np.array([0, 0, 1])
+    half /= np.linalg.norm(half)
+    shine = np.clip((-dx * half[0] - dy * half[1] + half[2]) / size, 0, 1) ** 40
+    return np.clip(toward / LIGHT[2], 0, 2), shine
+
+
+def shade(value, codes):
+    colors = np.array([rgb(c) if isinstance(c, str) else c for c in codes])
     at = np.linspace(0, 1, len(colors))
-    return np.stack([np.interp(value, at, colors[:, i]) for i in range(3)], -1)
+    return np.stack([np.interp(np.clip(value, 0, 1), at, colors[:, i]) for i in range(3)], -1)
 
 
-class Painter:
-    def __init__(self, name):
-        self.name, self.look = name, THEMES[name]
-        self.out = ROOT / "data" / "themes" / name
-        self.random = np.random.default_rng(7)
+def write(name, color, alpha, emission=0., folder=FOLDER):
+    h, w = alpha.shape
+    a = np.clip(alpha.astype(float), 0, 1)
+    pixels = np.zeros((h, w, 4), np.uint8)
+    pixels[..., :3] = (np.clip(color, 0, 255) * a[..., None]).round()[..., ::-1]
+    pixels[..., 3] = (a * (1 - np.clip(emission, 0, 1)) * 255).round()
+    file = folder / f"{name}.tga"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    header = struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, w, h, 32, 8)
+    file.write_bytes(header + pixels[::-1].tobytes())
 
-    def color(self, code):
-        c = rgb(self.look.get(code, code))
-        if self.name == "military" and code not in self.look:
-            gray = lum(c)
-            c = (gray + (c - gray) * 0.55) * 0.86 + np.array([6, 5, -4])
-        return np.clip(c, 0, 255)
 
-    def noise(self, h, w, cell, smooth=True):
-        z = self.random.random((max(1, h // cell), max(1, w // cell)))
-        z = np.pad(z, 1, mode="wrap")
-        big = Image.fromarray((z * 255).astype(np.uint8)).resize(
-            (z.shape[1] * cell, z.shape[0] * cell), Image.BICUBIC if smooth else Image.NEAREST)
-        return np.asarray(big)[cell:cell + h, cell:cell + w] / 255.0
+def describe(name, folder=FOLDER, **meta):
+    text = "".join(f"{key} = {str(value).lower() if isinstance(value, bool) else value}\n" for key, value in meta.items())
+    (folder / f"{name}.lua").write_text(text, newline="\n")
 
-    def write(self, name, color, alpha):
-        h, w = alpha.shape
-        a = np.clip(alpha.astype(float), 0, 1)
-        pixels = np.zeros((h, w, 4), np.uint8)
-        pixels[..., :3] = (np.clip(color, 0, 255) * a[..., None]).round()[..., ::-1]
-        pixels[..., 3] = (a * 255).round()
-        file = self.out / f"{name}.tga"
-        file.parent.mkdir(parents=True, exist_ok=True)
-        head = struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, w, h, 32, 8)
-        file.write_bytes(head + pixels[::-1].tobytes())
+
+def classic(name):
+    return np.asarray(Image.open(CLASSIC / f"{name}.tga").convert("RGBA")).astype(float)
+
+
+def grid(h, w):
+    y, x = np.mgrid[0:h, 0:w]
+    return x + .5 - w / 2, y + .5 - h / 2
+
+
+def reduced(field, k=FINE):
+    h, w = field.shape[0] // k, field.shape[1] // k
+    return field.reshape(h, k, w, k, *field.shape[2:]).mean((1, 3))
 
 
 class Art:
-    def __init__(self, painter, w, h):
-        self.p, self.w, self.h = painter, w, h
-        self.c, self.a = np.zeros((h, w, 3)), np.zeros((h, w), bool)
+    def __init__(self, p, w, h):
+        self.w, self.h = w, h
+        size = (h * FINE, w * FINE)
+        self.c, self.a = np.zeros((*size, 3)), np.zeros(size, bool)
+        self.up, self.light = np.zeros(size), np.zeros(size, bool)
 
     def poly(self, points, mirror=True):
-        k = 8
-        im = Image.new("L", (self.w * k, self.h * k))
-        ImageDraw.Draw(im).polygon([((self.w / 2 + x) * k, (self.h / 2 + y) * k) for x, y in points], fill=255)
-        mask = np.asarray(im).reshape(self.h, k, self.w, k).mean((1, 3)) > 127
+        im = Image.new("L", (self.w * FINE, self.h * FINE))
+        ImageDraw.Draw(im).polygon(
+            [((self.w / 2 + x) * FINE - .5, (self.h / 2 + y) * FINE - .5) for x, y in points], fill=255)
+        mask = np.asarray(im) > 127
         return mask | mask[::-1] if mirror else mask
 
     def box(self, x0, y0, x1, y1, mirror=True):
-        return self.poly([(x0, y0), (x1 - .01, y0), (x1 - .01, y1 - .01), (x0, y1 - .01)], mirror)
+        mask = np.zeros_like(self.a)
+        left, right = (int(round((self.w / 2 + x) * FINE)) for x in (x0, x1))
+        top, bottom = (int(round((self.h / 2 + y) * FINE)) for y in (y0, y1))
+        mask[max(0, top):max(0, bottom), max(0, left):max(0, right)] = True
+        return mask | mask[::-1] if mirror else mask
 
     def disc(self, x, y, r, mirror=True):
-        yy, xx = np.mgrid[0:self.h, 0:self.w]
-        mask = (xx + .5 - self.w / 2 - x) ** 2 + (yy + .5 - self.h / 2 - y) ** 2 <= r * r
+        xx, yy = grid(*self.a.shape)
+        mask = (xx / FINE - x) ** 2 + (yy / FINE - y) ** 2 <= r * r
         return mask | mask[::-1] if mirror else mask
 
     def fill(self, mask, color):
-        self.c[mask] = self.p.color(color) if isinstance(color, str) else color
+        c = paint(color) if isinstance(color, str) else color
+        self.c[mask] = c
         self.a |= mask
+        code = rgb(color) if isinstance(color, str) and color not in PALETTE else np.zeros(3)
+        self.light[mask] = code.max() > 215 and code.max() - code.min() > 90
 
     def solid(self, mask, code, lo=.5, hi=1.3, bevel=2):
-        base = self.p.color(code)
-        inner = shrink(mask)
-        core = shrink(inner)
-        yy, xx = np.mgrid[0:self.h, 0:self.w]
-        below = yy + .5 - self.h / 2
-        self.fill(mask, base)
-        getattr(self, "solid_" + self.p.name)(mask, inner, core, base, xx, yy, below, lo, hi, bevel)
+        if not mask.any():
+            return
+        self.fill(mask, code)
+        self.light[mask] = False
+        rounds = int(bevel * FINE * .75)
+        depth, inner = np.zeros_like(self.up), mask
+        for _ in range(rounds):
+            depth += inner
+            inner = shrink(inner)
+        t = depth / rounds
+        base = np.percentile(self.up[mask], 80)
+        self.up[mask] = (base + (.9 + .75 * bevel) * np.sqrt(np.clip(t * (2 - t), 0, 1)))[mask]
 
-    def solid_arcade(self, mask, inner, core, base, xx, yy, below, lo, hi, bevel):
-        if bevel > 1:
-            self.fill(inner & ~core, np.clip(base * hi + 14, 0, 255))
-        self.fill(mask & ~inner, base * lo)
+    def groove(self, mask, depth=.7):
+        self.up[mask] -= depth
+        self.c[mask] *= .62
 
-    def solid_military(self, mask, inner, core, base, xx, yy, below, lo, hi, bevel):
-        if bevel < 2:
-            return self.solid_arcade(mask, inner, core, base, xx, yy, below, lo, hi, bevel)
-        self.c[mask & (self.p.noise(self.h, self.w, 4) > .58)] = base * .76
-        self.c[mask & (self.p.random.random(mask.shape) > .93)] = base * 1.18
-        band = inner & ~core
-        self.c[band] = np.clip(self.c[band] * 1.22, 0, 255)
-        self.c[mask & ~inner] = base * .45
+    def line(self, x0, y0, x1, y1, width=.45, mirror=True):
+        dx, dy = x1 - x0, y1 - y0
+        size = max(np.hypot(dx, dy), .01)
+        nx, ny = -dy / size * width / 2, dx / size * width / 2
+        self.groove(self.poly([(x0 + nx, y0 + ny), (x1 + nx, y1 + ny), (x1 - nx, y1 - ny), (x0 - nx, y0 - ny)], mirror) & self.a)
 
-    def solid_comic(self, mask, inner, core, base, xx, yy, below, lo, hi, bevel):
-        gray = base.mean()
-        vivid = np.clip(gray + (base - gray) * 1.25, 0, 255)
-        self.fill(mask, vivid)
-        self.fill(mask & (below > 1) & ((xx + yy) % 2 == 0), vivid * .62)
-        self.fill(inner & ~core & (below < -1), np.clip(vivid + 70, 0, 255))
-        self.fill(mask & ~inner, "ink")
-
-    def solid_paper(self, mask, inner, core, base, xx, yy, below, lo, hi, bevel):
-        gray = base.mean()
-        pale = (gray + (base - gray) * .8) * .84 + 36
-        self.fill(mask, pale)
-        self.c[mask] += self.p.random.normal(0, 5, (int(mask.sum()), 1))
-        self.fill(mask & ~inner & (below < 0), np.clip(pale + 38, 0, 255))
-        self.fill(mask & ~inner & (below >= 0), pale * .55)
-
-    def solid_toys(self, mask, inner, core, base, xx, yy, below, lo, hi, bevel):
-        self.fill(mask & ~inner, base * .6)
-        self.fill(inner & (below > 0) & ~core, base * .8)
-        if bevel > 1 and core.any():
-            y, x = np.nonzero(core)
-            cy, cx = np.percentile(y, 18), np.percentile(x, 40)
-            self.fill(core & (((xx - cx) / 5) ** 2 + ((yy - cy) / 1.6) ** 2 < 1), np.clip(base * .35 + 175, 0, 255))
+    def rivets(self, spots, r=.55):
+        for x, y in spots:
+            self.solid(self.disc(x, y, r) & self.a, STEEL, bevel=.4)
 
     def tube(self, x0, x1, y0, y1, code, mirror=False):
-        base, n = self.p.color(code), y1 - y0
-        for k in range(n):
-            t = abs((k + .5) / n - .42) * 2
-            self.fill(self.box(x0, y0 + k, x1, y0 + k + 1, mirror), np.clip(base * (1.35 - .85 * t), 0, 255))
+        mask = self.box(x0, y0, x1, y1, mirror)
+        self.fill(mask, code)
+        self.light[mask] = False
+        _, yy = grid(*self.a.shape)
+        yy = yy / FINE
+        mid, half = (y0 + y1) / 2, (y1 - y0) / 2
+        away = np.abs(yy - mid)
+        if mirror:
+            away = np.minimum(away, np.abs(yy + mid))
+        self.up[mask] = (3 + half * np.sqrt(np.clip(1 - (away / half) ** 2, 0, 1)))[mask]
 
-    def outline(self):
-        for _ in range(2 if self.p.name == "comic" and min(self.w, self.h) > 20 else 1):
-            edge = grow(self.a) & ~self.a
-            self.fill(edge, "ink")
+    def render(self, wear=1.):
+        h, w = self.a.shape
+        up = blur(self.up, 1.4)
+        bright, shine = lit(up, FINE * .42)
+        low = np.clip((blur(self.up, FINE * 1.1) - up) * .42, 0, .6)
+        ridge = np.clip(up - blur(self.up, FINE * .6), 0, 1)
+        patches, grain = cloudy(h, w, 48), noise(h, w, 2)
+        tone = self.c * (.86 + .28 * patches)[..., None] * (.95 + .1 * grain)[..., None]
+        chipped = smooth(ridge * 2.1 + (patches - .5) * 1.5 + (grain - .5) * .5, .62, .8) * .75 * wear
+        tone += (paint("under") - tone) * chipped[..., None]
+        dirt = np.clip(low * 1.3 + smooth(cloudy(h, w, 24), .56, .8) * .3, 0, .72) * wear
+        tone += (paint("dust") * .8 - tone) * dirt[..., None]
+        c = tone * (.36 + .7 * bright)[..., None] * (1 - low)[..., None] + (shine * 80)[..., None]
+        glowing = self.light
+        c[glowing] = self.c[glowing] * 1.02
+        halo = blur(glowing.astype(float), FINE * .8)
+        c += halo[..., None] * blur(self.c * glowing[..., None], FINE * .8) * .4
+        solid = self.a.astype(float)
+        rim = np.clip(blur(solid, FINE * .55) * 1.9, 0, 1) * (1 - solid)
+        alpha = np.maximum(solid, rim * .82)
+        color = c * solid[..., None] + paint("ink") * (1 - solid)[..., None]
+        a = reduced(alpha)
+        return np.clip(reduced(color * alpha[..., None]) / np.maximum(a, 1e-4)[..., None], 0, 255), a
 
-    def save(self, name):
-        self.outline()
-        self.p.write(name, self.c, self.a)
+    def save(self, name, wear=1.):
+        write(name, *self.render(wear))
 
 
-STEEL, DARK, WHITE = "a9b2c0", "565d6b", "e9edf3"
+def cells(name, cols, rows, w, h, draw):
+    color, alpha, glow = np.zeros((rows * h, cols * w, 3)), np.zeros((rows * h, cols * w)), np.zeros((rows * h, cols * w))
+    for i in range(cols * rows):
+        c, a, *e = draw(i, i / max(1, cols * rows - 1))
+        part = np.s_[i // cols * h:(i // cols + 1) * h, i % cols * w:(i % cols + 1) * w]
+        color[part], alpha[part], glow[part] = c, a, e[0] if e else 0
+    write(name, color, alpha, glow)
 
 
-def track(t, x0, x1, y0, y1, step=3):
-    t.fill(t.box(x0, y0, x1, y1), "4a4e58")
-    for x in range(x0, x1, step):
-        t.fill(t.box(x, y0, x + 1, y1), "262932")
-    t.fill(t.box(x0, y0, x1, y0 + 1), "777d8a")
+def track(t, x0, x1, y0, y1, step=2.4):
+    t.solid(t.box(x0, y0, x1, y1), "2b2c2c", bevel=1)
+    x = x0 + .4
+    while x < x1 - .8:
+        t.solid(t.box(x, y0 + .3, min(x + step * .66, x1 - .2), y1 - .3), "54534e", bevel=.7)
+        t.groove(t.box(x, (y0 + y1) / 2 - .5, min(x + step * .66, x1 - .2), (y0 + y1) / 2 + .5), .4)
+        x += step
 
 
 def ring(t):
-    t.solid(t.disc(-1, 0, 7), "8d95a3")
-    t.fill(t.disc(-1, 0, 3), "5b626f")
+    t.solid(t.disc(-1, 0, 7.4), "777c80", bevel=1.2)
+    t.rivets([(-1 + 6.1 * np.cos(a), 6.1 * np.sin(a)) for a in np.linspace(.3, 2.84, 5)], .5)
+    t.solid(t.disc(-1, 0, 4.6), "565b60", bevel=1)
+    t.fill(t.disc(-1, 0, 2.8), "24272b")
+
+
+def lamps(t, x, y):
+    t.solid(t.disc(x, y, 1.5), DARK, bevel=.5)
+    t.fill(t.disc(x + .3, y, .95), "ffe9a0")
+
+
+def grille(t, x0, x1, y0, y1, step=1.6):
+    t.solid(t.box(x0, y0, x1, y1, False), "24272a", bevel=.5)
+    x = x0 + .5
+    while x < x1 - .5:
+        t.solid(t.box(x, y0 + .4, x + .7, y1 - .4, False), "666a6c", bevel=.35)
+        x += step
+
+
+def exhaust(t, x, y):
+    t.tube(x - 3.4, x, y - 1.1, y + 1.1, "5a5147", True)
+    t.fill(t.disc(x - 3.2, y, .7), "120f0d")
 
 
 def tanks(p):
+    hull = "2f74d8"
     t = Art(p, 64, 64)
     track(t, -18, -3, -18, -11)
     track(t, 1, 14, -17, -10)
-    t.solid(t.poly([(-18, -18), (-9, -18), (-12, -11), (-18, -11)]), "2f7df0")
-    t.solid(t.poly([(4, -17), (11, -17), (15, -10), (4, -10)]), "2f7df0")
-    t.solid(t.poly([(-17, 0), (-17, -9), (-12, -13), (3, -12), (19, -3), (19, 0)]), "2f7df0")
-    t.solid(t.poly([(5, 0), (5, -7), (15, -2), (15, 0)]), "9fd0ff", bevel=1, lo=.75)
-    t.fill(t.box(-15, -8, -10, -6), "14366e")
-    t.fill(t.box(-15, -4, -10, -2), "14366e")
-    t.fill(t.box(-8, -11, 2, -10), "d8ecff")
+    t.solid(t.poly([(-18, -18.4), (-9, -18.4), (-12, -11), (-18, -11)]), hull)
+    t.solid(t.poly([(4, -17.4), (11, -17.4), (15, -10), (4, -10)]), hull)
+    t.solid(t.poly([(-17, 0), (-17, -9), (-12, -13), (3, -12), (19, -3), (19, 0)]), hull, bevel=2.6)
+    t.solid(t.poly([(6, 0), (6, -7), (16, -2), (16, 0)]), "8fc4f4", bevel=1.2)
+    t.line(-6, -12, -6, -6)
+    t.line(6, -10, 6, -7)
+    t.fill(t.box(-5, -10.8, 2, -9.9), "d8ecff")
+    grille(t, -15.6, -9.6, -5.5, 5.5)
+    exhaust(t, -15, -7.8)
+    t.rivets([(-10, -10.8), (-3.5, -8.6), (1.5, -8.6), (4, -4.8)])
+    lamps(t, 13.4, -4.4)
     ring(t)
     t.save("skin/blue")
 
+    hull = "cf3a2c"
     t = Art(p, 64, 64)
     track(t, -18, 18, -18, -11)
-    t.solid(t.poly([(-18, 0), (-18, -12), (12, -12), (12, -6), (18, -6), (18, 0)]), "e0392f")
-    t.solid(t.box(-16, -18, -3, -10), "e0392f")
-    t.solid(t.box(2, -18, 15, -10), "e0392f")
-    t.fill(t.box(-16, -5, -10, 0), "5e1210")
-    t.fill(t.box(-15, -3, -11, -2), "ff9d3c")
-    t.fill(t.poly([(8, 0), (8, -5), (10, -5), (13, 0)]), "ffd9cf")
-    t.fill(t.box(16, -4, 18, -2), "fff2b0")
+    t.solid(t.poly([(-18, 0), (-18, -12), (12, -12), (12, -6), (18, -6), (18, 0)]), hull, bevel=2.4)
+    t.solid(t.box(-16, -18.4, -3, -10), hull)
+    t.solid(t.box(2, -18.4, 15, -10), hull)
+    t.line(-9.5, -18, -9.5, -11)
+    t.line(8.5, -18, 8.5, -11)
+    t.rivets([(-14.4, -16.6), (-4.6, -16.6), (3.6, -16.6), (13.4, -16.6), (-14.4, -11.8), (13.4, -11.8)])
+    grille(t, -16.6, -10.6, -5, 5)
+    exhaust(t, -14, -8)
+    t.solid(t.poly([(8.4, 0), (8.4, -5), (11, -5), (14.4, 0)]), "e9d2c6", bevel=1)
+    t.line(8, -11, 8, -6)
+    lamps(t, 16, -4)
     ring(t)
     t.save("skin/red")
 
+    hull = "dba21c"
     t = Art(p, 64, 64)
-    track(t, -18, 18, -18, -9, step=4)
-    t.fill(t.box(-18, -14, 18, -13), "777d8a")
-    t.solid(t.poly([(-15, 0), (-15, -5), (-11, -10), (9, -10), (15, -5), (15, 0)]), "f5b81f")
-    for x in (-13, -9):
-        t.fill(t.poly([(x, -2), (x + 2, -2), (x + 5, -8), (x + 3, -8)]), "2a2417")
-    t.fill(t.poly([(9, 0), (9, -4), (10, -4), (13, -1), (13, 0)]), "5a3d05")
-    t.solid(t.poly([(-18, -18), (-7, -18), (-9, -9), (-18, -9)]), "f5b81f")
-    t.solid(t.poly([(6, -18), (18, -18), (18, -9), (8, -9)]), "f5b81f")
+    track(t, -18, 18, -18, -9, step=3)
+    t.solid(t.poly([(-15, 0), (-15, -5), (-11, -10.4), (9, -10.4), (15, -5), (15, 0)]), hull, bevel=2.6)
+    t.solid(t.poly([(-18, -18.4), (-7, -18.4), (-9, -9), (-18, -9)]), hull)
+    t.solid(t.poly([(6, -18.4), (18, -18.4), (18, -9), (8, -9)]), hull)
+    for x in (-13.6, -10.2):
+        t.fill(t.poly([(x, -2), (x + 1.8, -2), (x + 4.6, -8), (x + 2.8, -8)]) & t.a, "24201a")
+    grille(t, -14, -9.4, -1.8, 1.8)
+    t.line(-12.5, -18, -12.5, -10)
+    t.line(12.5, -18, 12.5, -10)
+    t.rivets([(-16.4, -16.6), (-9.4, -16.6), (8.4, -16.6), (16.2, -16.6), (4, -8.6), (-4, -8.6)])
+    t.solid(t.poly([(9, 0), (9, -4), (10.4, -4), (13.4, -1), (13.4, 0)]), "3b342a", bevel=.8)
+    lamps(t, 15.8, -11.4)
     ring(t)
     t.save("skin/yellow")
 
+    hull = "62a244"
     t = Art(p, 64, 64)
     track(t, -16, 16, -18, -11)
-    t.solid(t.disc(-10, -13, 5) | t.disc(10, -13, 5) | t.box(-10, -18, 10, -9), "6cc24a")
-    t.solid(t.disc(0, 0, 14) | t.box(-18, -7, -2, 7), "6cc24a")
-    t.fill(t.box(-17, -5, -12, -4), "24501a")
-    t.fill(t.box(-17, -2, -12, 0), "24501a")
-    t.fill(t.disc(0, 0, 11) & t.box(7, -9, 14, 9), "e8f7d8")
+    t.solid(t.disc(-10, -13, 5.2) | t.disc(10, -13, 5.2) | t.box(-10, -18.2, 10, -9), hull)
+    t.solid(t.disc(0, 0, 14.2) | t.box(-18, -7, -2, 7), hull, bevel=3)
+    t.solid(t.disc(0, 0, 11.4) & t.box(7.4, -8.6, 14, 8.6), "dbe6cb", bevel=1)
+    grille(t, -17, -11.4, -4.6, 4.6)
+    t.line(-10, -17.8, -10, -11)
+    t.line(10, -17.8, 10, -11)
+    t.rivets([(-5, -16.4), (0, -16.4), (5, -16.4), (-5, -10.6), (0, -11.6), (5, -10.6)])
+    exhaust(t, -13.5, -8.4)
+    lamps(t, 13, -12.4)
     ring(t)
-    for x in (-10, 9):
-        t.fill(t.box(x, -14, x + 1, -13), "f4f6fa")
     t.save("skin/neutral")
 
     t = Art(p, 64, 64)
+    track(t, -18, 18, -18, -11)
     for x in (-17, -5, 7):
-        t.solid(t.box(x, -18, x + 10, -11), "5a5f6b", bevel=1)
-        t.fill(t.box(x + 1, -17, x + 9, -15), "eef1f6")
-    t.solid(t.poly([(-18, 0), (-18, -12), (10, -12), (18, -8), (18, 0)]), "3a3f4c", hi=1.9)
-    t.solid(t.box(-8, -13, 5, -8), "eef1f6", lo=.6, bevel=1)
-    t.solid(t.poly([(10, 0), (10, -9), (16, -6), (16, 0)]), "eef1f6", lo=.6, bevel=1)
-    t.fill(t.box(-16, -9, -12, 0), "eef1f6")
+        t.solid(t.box(x, -18.4, x + 10, -11), "e4e6e6", bevel=1.4)
+        t.rivets([(x + 1.6, -16.8), (x + 8.4, -16.8)], .5)
+    t.solid(t.poly([(-18, 0), (-18, -12), (10, -12), (18, -8), (18, 0)]), "343a48", bevel=2.8)
+    t.solid(t.box(-8, -13, 5, -8.4), "e4e6e6", bevel=1)
+    t.solid(t.poly([(10, 0), (10, -9), (16, -6), (16, 0)]), "e4e6e6", bevel=1)
+    grille(t, -16.4, -11, -7, 7)
     ring(t)
-    t.fill(t.box(7, -7, 9, 0, False), "ff3a3a")
-    t.fill(t.box(7, 0, 9, 7, False), "3aa0ff")
+    t.solid(t.box(6.8, -7.4, 9.4, 7.4, False), DARK, bevel=.6)
+    t.fill(t.box(7.2, -7, 9, -.3, False), "ff3a3a")
+    t.fill(t.box(7.2, .3, 9, 7, False), "3aa0ff")
+    lamps(t, 16.6, -5)
     t.save("skin/FBI Tank")
 
 
@@ -400,47 +509,352 @@ def turrets(p):
     t.save("turret_gauss")
 
     for name, cols, rows, square in (("turret_mg_wake", 4, 6, False), ("turret_gauss_wake", 4, 4, True)):
-        color, alpha = np.zeros((rows * 64, cols * 64, 3)), np.zeros((rows * 64, cols * 64), bool)
-        count = cols * rows
-        for i in range(count):
-            stage = i / (count - 1)
+        def draw(i, stage, square=square):
             opened, risen = min(1, stage / .55), max(0, (stage - .5) / .5)
             t = Art(p, 64, 64)
             hole = t.box(-13, -12, 13, 12) if square else t.disc(0, 0, 13)
             t.solid(t.box(-29, -18, 29, 18) if square else t.disc(0, 0, 21), "rock")
             t.fill(t.box(22, -2, 25, 2) if square else t.box(16, -1, 19, 1), "ff3a3a")
-            t.fill(grow(hole), "ink")
-            t.fill(hole, "1b1d24")
+            t.rivets([(24 * np.cos(a), 24 * np.sin(a)) if square else (18 * np.cos(a), 18 * np.sin(a)) for a in (.7, 1.57, 2.44)], .8)
+            t.solid(t.box(-15, -14, 15, 14) if square else t.disc(0, 0, 15), DARK, bevel=1)
+            t.fill(hole, "14161a")
+            t.up[hole] = 0
             if risen:
                 t.solid(t.disc(0, 0, 3 + 8 * risen) & hole, "b8443a")
-            shift = int(round(13 * opened))
+            shift = int(round(13 * opened * FINE))
             left = np.zeros_like(hole)
-            left[:, :32 - shift] = hole[:, shift:32]
+            middle = 32 * FINE
+            left[:, :middle - shift] = hole[:, shift:middle]
             doors = (left | left[:, ::-1]) & hole
             if doors.any():
                 t.solid(doors, STEEL)
-            t.outline()
-            y, x = i // cols * 64, i % cols * 64
-            color[y:y + 64, x:x + 64], alpha[y:y + 64, x:x + 64] = t.c, t.a
-        p.write(name, color, alpha)
+            return t.render()
+
+        cells(name, cols, rows, 64, 64, draw)
 
 
-def sheet(p, name, cols, rows, size, draw):
-    color, alpha = np.zeros((rows * size, cols * size, 3)), np.zeros((rows * size, cols * size), bool)
-    count = cols * rows
-    for i in range(count):
-        t = Art(p, size, size)
-        draw(t, i / count)
-        t.outline()
-        y, x = i // cols * size, i % cols * size
-        color[y:y + size, x:x + size], alpha[y:y + size, x:x + size] = t.c, t.a
-    p.write(name, color, alpha)
+def ground(p):
+    size = 512
+    large, small, grain = cloudy(size, size, 128, 5), cloudy(size, size, 32, 4), random.random((size, size))
+    grass = smooth(cloudy(size, size, 128, 6), .57, .7)
+    wet = smooth(1 - cloudy(size, size, 128, 4), .56, .7) * (1 - grass)
+    height = large * 9 + small * 5 + grain * .55 + grass * noise(size, size, 2) * 2.2
+    height -= wet * 2.5
+    x, y = grid(size, size)
+    pebbles = np.zeros((size, size))
+    for _ in range(420):
+        cx, cy, r = random.uniform(0, size), random.uniform(0, size), random.uniform(.8, 2.6) * random.uniform(.6, 1)
+        far = np.hypot((x - cx + size / 2 + size / 2) % size - size / 2, ((y - cy) % size - size / 2) * 1.2)
+        pebbles = np.maximum(pebbles, np.sqrt(np.clip(1 - (far / r) ** 2, 0, 1)) * min(r, 1.7))
+    height += pebbles * 1.5
+    bright, shine = lit(blur(height, 1, True) * .45 + height * .55, .55, True)
+    c = shade(large * .55 + small * .55 - .08, ["3b3226", "4b4131", "5c503c", "6c5f48", "7a6d54"])
+    c += (shade(small * .8 + noise(size, size, 2) * .3 - .05, ["2f3622", "3f472a", "515931", "64683d"]) - c) * (grass * .8)[..., None]
+    c *= (1 - wet * .3)[..., None]
+    c += (np.array([108, 101, 88]) - c) * (smooth(pebbles, .15, .5) * .75)[..., None]
+    c = c * (.5 + .52 * bright)[..., None] + (shine * wet * 60)[..., None]
+    write("background", c, np.ones((size, size)))
 
 
-def glint(t, mask, phase):
-    yy, xx = np.mgrid[0:t.h, 0:t.w]
-    line = np.abs(xx + yy - (phase * 2.4 - .2) * t.w) < 2
-    t.c[mask & line] = np.clip(t.c[mask & line] * .4 + 160, 0, 255)
+def near_edges(corner):
+    y, x = np.mgrid[0:32 * FINE, 0:32 * FINE] / FINE + .5 / FINE
+    far = np.full(x.shape, 99.)
+    diagonal = {"wall": far, "lt": (32 - x - y) * .71, "rb": (x + y - 32) * .71,
+                "rt": (x - y) * .71, "lb": (y - x) * .71}[corner]
+    sides = np.stack([
+        x if corner in ("wall", "lt", "lb") else far, y if corner in ("wall", "lt", "rt") else far,
+        32 - x if corner in ("wall", "rt", "rb") else far, 32 - y if corner in ("wall", "rb", "lb") else far, diagonal])
+    return sides.min(0), diagonal >= 0
+
+
+def concrete(p):
+    size = 32 * FINE
+    for corner in ("wall", "lt", "rt", "rb", "lb"):
+        near, mask = near_edges(corner)
+        rough, fine, grain = cloudy(size, size, 48, 5), cloudy(size, size, 12, 3), random.random((size, size))
+        chips = smooth(cloudy(size, size, 24, 4), .6, .68) * (near < 5)
+        up = np.minimum(near, 4.6 + fine * .8) * 1.15 + rough * 1.6 + fine * .7 - chips * 1.6
+        pores = smooth(noise(size, size, 4), .82, .9)
+        up -= pores * .5
+        if corner == "wall":
+            for hx, hy in ((9, 9), (23, 9), (9, 23), (23, 23)):
+                x, y = np.mgrid[0:size, 0:size][::-1] / FINE
+                up -= .9 * smooth(1.7 - np.hypot(x - hx, y - hy), 0, .7)
+        bright, _ = lit(blur(up, 1.6), FINE * .62)
+        c = paint("wall") * (.72 + .42 * rough + .1 * (grain - .5))[..., None]
+        stain = smooth(cloudy(size, size, 48, 4), .52, .75)[..., None]
+        c += (np.array([78, 71, 52]) - c) * stain * .45
+        c += (np.array([176, 170, 155]) - c) * (chips * .5)[..., None]
+        c = c * (.3 + .72 * bright)[..., None]
+        c *= (.5 + .5 * smooth(near, 0, 1.1))[..., None]
+        alpha = mask.astype(float)
+        a = reduced(alpha)
+        write("concrete_" + corner, reduced(c * alpha[..., None]) / np.maximum(a, 1e-4)[..., None], a)
+
+
+def masonry():
+    size = 32 * FINE
+    y, x = np.mgrid[0:size, 0:size] / FINE
+    row = (y // 8).astype(int)
+    along = (x + (row % 2) * 8) % 32
+    column = (along // 16).astype(int)
+    inside = np.minimum(np.minimum(along % 16, 16 - along % 16), np.minimum(y % 8, 8 - y % 8)) - .55
+    tint, tall = random.uniform(.74, 1.16, (4, 2)), random.uniform(0, .8, (4, 2))
+    rough, grain = cloudy(size, size, 16, 4), random.random((size, size))
+    brick = smooth(inside + (rough - .5) * .7, 0, .3)
+    up = np.clip(inside, 0, 1.1) * 1.5 + brick * tall[row, column] + rough * 1.3
+    bright, _ = lit(np.pad(blur(np.tile(up, (3, 3)), 1.4), 0)[size:2 * size, size:2 * size], FINE * .6)
+    c = paint("mortar") * (.62 + .4 * rough)[..., None]
+    face = paint("brick") * (tint[row, column] * (.78 + .44 * rough))[..., None]
+    face += (np.array([52, 40, 34]) - face) * (smooth(cloudy(size, size, 32, 4), .55, .75) * .55)[..., None]
+    c += (face - c) * brick[..., None]
+    c = c * (.36 + .68 * bright + .06 * (grain - .5))[..., None]
+    return reduced(c)
+
+
+def bricks(p):
+    tile = masonry()
+    for name in ("brick_wall", "brick_lt", "brick_rt", "brick_rb", "brick_lb"):
+        old = classic(name)
+        h, w = old.shape[:2]
+        c = np.tile(tile, (h // 32, w // 32, 1))
+        mask = old[..., 3] > 128
+        mask &= np.tile(mask[:32, :32], (h // 32, w // 32))
+        hollow = mask & (lum(old) < 56)
+        c[hollow] = paint("crack") * random.uniform(.7, 1.5, (int(hollow.sum()), 1))
+        for y in range(0, h, 32):
+            for x in range(0, w, 32):
+                part = np.s_[y:y + 32, x:x + 32]
+                here, deep = mask[part], hollow[part]
+                under = np.roll(deep, 1, 0) | np.roll(deep, 1, 1)
+                c[part][under & here & ~deep] *= 1.3
+                over = np.roll(deep, -1, 0) | np.roll(deep, -1, 1)
+                c[part][over & here & ~deep] *= .7
+                c[part][torn_edge(here)] *= .45
+                if h > w:
+                    c[part][here & ~shrink(np.pad(here, 1, mode="edge"))[1:-1, 1:-1]] *= .8
+        write(name, np.clip(c, 0, 255), mask)
+
+
+def planks(t, code, rows, x0=-16, x1=16):
+    grain = np.repeat(noise(t.a.shape[0], 8, 2)[:, :1], t.a.shape[1], 1)
+    for i, (y0, y1) in enumerate(rows):
+        t.solid(t.box(x0, y0, x1, y1, False), paint(code) * random.uniform(.8, 1.12), bevel=.6)
+    streaks = np.asarray(Image.fromarray((random.random((t.a.shape[0] // 2, 9)) * 255).astype(np.uint8)).resize(
+        t.a.shape[::-1], Image.BICUBIC)) / 255
+    t.c *= (.78 + .36 * streaks)[..., None]
+    t.up += streaks * .35 + grain * 0
+
+
+def crate_art(iron):
+    t = Art(None, 32, 32)
+    planks(t, "crate", [(-16 + i * 5.34, -16 + (i + 1) * 5.34 - .25) for i in range(6)])
+    beam = t.poly([(-13, -15.5), (-8.6, -15.5), (15.5, 9), (15.5, 13), (13, 15.5), (8.6, 15.5), (-15.5, -9), (-15.5, -13)], False)
+    t.solid(beam, STEEL if iron else paint("crate") * 1.12, bevel=.9)
+    for side in ((-16, -16, 16, -11.4), (-16, 11.4, 16, 16), (-16, -11.4, -11.4, 11.4), (11.4, -11.4, 16, 11.4)):
+        t.solid(t.box(*side, False), STEEL if iron else paint("crate") * random.uniform(1.02, 1.16), bevel=1)
+    spots = [(x, y) for x in (-13.6, 13.6) for y in (-13.6, 13.6)] + ([(0, -13.6), (0, 13.6), (-13.6, 0), (13.6, 0)] if iron else [])
+    t.rivets(spots, .95 if iron else .6)
+    return t
+
+
+def crates(p):
+    crate_art(False).save("crate01", .8)
+    crate_art(True).save("crate02")
+
+    def broken(i, stage):
+        t = Art(None, 32, 32)
+        gaps = (((-5.4, -.4, 4, 11.4),), ((-5.4, -.4, -11.4, 11.4), (5.2, 10.4, 1, 11.4)),
+                ((-5.4, -.4, -11.4, 11.4), (5.2, 10.4, -11.4, 5), (-11, -5.8, 0, 11.4), (0, 5, -11.4, -5)))[i]
+        for y0, y1, x0, x1 in gaps:
+            mask = t.box(x0, y0, x1, y1, False)
+            xx, yy = grid(*t.a.shape)
+            teeth = np.interp(yy[:, 0] / FINE, np.linspace(y0, y1, 7), random.uniform(0, 3.4, 7))[:, None]
+            if x0 > -11:
+                mask &= xx / FINE > x0 + teeth
+            if x1 < 11:
+                mask &= xx / FINE < x1 - teeth
+            t.fill(mask, "15100b")
+        whole = t.a.astype(float)
+        deep = np.clip(blur(1 - whole, FINE * 1.2) * 1.5, 0, 1)
+        c = np.array([16, 12, 8]) + (deep * whole)[..., None] * np.array([46, 32, 18])
+        rim = np.clip(blur(whole, FINE * .3) * 2, 0, 1) * (1 - whole)
+        c = np.where(whole[..., None] > 0, c, np.array([188, 150, 96.]))
+        a = np.maximum(whole, rim * .8)
+        small = reduced(a)
+        return reduced(c * a[..., None]) / np.maximum(small, 1e-4)[..., None], small
+
+    cells("crate_wear", 3, 1, 32, 32, broken)
+    describe("crate_wear", xframes=3)
+
+
+def water(p):
+    old = classic("water")
+    mask = old[..., 3] > 128
+    wet = mask & (old[..., 2] - old[..., 0] > 30)
+    h, w = mask.shape
+    waves = cloudy(32, 32, 16, 3)
+    c = np.tile(shade(waves, ["152424", "1c3130", "274240", "33524e"]), (h // 32, w // 32, 1))
+    shore = blur(wet.astype(float), 1.6)
+    dry = mask & ~wet
+    for y in range(0, h, 32):
+        for x in range(0, w, 32):
+            part = np.s_[y:y + 32, x:x + 32]
+            sea, land = wet[part], dry[part]
+            if land.any():
+                close = blur(np.pad(land.astype(float), 8, mode="edge"), 1.6)[8:-8, 8:-8]
+                foam = smooth(close + (random.random((32, 32)) - .5) * .16, .16, .4) * sea
+                c[part] += (np.array([112, 116, 98]) - c[part]) * (foam * .55)[..., None]
+                sand = close * land
+                c[part][land] = (np.array([66, 56, 39]) * (.62 + .5 * sand + .22 * (random.random((32, 32)) - .5))[..., None])[land]
+    write("water", c, mask * np.where(dry, np.clip(.35 + shore * 2.2, 0, 1), 1))
+
+    size = 256
+    a, b = cloudy(size, size, 32, 4), cloudy(size, size, 32, 4)
+    glint = np.clip(1 - np.abs(a - b) * 11, 0, 1) ** 3
+    write("water_light", np.broadcast_to(np.array([150, 186, 172.]), (size, size, 3)), glint * .34, 1)
+
+
+def leaves(p):
+    size, k = 96, 4
+    big = size * k
+    x, y = grid(big, big)
+    height, color = np.zeros((big, big)), np.zeros((big, big, 3))
+    alpha = np.zeros((big, big))
+    reach = 41 + 5 * sum(np.cos(np.arctan2(y, x) * n + random.uniform(0, 6.28)) / 2 for n in (5, 9, 13))
+    edge = np.hypot(x, y) / k
+    tints = [rgb(c) for c in ("1d2413", "28311a", "364120", "465228", "5a6432", "6f7540")]
+    dabs = [(random.uniform(0, 32), random.uniform(0, 32), random.uniform(0, 6.28), i) for i in range(230)]
+    for cx, cy, turn, i in dabs:
+        level = i / len(dabs)
+        length, wide = (random.uniform(2.6, 4) * (1.25 - .45 * level) * k), random.uniform(1.2, 1.9) * k
+        tint = tints[min(5, int(level * 5.2 + random.uniform(-.3, .9)))] * random.uniform(.88, 1.14)
+        for ox in range(-1, 4):
+            for oy in range(-1, 4):
+                px, py = (cx + ox * 32 - 48) * k, (cy + oy * 32 - 48) * k
+                if np.hypot(px, py) / k > 41 + 5 * (random.random() - .5) and not (abs(px) < 17 * k and abs(py) < 17 * k):
+                    continue
+                left, top = int(px + big / 2 - length - 2), int(py + big / 2 - length - 2)
+                box = np.s_[max(0, top):max(0, top + int(2 * length) + 5), max(0, left):max(0, left + int(2 * length) + 5)]
+                dx, dy = x[box] - px, y[box] - py
+                if not dx.size:
+                    continue
+                u, v = dx * np.cos(turn) + dy * np.sin(turn), dy * np.cos(turn) - dx * np.sin(turn)
+                far = (u / length) ** 2 + (v / (wide * (1 - .35 * u / length))) ** 2
+                leaf = far < 1
+                shadow = ((u - 2) / length) ** 2 + ((v - 2) / wide) ** 2 < 1.25
+                color[box][shadow & ~leaf] *= .82
+                fold = 1 - np.abs(v) / wide
+                color[box][leaf] = (tint * (.74 + .42 * fold + .2 * np.clip(-(dx + dy) / length, -1, 1))[..., None])[leaf]
+                height[box][leaf] = level * 5
+                alpha[box][leaf] = 1
+    a = reduced(alpha, k)
+    c = reduced(color * alpha[..., None], k) / np.maximum(a, 1e-4)[..., None]
+    middle = np.s_[32:64, 32:64]
+    a[middle] = np.maximum(a[middle], .9)
+    write("wood", c, a)
+    patches = cloudy(256, 256, 64, 4)
+    tone = np.where(patches[..., None] > .5, np.array([196, 190, 96.]), np.array([6, 12, 8.]))
+    write("wood_light", tone, np.where(patches > .5, smooth(patches, .5, .78) * .2, smooth(1 - patches, .5, .78) * .5))
+    write("wood_shadow", np.zeros((size, size, 3)), np.clip(blur(a, 2) * 1.1, 0, 1))
+    describe("wood_shadow", xframes=3, yframes=3)
+
+
+def scenery(p):
+    def blades(count, reach, codes):
+        c, a = np.zeros((256, 256, 3)), np.zeros((256, 256))
+        for i in range(count):
+            turn, base = random.uniform(0, 6.28), random.normal(0, reach * .45, 2)
+            tip = base + np.array([np.cos(turn), np.sin(turn)]) * random.uniform(.4, 1) * reach
+            im = Image.new("L", (256, 256))
+            q = [(base[0] * 4 + 128 - 3, base[1] * 4 + 128), (base[0] * 4 + 131, base[1] * 4 + 128), (tip[0] * 4 + 128, tip[1] * 4 + 128)]
+            ImageDraw.Draw(im).polygon(q, fill=255)
+            on = np.asarray(im) > 127
+            c[on] = rgb(codes[random.integers(len(codes))]) * random.uniform(.75, 1.15)
+            a[on] = 1
+        a2 = np.maximum(a, np.clip(blur(a, 5) * .7, 0, .5))
+        s = reduced(a2, 4)
+        return reduced(c * a[..., None], 4) / np.maximum(s, 1e-4)[..., None], s
+
+    def stones(count):
+        x, y = grid(64, 64)
+        up = np.zeros((64, 64))
+        for _ in range(count):
+            px, py = random.normal(0, 9, 2)
+            r = random.uniform(1, 3.1)
+            wob = 1 + .18 * np.cos(np.arctan2(y - py, x - px) * 3 + random.uniform(0, 6))
+            up = np.maximum(up, np.sqrt(np.clip(1 - (np.hypot(x - px, (y - py) * 1.15) / (r * wob)) ** 2, 0, 1)) * r)
+        bright, _ = lit(up, .9)
+        solid = np.clip(up * 2, 0, 1)
+        shadow = np.clip(blur(np.roll(solid, (2, 2), (0, 1)), 1.2) * .6, 0, 1)
+        c = np.array([98, 91, 78]) * (.36 + .72 * bright * (.85 + .3 * noise(64, 64, 4)))[..., None]
+        a = np.maximum(solid, shadow)
+        return c * (solid / np.maximum(a, 1e-4))[..., None], a
+
+    def crater():
+        x, y = grid(64, 64)
+        r = np.hypot(x, y) + (cloudy(64, 64, 16) - .5) * 9
+        up = np.interp(r, [0, 9, 14, 19, 27], [-3.4, -2, 1.9, .8, 0])
+        bright, _ = lit(blur(up, 1), .55)
+        c = shade(np.interp(r, [0, 12, 26], [.3, .65, .95]), ["17120d", "44392a", "625540"]) * (.4 + .62 * bright)[..., None]
+        return c, (1 - smooth(r, 15, 26)) * .8
+
+    def stain():
+        r = np.hypot(*grid(64, 64)) + (cloudy(64, 64, 16) - .5) * 26
+        return np.broadcast_to(np.array([15, 12, 9.]), (64, 64, 3)), (1 - smooth(r, 8, 17)) * .55
+
+    def cases():
+        t = Art(None, 64, 64)
+        for _ in range(9):
+            px, py, turn = *random.normal(0, 8, 2), random.uniform(0, 6.28)
+            ux, uy = np.cos(turn) * 1.7, np.sin(turn) * 1.7
+            t.solid(t.poly([(px - ux - uy * .4, py - uy + ux * .4), (px + ux - uy * .4, py + uy + ux * .4),
+                            (px + ux + uy * .4, py + uy - ux * .4), (px - ux + uy * .4, py - uy - ux * .4)], False), "b08a3a", bevel=.5)
+        return t.render()
+
+    def cracks():
+        im = Image.new("L", (256, 256))
+        pen = ImageDraw.Draw(im)
+        for _ in range(5):
+            at, turn = np.array([128., 128.]), random.uniform(0, 6.28)
+            for step in range(9):
+                turn += random.normal(0, .5)
+                to = at + np.array([np.cos(turn), np.sin(turn)]) * random.uniform(6, 14)
+                pen.line([*at, *to], fill=255, width=max(1, 5 - step // 2))
+                at = to
+        a = np.asarray(im) / 255.
+        return np.broadcast_to(np.array([18, 14, 10.]), (64, 64, 3)), reduced(a, 4) * .75
+
+    dry, fresh = ("6d6338", "7d7143", "565029"), ("3b4722", "4a572a", "5a6632", "2d3819")
+    frames = [lambda: blades(46, 10, fresh), lambda: blades(30, 8, dry), lambda: stones(7), lambda: stones(3),
+              crater, stain, cases, cracks]
+    cells("ground_decal", 4, 2, 64, 64, lambda i, _: frames[i]())
+    describe("ground_decal", xframes=4, yframes=2)
+
+    def spots(i, _):
+        near, _ = near_edges("wall")
+        near = reduced(near)
+        if i < 2:
+            r = cloudy(32, 32, 16)
+            return np.broadcast_to(np.array([58, 62, 32.]), (32, 32, 3)), smooth(r, .55, .7) * .7
+        if i == 2:
+            x, y = grid(32, 32)
+            drip = smooth(noise(32, 32, 4)[:1] * (1 - (y + 16) / 40), .4, .62)
+            return np.broadcast_to(np.array([92, 52, 24.]), (32, 32, 3)), drip * .5 * (near > 2)
+        im = Image.new("L", (128, 128))
+        pen, at, turn = ImageDraw.Draw(im), np.array([random.uniform(20, 100), 6.]), 1.4
+        for _ in range(12):
+            turn += random.normal(0, .45) + (1.5 - turn) * .3
+            to = at + np.array([np.cos(turn), np.sin(turn)]) * random.uniform(6, 13)
+            pen.line([*at, *to], fill=255, width=3)
+            at = to
+        a = reduced(np.asarray(im) / 255., 4)
+        return np.broadcast_to(np.array([24, 20, 16.]), (32, 32, 3)), a * .85
+
+    cells("wall_stain", 4, 1, 32, 32, spots)
+    describe("wall_stain", xframes=4)
+    old = classic("cat_track")
+    write("cat_track", np.broadcast_to(paint("track"), old[..., :3].shape), old[..., 3] / 255 * .95)
 
 
 def wrench(t, size):
@@ -459,13 +873,13 @@ def items(p):
         body = t.box(-9, -8, 9, 8)
         t.solid(body, "35b45a", lo=.7, hi=1)
         t.fill(wrench(t, .82), "ffffff")
-        glint(t, body, phase)
+        return body
 
     def shield(t, phase):
         body = t.disc(0, 0, 10)
         t.solid(body, "3a56e8")
         t.solid(t.poly([(-5, -5), (0, -7), (5, -5), (5, 1), (0, 7), (-5, 1)], False), "dfe8ff", bevel=1, lo=.8)
-        glint(t, body, phase)
+        return body
 
     def shock(t, phase):
         bolt = t.poly([(1, -7), (-5, 1), (-1, 1), (-2, 7), (5, -2), (1, -2), (4, -7)], False)
@@ -479,13 +893,26 @@ def items(p):
             t.fill(t.poly([(-7, y), (0, y - 6), (7, y), (7, y + 3), (0, y - 3), (-7, y + 3)], False),
                    "fff0a8" if lit else "ff8a1e")
 
-    slow = "yframes = 4\nrate = 24\npause = 3\n"
-    (p.out / "pu_health.lua").write_text(f"xframes = 4\n{slow}magfilter = true\npulse = 0.12\n", newline="\n")
-    (p.out / "pu_inv.lua").write_text(f"xframes = 6\n{slow}", newline="\n")
-    sheet(p, "pu_health", 4, 4, 24, health)
-    sheet(p, "pu_inv", 6, 4, 24, shield)
-    sheet(p, "pu_shock", 8, 4, 16, shock)
-    sheet(p, "pu_booster", 4, 4, 32, booster)
+    def spin(size, draw):
+        def frame(i, phase, state=random.bit_generator.state):
+            random.bit_generator.state = state
+            t = Art(p, size, size)
+            body = draw(t, phase)
+            c, a = t.render(.45)
+            if body is not None:
+                yy, xx = np.mgrid[0:size, 0:size]
+                line = np.clip(1 - np.abs(xx + yy - (phase * 2.6 - .3) * size) / 2.6, 0, 1) * reduced(body.astype(float))
+                c = c + line[..., None] * 110
+            return c, a
+        return frame
+
+    slow = dict(yframes=4, rate=24, pause=3)
+    describe("pu_health", xframes=4, **slow, magfilter=True, pulse=.12)
+    describe("pu_inv", xframes=6, **slow)
+    cells("pu_health", 4, 4, 24, 24, spin(24, health))
+    cells("pu_inv", 6, 4, 24, 24, spin(24, shield))
+    cells("pu_shock", 8, 4, 16, 16, spin(16, shock))
+    cells("pu_booster", 4, 4, 32, 32, spin(32, booster))
 
     t = Art(p, 32, 32)
     for i in range(8):
@@ -517,624 +944,327 @@ def items(p):
     t.save("projectile_cannon")
 
 
-def near_edges(corner):
-    y, x = np.mgrid[0:32, 0:32]
-    far = np.full((32, 32), 99.0)
-    diagonal = {"wall": far, "lt": (31 - x - y) * .71, "rb": (x + y - 31) * .71,
-                "rt": (x - y) * .71, "lb": (y - x) * .71}[corner]
-    sides = np.stack([
-        x if corner in ("wall", "lt", "lb") else far, y if corner in ("wall", "lt", "rt") else far,
-        31 - x if corner in ("wall", "rt", "rb") else far, 31 - y if corner in ("wall", "rb", "lb") else far, diagonal])
-    light = [1.25, 1.32, .68, .55, {"lt": .6, "rb": 1.28, "rt": .9, "lb": .9, "wall": 1}[corner]]
-    return sides.min(0), np.array(light)[sides.argmin(0)], diagonal >= 0
+def fbm_at(texture, x, y):
+    h, w = texture.shape
+    x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
+    fx, fy = x - x0, y - y0
+    at = lambda i, j: texture[(y0 + j) % h, (x0 + i) % w]
+    return (at(0, 0) * (1 - fx) + at(1, 0) * fx) * (1 - fy) + (at(0, 1) * (1 - fx) + at(1, 1) * fx) * fy
 
 
-def concrete(p):
-    y, x = np.mgrid[0:32, 0:32]
-    base, ink = p.color("wall"), p.color("ink")
-    for corner in ("wall", "lt", "rt", "rb", "lb"):
-        near, light, mask = near_edges(corner)
-        c = np.broadcast_to(base, (32, 32, 3)).copy()
-        rim, thin = near < 5, near < 1
-        if p.name in ("arcade", "military"):
-            c[rim] = base * light[rim][:, None]
-            if p.name == "military":
-                c += p.random.normal(0, 7, (32, 32, 1))
-                c[p.noise(32, 32, 8) > .62] *= .9
-            c[thin] = base * .32
-        elif p.name == "comic":
-            c[(x + y > 34) & ((x + y) % 2 == 0)] = base * .6
-            c[(near < 4) & (light > 1)] = base * 1.1 + 55
-            c[near < 2] = ink
-        elif p.name == "paper":
-            c += p.random.normal(0, 4, (32, 32, 1))
-            c[(near < 1.5) & (light > 1)] = [255, 252, 244]
-            c[(near < 3) & (light < 1)] = base * .6
-            c[(near >= 9) & (near < 10)] = base * .88
-        else:
-            c[y % 5 == 0] = base * .94
-            c[near < 4] = base * (1 + (light[near < 4][:, None] - 1) * .45)
-            c[(near >= 7) & (near < 9)] = [198, 76, 58]
-            c[thin] = [92, 60, 32]
-        p.write("concrete_" + corner, c, mask)
+HEAT = ["0c0a08", "2a120a", "7a1f08", "d9480f", "ff9a26", "ffd873", "fffbe6"]
+ACID = ["07140a", "0b3516", "0f7a2c", "2fce4e", "a0ff96", "f0fff0"]
+SPARK = ["1a1206", "6a4408", "d8981a", "ffe070", "fffdf0"]
 
 
-def brick_tile(p):
-    y, x = np.mgrid[0:32, 0:32]
-    base, mortar = p.color("brick"), p.color("mortar")
-    c = np.zeros((32, 32, 3))
-    if p.name == "toys":
-        c[:] = base
-        for cy in (8, 24):
-            for cx in (8, 24):
-                d = np.hypot(x + .5 - cx, y + .5 - cy)
-                c[np.hypot(x + .5 - cx - 1.5, y + .5 - cy - 1.5) < 5.6] = base * .72
-                c[d < 5.4] = base * 1.12
-                c[(d < 5.4) & (d > 4) & (x + y < cx + cy)] = base * .6 + 105
-        c[(x % 16 == 15) | (y % 16 == 15)] = mortar
-        c[(x % 16 == 0) | (y % 16 == 0)] = base * .75 + 60
-        return c
-    row = y // 8
-    moved = (x + (row % 2) * 8) % 32
-    shade = p.random.uniform(.86, 1.14, (4, 2))
-    c[:] = base * shade[row, moved // 16][..., None]
-    c[(y % 8 == 0)] *= 1.22
-    c[(y % 8 == 6)] *= .8
-    if p.name in ("military", "paper"):
-        c += p.random.normal(0, 6, (32, 32, 1))
-    c[(y % 8 == 7) | (moved % 16 == 15)] = mortar
-    return c
+def fireball(size, reach, codes, ash=1., jets=0.):
+    texture = cloudy(128, 128, 32, 5)
+    swirl = cloudy(128, 128, 32, 3)
+    turn0, lobes = random.uniform(0, 6.28), random.integers(5, 9)
 
-
-def classic(name):
-    return np.asarray(Image.open(CLASSIC / f"{name}.tga").convert("RGBA")).astype(float)
-
-
-def bricks(p):
-    tile = brick_tile(p)
-    for name in ("brick_wall", "brick_lt", "brick_rt", "brick_rb", "brick_lb"):
-        old = classic(name)
-        h, w = old.shape[:2]
-        c = np.tile(tile, (h // 32, w // 32, 1))
-        mask = old[..., 3] > 128
-        c[mask & (lum(old) < 56)] = p.color("crack")
-        for y in range(0, h, 32):
-            for x in range(0, w, 32):
-                part = np.s_[y:y + 32, x:x + 32]
-                c[part][torn_edge(mask[part])] = p.color("crack")
-        p.write(name, c, mask)
-    old = classic("particle_brick")
-    p.write("particle_brick", p.color("brick") * (lum(old) / 95)[..., None], old[..., 3] > 128)
-
-
-def crates(p):
-    for name, iron in (("crate01", False), ("crate02", True)):
-        t = Art(p, 32, 32)
-        wood, frame = p.color("crate"), p.color(STEEL if iron else "crate")
-        t.a[:] = True
-        t.c[:] = wood
-        for y in range(0, 32, 6):
-            t.c[y] = wood * .62
-            t.c[y + 1 if y < 31 else y] = np.clip(wood * 1.15, 0, 255)
-        beam = t.poly([(-12, -15), (-8, -15), (15, 11), (15, 15), (11, 15), (-15, -11), (-15, -15)], False)
-        t.c[grow(grow(beam))] = wood * .4
-        t.c[beam] = frame * (1 if iron else 1.12)
-        rim = ~t.box(-12, -12, 12, 12)
-        t.c[grow(rim)] = wood * .4
-        t.c[rim] = frame * (1 if iron else 1.12)
-        y, x = np.mgrid[0:32, 0:32]
-        t.c[(x == 1) | (y == 1)] = np.clip(frame * 1.3 + 12, 0, 255)
-        if iron:
-            for by in (2, 28):
-                for bx in (2, 28):
-                    t.c[by:by + 2, bx:bx + 2] = np.clip(frame * .5, 0, 255)
-        t.c[(x == 0) | (y == 0) | (x == 31) | (y == 31)] = p.color("ink")
-        if p.name in ("military", "paper"):
-            t.c += p.random.normal(0, 5, (32, 32, 1))
-        p.write(name, t.c, t.a)
-
-
-def nature(p):
-    old = classic("water")
-    mask = old[..., 3] > 128
-    wet = old[..., 2] - old[..., 0] > 30
-    light = lum(old)
-    low, high = np.percentile(light[mask & wet], [4, 99])
-    c = ramp((light - low) / (high - low), p.look["water"], 3 if p.name in ("comic", "paper") else 0)
-    dry = mask & ~wet
-    c[dry] = p.color("shore") * np.clip(light[dry] / 70, .55, 1.15)[:, None]
-    p.write("water", c, mask)
-
-    old = classic("wood")
-    mask = old[..., 3] > 128
-    light = lum(old) * mask
-    total, weight = np.zeros_like(light), np.zeros_like(light)
-    for dy in (-1, 0, 1):
-        for dx in (-1, 0, 1):
-            total += np.roll(light, (dy, dx), (0, 1))
-            weight += np.roll(mask, (dy, dx), (0, 1))
-    soft = light if p.name == "military" else total / np.maximum(weight, 1)
-    low, high = np.percentile(soft[mask], [3, 97])
-    c = ramp((soft - low) / (high - low), p.look["leaves"], 0 if p.name == "military" else 4)
-    c[mask & ~shrink(mask)] = p.color("ink") if p.name == "comic" else rgb(p.look["leaves"][0]) * .55
-    p.write("wood", c, mask)
-
-    old = classic("cat_track")
-    p.write("cat_track", np.broadcast_to(p.color("track"), old[..., :3].shape), old[..., 3] / 255 * .9)
-
-
-def floor(p):
-    size = 256
-    y, x = np.mgrid[0:size, 0:size]
-    c = np.broadcast_to(p.color("floor"), (size, size, 3)).copy()
-    grain = {"arcade": 2, "military": 4.5, "comic": 0, "paper": 4, "toys": 1.5}[p.name]
-    c += p.random.normal(0, 1, (size, size, 1)) * grain
-    if p.name == "arcade":
-        c[(x % 64 == 0) | (y % 64 == 0)] -= 7
-        c[(x % 64 == 5) & (y % 64 == 5)] += 22
-    elif p.name == "military":
-        c += sum(p.noise(size, size, cell) - .5 for cell in (32, 16, 8))[..., None] * 14
-    elif p.name == "comic":
-        dots = (((x % 8) - 3.5) ** 2 + ((y % 8) - 3.5) ** 2 < 3) | (
-            (((x + 4) % 8) - 3.5) ** 2 + (((y + 4) % 8) - 3.5) ** 2 < 3)
-        c[dots] *= .88
-    elif p.name == "paper":
-        c += (p.noise(size, size, 16) - .5)[..., None] * 14
-        for _ in range(260):
-            row, start, length = p.random.integers(0, size), p.random.integers(0, size), p.random.integers(4, 14)
-            c[row, (start + np.arange(length)) % size] += p.random.choice([-16, 18])
-    else:
-        for row, offset in enumerate((0, 96, 40, 150, 20, 120, 70, 170)):
-            top = row * 32
-            for plank in range(2):
-                columns = (offset + plank * 128 + np.arange(128)) % size
-                c[top:top + 32, columns] += p.random.uniform(-13, 13)
-                c[top:top + 32, columns[0]] *= .7
-            c[top] *= .7
-            for _ in range(9):
-                line, start = top + p.random.integers(3, 30), p.random.integers(0, size)
-                c[line, (start + np.arange(p.random.integers(20, 70))) % size] -= 9
-    p.write("background", c, np.ones((size, size)))
-
-
-HEAT = {
-    "arcade": dict(fire=["d8321e", "ff8a1c", "ffd93a", "fffbe0"], smoke="b4bccb", trail="c8d4e6", soot="14161c"),
-    "military": dict(fire=["7a2c10", "e8661a", "ffb634", "fff0c0"], smoke="8d8678", trail="c8bfa0", soot="1b150e"),
-    "comic": dict(fire=["d8321e", "ff8a1c", "ffd93a", "fffbe0"], smoke="ffffff", trail="ffffff", soot="120e14"),
-    "paper": dict(fire=["b8543c", "dd8c50", "efc673", "f8efd8"], smoke="f4ecdc", trail="ffffff", soot="4a3420"),
-    "toys": dict(fire=["d8301c", "ff7a1c", "ffc72e", "fff6d0"], smoke="f2f6ff", trail="ffffff", soot="3a2416"),
-}
-GREEN = ["0f7a2a", "22c544", "8cf77a", "f2ffe8"]
-BLUE = ["2a49d8", "3f9cf5", "9fe2ff", "ffffff"]
-YELLOW = ["b87a10", "f0b820", "ffe95a", "fffce0"]
-
-
-def grid(h, w):
-    y, x = np.mgrid[0:h, 0:w]
-    return x + .5 - w / 2, y + .5 - h / 2
-
-
-def tones(p, codes):
-    colors = np.array([rgb(c) for c in codes])
-    gray = lum(colors)[:, None]
-    if p.name == "military":
-        return (gray + (colors - gray) * .8) * .95
-    if p.name == "paper":
-        return (gray + (colors - gray) * .95) * .9 + 18
-    return colors
-
-
-def shade(value, colors, steps=0):
-    value = np.clip(value, 0, 1)
-    if steps:
-        value = np.minimum(np.floor(value * steps), steps - 1) / (steps - 1)
-    at = np.linspace(0, 1, len(colors))
-    return np.stack([np.interp(value, at, colors[:, i]) for i in range(3)], -1)
-
-
-def blaze(p, field, codes, edge=True):
-    colors = tones(p, codes)
-    mask = field > 0
-    h, w = field.shape
-    if p.name == "military":
-        rough = field * (.7 + .6 * p.noise(h, w, 4)) if min(h, w) > 16 else field
-        return shade(rough * 1.2, colors), np.clip(field * 3, 0, 1)
-    c = shade(field * 1.25, colors, 3 if p.name in ("paper", "toys") else 4)
-    if not edge:
-        return c, mask.astype(float)
-    rim = mask & ~shrink(mask)
-    x, y = grid(h, w)
-    if p.name == "arcade":
-        c[rim] = colors[0] * .5
-    elif p.name == "comic":
-        c[grow(mask) & ~shrink(shrink(mask) if min(h, w) > 48 else mask)] = p.color("ink")
-        mask = grow(mask)
-    elif p.name == "paper":
-        c[rim & (y < 0)] = np.clip(colors[-1] + 10, 0, 255)
-        c[rim & (y >= 0)] = colors[0] * .62
-    else:
-        c[rim] = colors[0] * .7
-        if mask.any():
-            r = np.sqrt(mask.sum() / np.pi)
-            gloss = ((x + r * .38) / (r * .3 + .1)) ** 2 + ((y + r * .5) / (r * .16 + .1)) ** 2 < 1
-            c[gloss & mask] = 255
-    return c, mask.astype(float)
-
-
-def cells(p, name, cols, rows, w, h, draw):
-    color, alpha = np.zeros((rows * h, cols * w, 3)), np.zeros((rows * h, cols * w))
-    for i in range(cols * rows):
-        c, a = draw(i, i / max(1, cols * rows - 1))
-        part = np.s_[i // cols * h:(i // cols + 1) * h, i % cols * w:(i % cols + 1) * w]
-        color[part], alpha[part] = c, a
-    p.write(name, color, alpha)
-
-
-def burst(p, size, reach, t, waves, spikes=0.):
-    x, y = grid(size, size)
-    r, angle = np.hypot(x, y), np.arctan2(y, x)
-    wide = reach * (.4 + .6 * min(1, t / .35) ** .5) * (1 - .25 * max(0, t - .35))
-    wobble = 1 + sum(depth * np.cos(angle * n + turn) for n, depth, turn in waves)
-    if spikes:
-        wobble *= 1 - spikes + 2 * spikes * np.abs(np.mod(angle * 11 / (2 * np.pi), 1) - .5) * 2
-    field = 1 - r / (wide * wobble)
-    late = max(0, (t - .35) / .65)
-    holes = p.noise(size, size, 8 if size > 48 else 4)
-    return field * (1 - .45 * late) - late * (.75 * holes + .3 * late) * (1.1 - r / wide * .5)
-
-
-def waves(p, rough=.1):
-    return [(n, p.random.uniform(.3, 1) * rough * 2 / n ** .5, p.random.uniform(0, 6.28)) for n in (2, 3, 5, 7)]
+    def draw(i, t):
+        x, y = grid(size, size)
+        r, angle = np.hypot(x, y) / reach, np.arctan2(y, x)
+        wide = .34 + .66 * min(1, t / .3) ** .55
+        u, v = angle / (2 * np.pi) * 128, r * 34 - t * 46
+        n = fbm_at(texture, u + fbm_at(swirl, u * 2, v) * 10, v)
+        m = fbm_at(texture, x * 1.2 + 40, y * 1.2 - t * 30)
+        n = .55 * n + .45 * m
+        billow = 1 - np.abs(2 * n - 1) * 1.6
+        star = jets * (np.abs(np.cos((angle + turn0) * lobes / 2)) ** 3 - .3)
+        density = smooth(wide * (1 + star) - r + (billow - .55) * .62 * wide - max(0, t - .45) * (1.25 - n * 1.4), -.02, .3)
+        core = np.clip(1 - r / wide, 0, 1)
+        heat = core * (1.5 - 1.55 * t) + (billow - .4) * .75 * (1 - .5 * t) + .34 - t * .75
+        heat = np.clip(heat * (.35 + .65 * density), 0, 1)
+        alpha = density * (1 - smooth(np.array(t), .55, 1.) * .75) * (ash + (1 - ash) * smooth(heat, .1, .5))
+        return shade(heat, codes), alpha, smooth(heat, .32, .8) * .85
+    return draw
 
 
 def explosions(p):
-    heat = HEAT[p.name]
-    star = .22 if p.name == "comic" else .1 if p.name == "paper" else 0
-    rough = .05 if p.name == "toys" else .11
-    for name, cols, rows, size, reach, codes, sharp in (
-            ("explosion_big", 6, 3, 128, 45 if star > .2 else 52, heat["fire"], star),
-            ("explosion_o", 8, 1, 64, 23 if star > .2 else 27, heat["fire"], star),
-            ("explosion_e", 8, 1, 64, 21, YELLOW, max(.18, star)),
-            ("explosion_g", 2, 4, 64, 23 if star > .2 else 27, GREEN, star),
-            ("explosion_plazma", 5, 2, 48, 18, GREEN, star),
-            ("explosion_s", 2, 4, 64, 16, heat["fire"], max(.15, star)),
-            ("minigun_fire", 2, 2, 64, 24, heat["fire"], max(.2, star))):
-        shape = waves(p, rough)
-        state = p.random.bit_generator.state
+    for name, cols, rows, size, reach, codes, ash, jets in (
+            ("explosion_big", 6, 3, 128, 60, HEAT, 1, .12), ("explosion_o", 8, 1, 64, 30, HEAT, 1, .18),
+            ("explosion_e", 8, 1, 64, 26, SPARK, 0, .75), ("explosion_g", 2, 4, 64, 30, ACID, .2, .35),
+            ("explosion_plazma", 5, 2, 48, 20, ACID, .2, .3), ("explosion_s", 2, 4, 64, 19, HEAT, .6, .6),
+            ("minigun_fire", 2, 2, 64, 30, SPARK, 0, .9)):
+        cells(name, cols, rows, size, size, fireball(size, reach, codes, ash, jets))
+    describe("explosion_big", xframes=6, yframes=3, xscale=1.3, yscale=1.3, magfilter=True)
 
-        def draw(i, t):
-            p.random.bit_generator.state = state
-            return blaze(p, burst(p, size, reach, t * .95, shape, sharp), codes)
 
-        cells(p, name, cols, rows, size, size, draw)
+def puffs(name, cols, rows, size, color, power, grown):
+    texture = cloudy(128, 128, 32, 5)
+
+    def draw(i, t):
+        x, y = grid(size, size)
+        wide = size * (.16 + .3 * t ** .55) * grown
+        n = fbm_at(texture, x * 1.5 + i * 1.3, y * 1.5 + i * 2.1)
+        r = np.hypot(x, y) / wide + (n - .5) * .9
+        thick = 1 - smooth(r, .2, 1.02)
+        bright, _ = lit(blur(thick * 7 + n * 5, 1), .8)
+        c = np.array(color) * (.45 + .55 * bright)[..., None]
+        return c, thick * power * (1 - t) ** 1.1 * min(1, .35 + t * 5)
+    cells(name, cols, rows, size, size, draw)
+    describe(name, xframes=cols, yframes=rows, magfilter=True)
 
 
 def smoke(p):
-    heat = HEAT[p.name]
-    base = tones(p, [heat["smoke"]])[0]
-    shape = waves(p, .06)
-    strength = {"arcade": .15, "military": .26, "comic": .2, "paper": .19, "toys": .18}[p.name]
-
-    def draw(i, t):
-        x, y = grid(32, 32)
-        angle = np.arctan2(y, x)
-        wide = (4.5 + 9 * t ** .6) * (1 + sum(d * np.cos(angle * n + a) for n, d, a in shape))
-        field = 1 - np.hypot(x, y) / wide
-        power = strength * (1 - t ** 1.5) * min(1, .4 + t * 3)
-        c = np.broadcast_to(base, (32, 32, 3)).copy()
-        if p.name == "military":
-            return c, np.clip(field * 1.6, 0, 1) * power
-        mask = field > 0
-        c[mask & (x + y > wide * .55)] = base * .78
-        a = mask * power
-        rim = mask & ~shrink(mask)
-        if p.name == "comic":
-            c[rim], a[rim] = p.color("ink"), min(1, power * 1.6)
-        elif p.name != "arcade":
-            c[rim] = base * .7
-        return c, a
-
-    cells(p, "particle_smoke", 4, 4, 32, 32, draw)
+    puffs("particle_smoke", 4, 4, 32, (142, 136, 126), .4, 1)
+    puffs("particle_soot", 4, 4, 64, (52, 47, 42), .62, 1)
+    puffs("particle_dust", 4, 2, 32, (128, 108, 80), .34, 1)
 
 
 def scorch(p):
-    soot = rgb(HEAT[p.name]["soot"])
     for name, size in (("bigblast", 128), ("smallblast", 64)):
         x, y = grid(size, size)
         r, angle = np.hypot(x, y) / (size / 2), np.arctan2(y, x)
-        rays = np.zeros((size, size))
-        for _ in range(5):
-            n = p.random.integers(5, 23)
-            rays += p.random.uniform(.05, .13) * np.cos(angle * n + p.random.uniform(0, 6.28))
-        field = 1 - r / np.clip(.66 + rays * (.45 if p.name == "toys" else 1), .2, .97)
-        c = np.broadcast_to(soot, (size, size, 3)).copy()
-        if p.name == "military":
-            a = np.clip(field * 2.2, 0, 1) * (.45 + .45 * p.noise(size, size, 8))
-        elif p.name == "comic":
-            a = np.where(field > .45, .72, np.where((field > 0) & ((x.astype(int) + y.astype(int)) % 2 == 0), .62, 0))
-        elif p.name == "paper":
-            a = np.where(field > .5, .7, np.where(field > .12, .42, (field > 0) * .7))
-        else:
-            a = np.where(field > .5, .66, np.where(field > .2, .44, (field > 0) * .22))
-        p.write(name, c, a)
-        (p.out / f"{name}.lua").write_text("magfilter = true\n", newline="\n")
+        rays = sum(random.uniform(.03, .1) * np.cos(angle * n + random.uniform(0, 6.28)) for n in (5, 9, 14, 23, 37))
+        rough = cloudy(size, size, 16)
+        field = 1 - r / np.clip(.72 + rays + (rough - .5) * .5, .2, .99)
+        a = smooth(field, 0, .55) * (.5 + .5 * rough)
+        c = np.array([17, 13, 10]) + smooth(field, .55, .9)[..., None] * np.array([26, 22, 19]) * rough[..., None]
+        write(name, c, a * .92)
+        describe(name, magfilter=True)
+        heat = smooth(field + (rough - .5) * .7, .42, .85) * smooth(cloudy(size, size, 8, 2), .42, .7)
+        write("ember_" + name, shade(heat * .75, HEAT), heat, 1)
+        describe("ember_" + name, magfilter=True)
+
+
+def lights(p):
+    x, y = grid(128, 128)
+    r = np.clip(np.hypot(x, y) / 64, 0, 1)
+    write("glow", np.full((128, 128, 3), 255.), (1 - r) ** 2.2 * .85, 1)
+    describe("glow", magfilter=True)
+    for end in ("tga", "lua"):
+        shutil.copyfile(FOLDER / f"glow.{end}", CLASSIC / f"glow.{end}")
+    ring = np.exp(-((r - .86) / .045) ** 2) + np.exp(-((r - .78) / .1) ** 2) * .35
+    write("shock_ring", np.broadcast_to(np.array([255, 226, 180.]), (128, 128, 3)), ring * .55, .8)
+    describe("shock_ring", magfilter=True)
+    x, y = grid(144, 256)
+    far = np.hypot(x / 128, y / 72 * .92)
+    write("vignette", np.broadcast_to(np.array([8, 6, 4.]), (144, 256, 3)), smooth(far, .7, 1.46) * .46)
+    describe("vignette", magfilter=True)
+    sky = cloudy(256, 256, 128, 4)
+    write("cloud_shadow", np.zeros((256, 256, 3)), smooth(sky, .5, .74) * .2)
+    x, y = grid(8, 8)
+    write("mote", np.broadcast_to(np.array([226, 206, 170.]), (8, 8, 3)), np.clip(1 - np.hypot(x, y) / 2.6, 0, 1) * .5, .6)
 
 
 def sparks(p):
-    heat = HEAT[p.name]
-    fire = heat["fire"]
-
-    def dot(size, codes, most, least, fading=False):
-        colors = tones(p, codes)
-
+    def dot(size, codes, most, least, glow=.8):
         def draw(i, t):
-            x, y = grid(size, size)
-            r = most + (least - most) * t
-            if p.name in ("arcade", "comic", "paper"):
-                far = np.maximum(np.abs(x), np.abs(y)) if p.name != "comic" else np.abs(x) + np.abs(y) * 1.01
-            else:
-                far = np.hypot(x, y)
-            mask = far < max(r, .8)
-            c = np.broadcast_to(shade(np.array(1 - t), colors), (size, size, 3)).copy()
-            a = mask.astype(float)
-            if size >= 8 and r > 2:
-                rim = grow(mask) & ~mask if p.name == "comic" else mask & ~shrink(mask)
-                c[rim] = p.color("ink") if p.name == "comic" else colors[0] * .8
-                a[rim] = 1
-            return c, a * (1 - t * .85 if fading else 1)
+            r = np.hypot(*grid(size, size)) / (most + (least - most) * t)
+            core = np.clip(1.25 - r, 0, 1)
+            return shade(np.clip(core * (1.2 - t * .75) + .12, 0, 1), codes), np.clip(1.5 - r, 0, 1) ** 1.3 * (1 - t * .6), glow
         return draw
 
-    cells(p, "particle_1", 10, 1, 16, 16, dot(16, fire, 2.4, .9))
-    cells(p, "particle_2", 5, 1, 16, 16, dot(16, fire, 4.6, 1.2))
-    cells(p, "particle_3", 10, 1, 8, 8, dot(8, BLUE, 3, .9))
-    cells(p, "particle_fire", 16, 2, 4, 4, dot(4, fire, 2, .9, True))
-    cells(p, "particle_fire2", 16, 2, 8, 8, dot(8, fire, 3.4, 1.2, True))
-    cells(p, "particle_green", 16, 2, 4, 4, dot(4, GREEN, 2, .9, True))
-    cells(p, "particle_yellow", 1, 32, 1, 1, dot(1, fire, 1, 1, True))
+    cells("particle_1", 10, 1, 16, 16, dot(16, HEAT[2:], 2.1, .9))
+    cells("particle_2", 5, 1, 16, 16, dot(16, HEAT[2:], 4, 1.3))
+    cells("particle_3", 10, 1, 8, 8, dot(8, BLUE, 2.8, .9))
+    cells("particle_fire", 16, 2, 4, 4, dot(4, HEAT[1:], 1.8, 1, .5))
+    cells("particle_fire2", 16, 2, 8, 8, dot(8, HEAT[1:], 3.4, 1.8, .5))
+    cells("particle_green", 16, 2, 4, 4, dot(4, ACID[2:], 1.8, .9))
+    cells("particle_yellow", 1, 32, 1, 1, dot(1, HEAT[2:], 1, 1))
 
-    def streak(codes, power):
-        colors = tones(p, codes)
-
+    def streak(codes, power, glow):
         def draw(i, t):
             x, y = grid(5, 20)
-            tail = 9 - 13 * (1 - t * .45)
-            along = np.clip((x - tail) / (9 - tail), 0, 1)
-            mask = (x > tail) & (x < 9) & (np.abs(y) < .4 + 1.2 * along * (1 - t * .5))
-            fades = along if p.name in ("military", "toys") else np.where(along > .4, 1, .6)
-            return shade(along, colors), mask * fades * power * (1 - t * .5)
+            tail = 9 - 16 * (1 - t * .45)
+            along = np.clip((x - tail) / (9 - tail), 0, 1) * (x < 9)
+            across = np.clip(1.3 - np.abs(y) / (.35 + 1.1 * along), 0, 1)
+            return shade(along ** .7, codes), along ** 1.2 * across * power * (1 - t * .55), glow
         return draw
 
-    cells(p, "particle_trace", 1, 4, 20, 5, streak(fire[1:], 1))
-    cells(p, "particle_trace2", 1, 4, 20, 5, streak([heat["trail"]] * 2, .4))
+    cells("particle_trace", 1, 4, 20, 5, streak(HEAT[2:], 1, .85))
+    cells("particle_trace2", 1, 4, 20, 5, streak(["b0a48c", "ece2c8"], .4, .5))
 
 
-def comet(h, w, head, y0, tail, radius):
-    x, y = np.mgrid[0:h, 0:w][::-1]
-    x, y = x + .5 - head, y + .5 - y0
-    along = np.clip(-x / tail, 0, 1)
-    back = 1 - np.hypot(np.maximum(x, 0), y) / np.maximum(radius * (1 - along) ** .8, .01)
-    return np.where(x > -tail, back, -1) * (1 - .5 * along)
+def jet(h, w, head, y0, length, radius):
+    y, x = np.mgrid[0:h, 0:w]
+    along, across = (x + .5 - head) / length, np.abs(y + .5 - y0)
+    shape = np.where(along > 0, radius * np.clip(1 - along, 0, 1) ** .75, np.sqrt(np.clip(radius ** 2 - (along * length) ** 2, 0, None)))
+    return (along < 1) * np.clip(1 - across / np.maximum(shape, .01), 0, 1) * np.clip(1.15 - .8 * np.clip(along, 0, 1), 0, 1)
+
+
+def flare(heat, codes, glow=.85):
+    return shade(heat ** .6, codes), smooth(heat, 0, .3), glow
 
 
 def flashes(p):
-    fire = HEAT[p.name]["fire"]
-
     def muzzle(h, lengths, radius):
         def draw(i, t):
-            field = comet(h, 64, 10, h / 2, 9, radius[i])
-            x, y = np.mgrid[0:h, 0:64][::-1]
-            along = np.clip((x + .5 - 8) / lengths[i], 0, 1)
-            jet = np.where(x > 7, 1 - np.abs(y + .5 - h / 2) / np.maximum(radius[i] * (1 - along) ** .7, .01), -1)
-            return blaze(p, np.maximum(field, jet * (1 - .55 * along)), fire)
+            rough = noise(h, 64, 8)
+            heat = jet(h, 64, 9, h / 2, lengths[i], radius[i]) * (.72 + .56 * rough)
+            side = np.maximum(jet(h, 64, 9, h / 2 - radius[i] * .5, lengths[i] * .35, radius[i] * .5),
+                              jet(h, 64, 9, h / 2 + radius[i] * .5, lengths[i] * .35, radius[i] * .5))
+            return flare(np.clip(np.maximum(heat, side * .7), 0, 1), HEAT[2:])
         return draw
 
-    cells(p, "particle_fire3", 1, 4, 64, 16, muzzle(16, (18, 34, 38, 14), (5.5, 6, 5, 3)))
-    cells(p, "particle_fire4", 2, 2, 64, 32, muzzle(32, (26, 48, 52, 20), (7, 8.5, 7, 4)))
-
-    field = np.maximum(comet(32, 64, 40, 9, 12, 4), comet(32, 64, 40, 23, 12, 4))
-    x, y = np.mgrid[0:32, 0:64][::-1]
-    along = np.clip((x + .5 - 36) / 26, 0, 1)
-    jet = np.where(x > 35, 1 - np.abs(y + .5 - 16) / np.maximum(9 * (1 - along) ** .8, .01), -1)
-    p.write("particle_gaussfire", *blaze(p, np.maximum(field, jet), BLUE))
-
+    cells("particle_fire3", 1, 4, 64, 16, muzzle(16, (24, 42, 38, 18), (6, 7, 5, 3)))
+    cells("particle_fire4", 2, 2, 64, 32, muzzle(32, (32, 52, 50, 26), (9, 11, 8, 4)))
+    heat = np.maximum(jet(32, 64, 38, 16, 25, 7), np.maximum(jet(32, 64, 34, 9, 14, 3.4), jet(32, 64, 34, 23, 14, 3.4)))
+    write("particle_gaussfire", *flare(heat, BLUE))
     x, y = grid(48, 48)
-    field = np.maximum(burst(p, 48, 7.5, .35, waves(p, .08)), -1)
-    field = np.roll(field, 15, 1)
-    p.write("particle_plazma_fire", *blaze(p, field, GREEN))
-    p.write("particle_gausshit", *blaze(p, 1 - np.hypot(*np.array(grid(8, 12)) / np.array([5.4, 3.4])[:, None, None]), BLUE))
-
-    for name, codes in (("particle_gauss1", BLUE), ("particle_gauss2", fire)):
-        colors = tones(p, codes)
-        c, a = np.zeros((7, 16, 3)), np.zeros((7, 16))
-        c[2:5], a[2:5] = colors[1], 1
-        c[3] = colors[3]
-        for row in (1, 5):
-            c[row], a[row] = (p.color("ink"), 1) if p.name == "comic" else (colors[0], .45)
-        p.write(name, c, a)
+    heat = np.clip(1 - np.hypot(x - 15, y) / 8.5, 0, 1) * (.7 + .6 * noise(48, 48, 8))
+    write("particle_plazma_fire", *flare(np.clip(heat, 0, 1), ACID[2:]))
+    x, y = grid(8, 12)
+    write("particle_gausshit", *flare(np.clip(1 - np.hypot(x / 6, y / 4), 0, 1), BLUE))
+    for name, codes in (("particle_gauss1", BLUE), ("particle_gauss2", HEAT[2:])):
+        away = np.abs(np.mgrid[0:7, 0:16][0] - 3) / 3.4
+        write(name, shade((1 - away) * .8, codes), (1 - away) ** 1.1, .8)
 
 
 def shots(p):
-    fire = HEAT[p.name]["fire"]
-    c, a = blaze(p, comet(16, 64, 52, 8, 34, 5.6), GREEN)
-    p.write("projectile_plazma", c, a)
-
-    base = waves(p, .05)
+    heat = np.clip(jet(16, 64, 12, 8, 42, 5.6)[:, ::-1], 0, 1)
+    write("projectile_plazma", *flare(heat, ACID[2:], .7))
+    texture = cloudy(128, 128, 32, 5)
 
     def orb(i, t):
         x, y = grid(128, 128)
         r, angle = np.hypot(x, y), np.arctan2(y, x)
-        turned = [(n, d, turn + i * np.pi / 2) for n, d, turn in base]
-        wide = 19 * (1 + sum(d * np.cos(angle * n + turn) for n, d, turn in turned))
-        c, a = blaze(p, 1 - r / wide, GREEN)
-        rays = 34 + 12 * np.cos(angle * 9 + i * np.pi / 2)
-        halo = (r < rays) & (a == 0) if p.name != "military" else a < 1
-        power = np.clip(1 - r / rays, 0, 1) if p.name in ("military", "toys") else np.where(r < rays * .75, .4, .22)
-        c[halo], a[halo] = tones(p, GREEN)[1], np.maximum(a, power * (.7 if p.name in ("military", "toys") else 1))[halo]
-        return c, a
+        n = fbm_at(texture, x * 1.6 + np.cos(i * np.pi / 2) * 9, y * 1.6 + np.sin(i * np.pi / 2) * 9)
+        core = np.clip(1.25 - r / (19 + 7 * (n - .5)), 0, 1)
+        arcs = np.clip(1 - np.abs(np.sin(angle * 4 + n * 9 + i * np.pi / 2)) * 5, 0, 1) * np.clip(1 - r / 48, 0, 1) * 1.1
+        heat = np.clip(core + arcs * .6 + np.clip(1 - r / 60, 0, 1) ** 2 * .3, 0, 1)
+        return shade(heat, ACID[1:]), smooth(heat, .02, .5), .85
 
-    cells(p, "projectile_bfg", 2, 2, 128, 128, orb)
-
-    def flame(i, t):
-        return blaze(p, burst(p, 64, 28, .3 + .1 * i, waves(p, .12), .1), fire)
-
-    cells(p, "projectile_fire", 2, 2, 64, 64, flame)
-    c, a = np.zeros((4, 4, 3)), np.zeros((4, 4))
-    a[:, 1:3] = a[1:3, :] = 1
-    c[:] = tones(p, YELLOW)[1]
-    c[1:3, 1:3] = 255
-    p.write("projectile_ac", c, a)
+    cells("projectile_bfg", 2, 2, 128, 128, orb)
+    cells("projectile_fire", 2, 2, 64, 64, lambda i, t: fireball(64, 31, HEAT[1:], .3, .1)(i, .22 + .08 * i))
+    x, y = grid(4, 4)
+    r = np.hypot(x, y)
+    write("projectile_ac", shade(1 - r / 2.6, SPARK[2:]), np.clip(2.4 - r, 0, 1))
 
 
 def fields(p):
-    colors = tones(p, BLUE)
-
     def shield(i, t):
         x, y = grid(56, 56)
         far = (np.abs(x) ** 5 + np.abs(y) ** 5) ** .2
-        turn = np.mod(np.arctan2(y, x) / (2 * np.pi) * 2 - i / 16, 1)
-        lit = np.clip(1 - np.abs(turn - .5) * 4, 0, 1)
-        line = np.abs(far - 23) < 1.2
-        c = np.broadcast_to(colors[1], (56, 56, 3)).copy()
-        a = np.where(far < 23, .1, 0.)
-        near = np.abs(far - 23) < 2.4
-        if p.name == "military":
-            a = np.maximum(a, np.clip(1 - np.abs(far - 23) / 4, 0, 1) * .75)
-        else:
-            a[near] = .45
-            if p.name == "comic":
-                c[near], a[near] = p.color("ink"), .9
-        c[line], a[line] = shade(.35 + lit * .65, colors, 0 if p.name in ("military", "toys") else 3)[line], 1
-        if p.name == "toys":
-            gloss = ((x + 9) / 7) ** 2 + ((y + 15) / 2.6) ** 2 < 1
-            c[gloss], a[gloss] = 255, .5
-        return c, a
+        angle = np.arctan2(y, x) / (2 * np.pi)
+        turn = np.mod(angle * 2 - i / 16, 1)
+        lit_part = np.clip(1 - np.abs(turn - .5) * 3.4, 0, 1)
+        cells_ = np.abs(np.sin(x * .55) * np.sin(y * .55 + x * .3))
+        rim = np.clip(1 - np.abs(far - 23) / 3.8, 0, 1) ** 2
+        line = np.clip(1.6 - np.abs(far - 23), 0, 1)
+        heat = np.clip(rim * (.45 + .4 * lit_part) + line * (.35 + .65 * lit_part), 0, 1)
+        skin = (far < 23) * (.05 + .1 * (far / 23) ** 4 + .05 * cells_)
+        return shade(.08 + heat * .5, BLUE), np.clip(heat + skin, 0, 1), .7
 
-    cells(p, "shield", 4, 4, 56, 56, shield)
-
+    cells("shield", 4, 4, 56, 56, shield)
     x, y = grid(64, 64)
     r = np.hypot(x, y)
-    fire = tones(p, HEAT[p.name]["fire"])
-    c = np.broadcast_to(fire[1], (64, 64, 3)).copy()
-    a = np.where(r < 27, .12, 0.)
-    for ring, power in ((14, .4), (20, .34), (26, .42)):
-        near = np.abs(r - ring) < 1.1
-        if p.name == "military":
-            a = np.maximum(a, np.clip(1 - np.abs(r - ring) / 3, 0, 1) * power)
-        else:
-            a[near], c[near] = power + .08, fire[2]
-    p.write("booster", c, a)
+    rings = sum(np.exp(-((r - ring) / 1.5) ** 2) * power for ring, power in ((14, .3), (20, .34), (26, .5)))
+    write("booster", np.broadcast_to(np.array([255, 140, 44.]), (64, 64, 3)), rings + np.clip(1 - r / 30, 0, 1) * .16, .8)
 
     height = np.zeros(256)
-    if p.name in ("arcade", "comic", "paper"):
-        at = np.linspace(0, 256, 17)
-        points = np.where(np.arange(17) % 2, 1, -1) * p.random.uniform(2, 8, 17)
-        points[-1] = points[0]
-        height = np.interp(np.arange(256) + .5, at, points)
-    else:
-        for n, depth in ((3, 3), (7, 2.5), (13, 1.6), (23, .9)):
-            height += depth * np.sin(np.arange(256) / 256 * 2 * np.pi * n + p.random.uniform(0, 6.28))
+    for n, depth in ((3, 3), (7, 2.5), (13, 1.8), (23, 1.2), (41, .7)):
+        height += depth * np.sin(np.arange(256) / 256 * 2 * np.pi * n + random.uniform(0, 6.28))
     y = np.mgrid[0:32, 0:256][0] + .5 - 16
-    slope = np.abs(np.roll(height, -1) - height)
-    far = np.maximum(np.abs(y - height) - slope / 2, 0)
-    c = np.where((far < 1)[..., None], colors[3], colors[1])
-    a = np.clip(1.5 - far / 3.2, 0, 1) * .9 if p.name in ("military", "toys") else np.where(far < 2.2, 1., 0.)
-    if p.name == "comic":
-        edge = (far >= 2.2) & (far < 3.6)
-        c[edge], a[edge] = p.color("ink"), 1
-    p.write("lightning", c, a)
+    away = np.maximum(np.abs(y - height) - np.abs(np.roll(height, -1) - height) / 2, 0)
+    heat = np.clip(1.3 - away / 1.6, 0, 1) + np.clip(1 - away / 9, 0, 1) ** 2 * .4
+    write("lightning", shade(heat * .72, BLUE), np.clip(heat, 0, 1), .85)
 
     t = Art(p, 16, 16)
     t.solid(t.box(-6, -4, 3, 4), DARK, bevel=1)
-    t.solid(t.poly([(3, -4), (6, -5), (6, 4.9), (3, 4)], False), STEEL, bevel=1)
+    t.solid(t.poly([(3, -4), (6, -5), (6, 5), (3, 4)], False), STEEL, bevel=.8)
     t.fill(t.box(5, -3, 7, 3), "ffe98a")
     t.save("spotlight")
 
 
 def signs(p):
-    ink = p.color("ink")
-    for name, codes in (("indicator_health", ["e5281e", "f0b820", "46c83c"]), ("indicator_fuel", ["e5281e", "f0b820", "f0b820"]),
-                        ("indicator_ammo", ["2f8fe0", "2f8fe0"])):
-        old = classic(name)
-        h, w = old.shape[:2]
-        steps = 0 if p.name in ("military", "toys") else 12
-        line = shade(np.arange(w) / (w - 1), tones(p, codes), steps)
-        c = np.broadcast_to(line, (h, w, 3)).copy()
-        c[1] = np.clip(c[1] * 1.15 + 30, 0, 255)
-        c[h - 2] *= .75
+    for name, codes in (("indicator_health", ["d8261c", "e8a820", "4fc23c"]), ("indicator_fuel", ["d8261c", "e8a820", "e8b830"]),
+                        ("indicator_ammo", ["4a9ee0", "4a9ee0"])):
+        h, w = classic(name).shape[:2]
+        c = np.broadcast_to(shade(np.arange(w) / (w - 1), codes), (h, w, 3)).copy()
+        c[1] = np.clip(c[1] * 1.15 + 34, 0, 255)
+        c[h - 2] *= .72
+        c[0], c[h - 1] = 10, 10
         a = np.ones((h, w))
-        c[0], c[h - 1] = ink, ink
-        a[0] = a[h - 1] = .85
-        p.write(name, c, a)
-
-    accents = {"arcade": "ffd93a", "military": "d8c88a", "comic": "ffe23a", "paper": "fff6e2", "toys": "ffd23a"}
-    for name, cols, rows, code in (("font_digits_green", 5, 4, "46d83c"), ("font_digits_red", 5, 4, "f0382c"),
-                                   ("font_default", 20, 12, accents[p.name])):
+        a[0] = a[h - 1] = .8
+        write(name, c, a)
+    for name, rows, code in (("font_digits_green", 4, "52d846"), ("font_digits_red", 4, "ee3a2c"), ("font_default", 12, "d8c88a")):
         old = classic(name)
-        mask = old[..., 3] > 100
-        light = lum(old)
-        h, w = mask.shape
-        body = mask & (light > 45)
+        body = (old[..., 3] > 100) & (lum(old) > 45)
+        h, w = body.shape
         y = np.mgrid[0:h, 0:w][0] % (h // rows) / (h // rows)
-        top, bottom = np.clip(tones(p, [code])[0] * 1.1 + 25, 0, 255), tones(p, [code])[0] * .78
-        c = np.broadcast_to(ink, (h, w, 3)).copy()
-        if p.name in ("comic", "arcade"):
-            full = np.where((y < .5)[..., None], top, bottom)
-        else:
-            full = top + (bottom - top) * y[..., None]
-        c[body] = full[body]
-        p.write(name, c, np.where(body, 1, old[..., 3] / 255))
+        full = np.clip(rgb(code) * (1.18 - .46 * y)[..., None] + (12 * (1 - y))[..., None], 0, 255)
+        if name == "font_default":
+            full *= (.86 + .24 * noise(h, w, 4))[..., None]
+        c = np.where(body[..., None], np.clip(full, 0, 255), paint("ink"))
+        write(name, c, np.where(body, 1, old[..., 3] / 255))
+    shutil.copyfile(CLASSIC / "font_small.tga", FOLDER / "font_small.tga")
+    (FOLDER / "font_small.lua").write_text((CLASSIC / "font_small.lua").read_text().rstrip() + "\nshadow = true\n", newline="\n")
 
 
 def wear(p):
-    size, looks = 16, 4
-    color, alpha = np.zeros((3 * size, looks * size, 3)), np.zeros((3 * size, looks * size))
-    y, x = np.mgrid[0:size, 0:size]
-    under, rim = p.color("under"), p.color("rim")
-    for i in range(looks):
-        c, a = np.zeros((size, size, 3)), np.zeros((size, size))
-        length, row = 7 + 2 * i, 7
-        for k in range(length):
-            row += int(p.random.integers(-1, 2)) if k % 3 == 2 else 0
-            col = (size - length) // 2 + k
-            c[row, col], a[row, col] = rim if p.name == "comic" else under, 1
-            c[row + 1, col], a[row + 1, col] = rim, .75
-        color[:size, i * size:(i + 1) * size], alpha[:size, i * size:(i + 1) * size] = c, a
-
-        angle = np.arctan2(y - 7.5, x - 7.5)
-        radius = 3.2 + i * .5 + sum(p.random.uniform(.3, .9) * np.cos(angle * n + p.random.uniform(0, 6)) for n in (2, 3, 5))
-        spot = np.hypot(x - 7.5, y - 7.5) < radius
-        c = np.where((spot & shrink(spot))[..., None], under, rim)
-        part = np.s_[size:2 * size, i * size:(i + 1) * size]
-        color[part], alpha[part] = c, grow(spot) * .95
-
-        burnt = np.clip(1 - np.hypot(x - 7.5, y - 7.5) / (5.2 + i * .8), 0, 1)
-        if p.name == "comic":
-            burnt = ((x + y) % 2 == 0) * (burnt > .12) * .9 + (burnt > .55) * .3
+    def mark(i, _):
+        t = Art(p, 16, 16)
+        x, y = grid(*t.a.shape)
+        x, y = x / FINE, y / FINE
+        look, rough = i % 4, cloudy(16 * FINE, 16 * FINE, 24, 4)
+        if i < 4:
+            field = np.full(x.shape, -1.)
+            for k in range(1 + look % 3):
+                row, length = random.uniform(-2.5, 2.5), random.uniform(3.4, 6.4)
+                slope = random.uniform(-.25, .25)
+                field = np.maximum(field, 1 - np.abs(y - row - x * slope) / (.55 * np.clip(1.15 - np.abs(x) / length, .01, 1)))
+            a, deep = smooth(field, 0, .4), smooth(field, .2, .8)
+            c = paint("rust") + (paint("under") * 1.15 - paint("rust")) * deep[..., None]
+        elif i < 8:
+            r = np.hypot(x, y) + (rough - .5) * 9
+            wide = 2.8 + look * .55
+            a = 1 - smooth(r, wide, wide + .5)
+            up = -np.clip(wide - r, 0, 1.2) * 1.6 + rough
+            bright, _ = lit(blur(up, 2), FINE * .6)
+            metal = paint("under") * (.5 + .55 * bright)[..., None]
+            c = metal + (paint("rust") * .8 - metal) * smooth(rough, .44, .66)[..., None]
+            hole = 1 - smooth(r, wide * .28, wide * .42)
+            c = c * (1 - hole * (look % 2))[..., None]
         else:
-            burnt = burnt * .95 * (.75 + .5 * p.random.random((size, size)))
-        part = np.s_[2 * size:, i * size:(i + 1) * size]
-        color[part], alpha[part] = p.color("ink"), burnt
-    p.write("wear", color, alpha)
-    (p.out / "wear.lua").write_text("xframes = 4\nyframes = 3\n", newline="\n")
+            r = np.hypot(x, y) + (rough - .5) * 6
+            a = np.clip(1 - r / (6.4 + look * .5), 0, 1) ** .7 * .92
+            c = np.broadcast_to(np.array([13, 11, 9.]), (*r.shape, 3))
+        s = reduced(a)
+        return reduced(c * a[..., None]) / np.maximum(s, 1e-4)[..., None], s
 
-    y, x = np.mgrid[0:64, 0:64]
-    side = np.maximum(abs(x - 31.5), abs(y - 31.5)) / 18
-    cloud = p.noise(64, 64, 8) * .6 + p.noise(64, 64, 4) * .4
-    p.write("wear_dust", np.broadcast_to(p.color("dust"), (64, 64, 3)), np.clip(cloud * 1.1 + side * .5 - .5, .12, .62))
+    cells("wear", 4, 3, 16, 16, mark)
+    describe("wear", xframes=4, yframes=3)
+    x, y = grid(64, 64)
+    side = np.maximum(np.abs(x), np.abs(y)) / 18
+    grime = cloudy(64, 64, 16, 4)
+    write("wear_dust", np.broadcast_to(paint("dust") * .72, (64, 64, 3)), np.clip(grime * 1.3 + side * .5 - .6, .1, .66))
 
 
-def fonts(p):
-    shutil.copyfile(CLASSIC / "font_small.tga", p.out / "font_small.tga")
-    meta = (CLASSIC / "font_small.lua").read_text().rstrip()
-    (p.out / "font_small.lua").write_text(f"{meta}\nshadow = true\n", newline="\n")
+def debris(p):
+    def piece(code, shape):
+        t = Art(p, 16, 16)
+        t.solid(shape(t), paint(code) * random.uniform(.8, 1.15), bevel=.7)
+        return t.render(.4)
+
+    def rubble(t):
+        turns = np.sort(random.uniform(0, 6.28, 7))
+        size, reach = random.uniform(1.4, 4), random.uniform(.7, 1, 7)
+        mask = t.poly([(np.cos(a) * size * 1.3 * r, np.sin(a) * size * r) for a, r in zip(turns, reach)], False)
+        return mask if mask.sum() > 60 else t.box(-1.4, -1, 1.4, 1, False)
+
+    def splinter(t):
+        long, wide = random.uniform(3.4, 7), random.uniform(.6, 1.7)
+        a, b = random.uniform(-2, 2, 2)
+        return t.poly([(-long, -wide), (long + a, -wide * .6), (long - a, wide), (-long + b, wide * .8)], False)
+
+    cells("particle_brick", 8, 4, 16, 16, lambda i, t: piece("brick", rubble))
+    cells("particle_wood", 8, 4, 16, 16, lambda i, t: piece("crate", splinter))
+    for name in ("particle_brick", "particle_wood"):
+        describe(name, xframes=8, yframes=4, rest=6)
+    source = FOLDER / "particle_wood.tga"
+    shutil.copyfile(source, CLASSIC / "particle_wood.tga")
+    describe("particle_wood", CLASSIC, xframes=8, yframes=4)
 
 
 def main():
-    for name in sys.argv[1:] or THEMES:
-        p = Painter(name)
-        for draw in (tanks, weapons, turrets, items, concrete, bricks, crates, nature, floor, explosions, smoke, scorch, sparks, flashes, shots,
-                     fields, signs, wear, fonts):
-            draw(p)
+    global random
+    for draw in (tanks, weapons, turrets, items, ground, concrete, bricks, crates, water, leaves, scenery, explosions, smoke,
+                 scorch, lights, sparks, flashes, shots, fields, signs, wear, debris):
+        random = np.random.default_rng(7)
+        draw(None)
 
 
 main()
