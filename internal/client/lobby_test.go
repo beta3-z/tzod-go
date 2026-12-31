@@ -65,6 +65,7 @@ const (
 	firstX, firstY     = 200, 110
 	actionX            = 500
 	actionY            = viewHeight - 60
+	closeX, closeY     = 512, viewHeight/2 + 34
 )
 
 func TestOnlineGame(t *testing.T) {
@@ -114,7 +115,7 @@ func TestOnlineGame(t *testing.T) {
 	a.open((*shell).pausePage)
 	v.press()
 	v.press(ebiten.KeyArrowDown)
-	for range 3 {
+	for range 4 {
 		v.press(ebiten.KeyArrowDown)
 	}
 	v.press(ebiten.KeyEnter)
@@ -221,7 +222,7 @@ func TestHostileLobby(t *testing.T) {
 			t.Errorf("%T is accepted", m)
 		}
 	}
-	for _, m := range []protocol.Message{&protocol.Rooms{}, &protocol.Room{}, &protocol.Outside{}, &protocol.Notice{}, &protocol.Wake{}, &protocol.Echo{}} {
+	for _, m := range []protocol.Message{&protocol.Rooms{}, &protocol.Room{}, &protocol.Outside{}, &protocol.Notice{}, &protocol.Wake{}, &protocol.Echo{}, &protocol.Announcement{}} {
 		refuse(m)
 	}
 	refuse(&protocol.Session{})
@@ -246,6 +247,8 @@ func TestHostileLobby(t *testing.T) {
 	}
 	accept(&protocol.Rooms{Online: 65535, Rooms: []protocol.RoomInfo{{ID: 1, Owner: long, Map: 65535, Players: 255, Seats: 0, Bots: 255}, {Quick: true, Playing: true}}})
 	accept(&protocol.Notice{Text: long})
+	accept(&protocol.Announcement{Text: long})
+	v.a.Draw(v.screen)
 	accept(&protocol.Wake{Seconds: 65535})
 	accept(&protocol.Echo{Seq: 1})
 	wild := protocol.RoomSettings{Map: 65535, Seats: 255, Bots: 255, Difficulty: 255, Teams: 255, Frags: 65535, Minutes: 65535}
@@ -460,6 +463,59 @@ func TestOwnerRemovesDuringTheGame(t *testing.T) {
 	tell(ownRoom(func(r *protocol.Room) { r.Owner = 6 }))
 	if v.press(); len(orders()) != 0 {
 		t.Error("another owner is not respected")
+	}
+}
+
+func TestOwnerClosesTheRoom(t *testing.T) {
+	v, tell, orders := roomVisitor(t)
+	a := v.a
+	closed := protocol.Order{Action: protocol.ActClose}
+	tell(ownRoom(func(r *protocol.Room) { r.Owner = 6 }))
+	a.open((*shell).closePage)
+	v.press()
+	v.click(closeX, closeY)
+	if got := orders(); len(got) != 0 {
+		t.Errorf("orders of a member: %+v", got)
+	}
+	for _, playing := range []bool{false, true} {
+		tell(ownRoom(func(r *protocol.Room) { r.Playing = playing }))
+		a.open((*shell).lobbyPage)
+		v.press()
+		v.click(900, 564)
+		if got := orders(); len(got) != 0 {
+			t.Errorf("closed without a question: %+v", got)
+		}
+		v.press(ebiten.KeyEscape)
+		if got := orders(); len(got) != 0 {
+			t.Errorf("orders after a refusal: %+v", got)
+		}
+		v.click(900, 564)
+		v.click(closeX, closeY)
+		if got := orders(); !slices.Equal(got, []protocol.Order{closed}) {
+			t.Errorf("playing %v: orders %+v", playing, got)
+		}
+	}
+}
+
+func TestAnnouncementIsShownForSomeTime(t *testing.T) {
+	v, tell, _ := roomVisitor(t)
+	l := v.a.lobby
+	tell(&protocol.Announcement{Text: "Restart\x00 soon"})
+	if l.news != "Restart soon" {
+		t.Errorf("got %q", l.news)
+	}
+	if got := l.newsAtTick(v.a.ticks + newsTime - 1); got != "Restart soon" {
+		t.Errorf("%q is on the screen", got)
+	}
+	if got := l.newsAtTick(v.a.ticks + newsTime); got != "" {
+		t.Errorf("%q stays for ever", got)
+	}
+	tell(&protocol.Notice{Text: protocol.RoomFull})
+	if got := l.newsAtTick(v.a.ticks + noticeTime - 1); got != "" {
+		t.Errorf("%q covers the answer of the server", got)
+	}
+	if got := l.newsAtTick(v.a.ticks + noticeTime); got != "Restart soon" {
+		t.Errorf("%q is on the screen after the answer", got)
 	}
 }
 

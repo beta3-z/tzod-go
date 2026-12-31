@@ -447,6 +447,9 @@ func (s *shell) pausePage() {
 		if r := a.lobby.room; r != nil && r.Owner == a.lobby.me && len(r.Members) > 1 {
 			list = append(list, entry{label: "Players of the room", act: func() { a.open((*shell).peoplePage) }})
 		}
+		if r := a.lobby.room; r != nil && r.Owner == a.lobby.me {
+			list = append(list, entry{label: "Close the room", act: func() { a.open((*shell).closePage) }})
+		}
 		list = append(list, entry{label: "Leave the game", act: func() { a.order(protocol.Order{Action: protocol.ActLeave}) }})
 	} else {
 		list = append(list, entry{label: "Leave the game", act: func() { a.leave("") }})

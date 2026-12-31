@@ -80,6 +80,7 @@ type fakeLine struct {
 	in      chan protocol.Message
 	out     chan protocol.Message
 	address string
+	ping    time.Duration
 }
 
 func (l *fakeLine) Read(ctx context.Context) (protocol.Message, error) {
@@ -109,6 +110,12 @@ func (l *fakeLine) Write(ctx context.Context, data []byte) error {
 
 func (l *fakeLine) MayTakeMap() bool { return true }
 func (l *fakeLine) Address() string  { return l.address }
+func (l *fakeLine) Ping(context.Context) (time.Duration, error) {
+	if l.ping == 0 {
+		return 0, errors.New("no answer")
+	}
+	return l.ping, nil
+}
 
 type world struct {
 	t       *testing.T

@@ -337,4 +337,14 @@ var russian = map[string]string{
 	"the password of the room is wrong":         "неверный пароль комнаты",
 	"too many wrong passwords, try again later": "слишком много неверных паролей, попробуйте позже",
 	"The server is busy, attempt %d":            "Сервер занят, попытка %d",
+
+	"Close":                         "Закрыть",
+	"Close the room":                "Закрыть комнату",
+	"Close the room for everybody?": "Закрыть комнату для всех?",
+	"The game ends, the players return to the list of rooms": "Игра прекратится, игроки вернутся в список комнат",
+	"Message of the server: %s":                              "Сообщение сервера: %s",
+	"the owner has closed the room":                          "хозяин закрыл комнату",
+	"the administrator has closed the room":                  "администратор закрыл комнату",
+	"the administrator has removed you from the server":      "администратор убрал вас с сервера",
+	"the server accepts nobody new now, try again later":     "сервер сейчас не принимает новых игроков, попробуйте позже",
 }

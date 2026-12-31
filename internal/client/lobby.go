@@ -20,6 +20,7 @@ const (
 
 	settingsPause = sim.TickRate / 4
 	noticeTime    = 8 * sim.TickRate
+	newsTime      = 20 * sim.TickRate
 
 	rejoinTime = 28 * time.Second
 	herePause  = 10 * sim.TickRate
@@ -48,6 +49,8 @@ type lobbyState struct {
 	echoSeq     uint32
 	notice      string
 	noticeAt    int
+	news        string
+	newsAt      int
 }
 
 type pass struct {
@@ -77,7 +80,7 @@ func (a *app) lobbyMessage(m protocol.Message) (taken bool, err error) {
 	}
 	l := a.lobby
 	switch m := m.(type) {
-	case *protocol.Rooms, *protocol.Room, *protocol.Outside, *protocol.Notice, *protocol.Wake, *protocol.Echo:
+	case *protocol.Rooms, *protocol.Room, *protocol.Outside, *protocol.Notice, *protocol.Wake, *protocol.Echo, *protocol.Announcement:
 		if l == nil {
 			return true, errors.New("the server sent messages in a wrong order")
 		}
@@ -129,12 +132,21 @@ func (l *lobbyState) take(a *app, m protocol.Message) error {
 		}
 	case *protocol.Notice:
 		l.say(a, m.Text)
+	case *protocol.Announcement:
+		l.news, l.newsAt = shorten(protocol.CleanText(m.Text, protocol.MaxAnnouncement), protocol.MaxAnnouncement), a.ticks
 	}
 	return nil
 }
 
 func (l *lobbyState) say(a *app, text string) {
 	l.notice, l.noticeAt = shorten(a.assets.tr(text), 90), a.ticks
+}
+
+func (l *lobbyState) newsAtTick(now int) string {
+	if now-l.newsAt >= newsTime || l.notice != "" && now-l.noticeAt < noticeTime {
+		return ""
+	}
+	return l.news
 }
 
 func (l *lobbyState) mapName(i uint16) string {
@@ -220,7 +232,7 @@ func (a *app) usualRoom() protocol.RoomSettings {
 	}
 }
 
-var finalReasons = []string{protocol.Idle, protocol.OtherPlace, protocol.WrongPassword, protocol.OldClient, protocol.OldServer}
+var finalReasons = []string{protocol.Idle, protocol.OtherPlace, protocol.WrongPassword, protocol.OldClient, protocol.OldServer, protocol.NobodyNew, protocol.RemovedByAdmin}
 
 func rejoinable(err error) bool { return err == nil || !slices.Contains(finalReasons, err.Error()) }
 

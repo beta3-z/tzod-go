@@ -711,6 +711,9 @@ func (a *app) Draw(screen *ebiten.Image) {
 	if a.menu != nil {
 		a.shell.show(screen)
 	}
+	if l := a.lobby; l != nil && l.newsAtTick(a.ticks) != "" {
+		drawNews(screen, a.assets, l.news)
+	}
 	if a.notice != "" && a.link == nil {
 		drawText(screen, a.assets.sprites.get("font_small"), a.notice, float32(size.X)/2, float32(size.Y)-30, alignCenter, tint{1, 0.9, 0.5, 1})
 	}

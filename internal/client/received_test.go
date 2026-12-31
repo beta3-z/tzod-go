@@ -336,6 +336,7 @@ func TestReasonsThatEndAttempts(t *testing.T) {
 	for reason, want := range map[string]bool{
 		protocol.LobbyClosed: true, protocol.Crowded: true, protocol.Busy: true, "lost": true,
 		protocol.Idle: false, protocol.OtherPlace: false, protocol.WrongPassword: false, protocol.OldClient: false, protocol.OldServer: false,
+		protocol.NobodyNew: false, protocol.RemovedByAdmin: false,
 	} {
 		if rejoinable(errors.New(reason)) != want {
 			t.Errorf("%q: another attempt is not %v", reason, want)

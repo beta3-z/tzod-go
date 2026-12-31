@@ -73,8 +73,8 @@ Here `-maps` are the maps of quick games, and players can choose any map from `d
 `-players`, `-bots`, `-frags` and similar flags do nothing, and there is no chat. A player who loses the connection has 30
 seconds to come back to the same room with the same score.
 
-The owner of a room sets the map, the rules, the teams and a password, removes players and can reset the room to the
-usual settings. A game lasts one round and starts when half of the players are ready with the owner, but at least two.
+The owner of a room sets the map, the rules, the teams and a password, removes players, can reset the room to the
+usual settings and close it for everybody. A game lasts one round and starts when half of the players are ready with the owner, but at least two.
 An owner who is alone can play with bots. Others can join it later. An owner who does nothing for 5 minutes before a
 game leaves the room, and the next player owns it. Quick games are always open and do not count among the rooms.
 
@@ -96,6 +96,28 @@ go run ./cmd/tzod-server -addr localhost:8080 -proxy 127.0.0.1,::1 -health local
 
 If the only match fails, the server writes the reason to the log and ends with an error, so let a service manager start
 it again. With `-rooms` only the room of the failed match ends its game.
+
+The admin page shows rooms and players, changes the number of rooms, closes rooms, removes players, sends a message to
+everybody and stops accepting new players. Build it with Node.js 26 and pnpm:
+
+```bash
+tools/admin.sh
+```
+
+```bash
+go run ./cmd/tzod-server -addr localhost:8080 -rooms 10 -admin bin/admin -state state
+```
+
+The server makes a random path for the page and writes it to the log once, for example
+`http://localhost:8080/7c0f…/`. **There is no password: whoever has this link rules the server and sees the addresses of
+players.** Open it only by HTTPS or on the same computer, and keep the path out of the logs of the proxy. To get a new
+path, delete `state/admin-path` and restart the server.
+
+- `-state`: the directory for the path and the number of rooms set on the page, which is used instead of `-rooms` after
+  a restart. "Accept nobody new" is switched off by a restart.
+- Actions of the administrator go to the common log of the server with the fields `action` and `remote`. They are never
+  dropped, unlike other records that come too often.
+- `-max-rooms`: the largest number of rooms that the page can set, 50 by default.
 
 Lua mods and scenarios: `-script mod.lua` and `-scenario "campaign/Battle City.lua"`.
 

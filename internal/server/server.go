@@ -40,6 +40,12 @@ func (l *Line) Read(ctx context.Context) (protocol.Message, error) {
 
 func (l *Line) Write(ctx context.Context, data []byte) error { return write(ctx, l.ws, data) }
 
+func (l *Line) Ping(ctx context.Context) (time.Duration, error) {
+	start := time.Now()
+	err := l.ws.Ping(ctx)
+	return time.Since(start), err
+}
+
 func (l *Line) MayTakeMap() bool { return l.visitor.mayTakeMap() }
 
 func (l *Line) Address() string {

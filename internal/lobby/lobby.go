@@ -77,6 +77,8 @@ type Lobby struct {
 	rooms   []*room
 	games   map[*running]bool
 	tries   map[string]*tries
+	limit   int
+	shut    bool
 	changed bool
 }
 
@@ -88,6 +90,7 @@ type guest struct {
 	team    uint8
 
 	line   *connection
+	came   time.Time
 	since  time.Time
 	active time.Time
 	room   *room
@@ -135,7 +138,7 @@ func New(cfg Config) *Lobby {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
-	return &Lobby{cfg: cfg, events: make(chan func()), ended: make(chan struct{}), guests: map[[16]byte]*guest{}, games: map[*running]bool{}, tries: map[string]*tries{}}
+	return &Lobby{cfg: cfg, events: make(chan func()), ended: make(chan struct{}), guests: map[[16]byte]*guest{}, games: map[*running]bool{}, tries: map[string]*tries{}, limit: cfg.Rooms}
 }
 
 func (l *Lobby) Alive() bool {
@@ -275,10 +278,13 @@ func (r *room) ownerName() string {
 func (l *Lobby) arrive(hello protocol.Hello, line *connection) (*guest, error) {
 	g := l.guests[hello.Token]
 	if g == nil {
+		if l.shut {
+			return nil, errors.New(protocol.NobodyNew)
+		}
 		if err := l.makePlace(line.address); err != nil {
 			return nil, err
 		}
-		g = &guest{id: l.newMark(), address: line.address}
+		g = &guest{id: l.newMark(), address: line.address, came: time.Now()}
 		rand.Read(g.token[:])
 		l.guests[g.token] = g
 		l.cfg.Log.Info("guest arrived", "guest", g.id, "remote", line.address)
@@ -324,7 +330,7 @@ func (l *Lobby) makePlace(address string) error {
 
 func (l *Lobby) mostGuests() int {
 	const spare = 64
-	return l.cfg.Rooms*MaxSeats + spare
+	return max(l.limit, len(l.rooms))*MaxSeats + spare
 }
 
 func (l *Lobby) newMark() uint32 {
@@ -420,7 +426,7 @@ func (l *Lobby) obey(g *guest, o *protocol.Order) error {
 		return nil
 	}
 	anyone := o.Action == protocol.ActReady || o.Action == protocol.ActTeam
-	anytime := o.Action == protocol.ActRemove || o.Action == protocol.ActLock
+	anytime := o.Action == protocol.ActRemove || o.Action == protocol.ActLock || o.Action == protocol.ActClose
 	switch {
 	case r.quick:
 		return errors.New(protocol.NotNow)
@@ -461,6 +467,9 @@ func (l *Lobby) rule(r *room, o *protocol.Order) error {
 			return errors.New(protocol.NotReady)
 		}
 		l.start(r)
+	case protocol.ActClose:
+		l.expel(r.owner, "")
+		l.dissolve(r, protocol.ClosedByOwner)
 	case protocol.ActRemove:
 		i := slices.IndexFunc(r.members, func(g *guest) bool { return g.id == o.Target && g != r.owner })
 		if i < 0 {
@@ -584,7 +593,7 @@ func (l *Lobby) mayOpen(g *guest) error {
 			neighbour = true
 		}
 	}
-	if free := l.cfg.Rooms - all; free <= 0 || neighbour && free < fewRooms {
+	if free := l.limit - all; free <= 0 || neighbour && free < fewRooms {
 		return errors.New(protocol.NoRooms)
 	}
 	return nil
@@ -681,10 +690,24 @@ func (l *Lobby) expel(g *guest, why string) {
 	l.leave(g)
 	g.tell(&protocol.Room{})
 	g.tell(l.list())
-	g.tell(&protocol.Notice{Text: why})
+	if why != "" {
+		g.tell(&protocol.Notice{Text: why})
+	}
+}
+
+func (l *Lobby) dissolve(r *room, why string) {
+	members := r.members
+	r.members = nil
+	l.close(r)
+	for _, g := range members {
+		l.expel(g, why)
+	}
 }
 
 func (l *Lobby) close(r *room) {
+	if r.closed {
+		return
+	}
 	r.closed = true
 	if r.stop != nil {
 		r.stop()
@@ -793,9 +816,7 @@ func (l *Lobby) over(r *room, err error) {
 		l.cfg.Log.Error("the game of a room failed", "room", r.id, "err", err)
 	}
 	if r.quick {
-		for _, g := range slices.Clone(r.members) {
-			l.expel(g, protocol.GameFailed)
-		}
+		l.dissolve(r, protocol.GameFailed)
 		return
 	}
 	l.show(r)
@@ -807,9 +828,9 @@ func (l *Lobby) over(r *room, err error) {
 	}
 }
 
-func (l *Lobby) stoodUp(g *guest, line *connection, m Match, why string) {
-	playing := g.line == line && g.room != nil && g.room.match == m
-	if playing && why == "" && !m.Alive() {
+func (l *Lobby) stoodUp(g *guest, line *connection, left *target, why string) {
+	playing := line.giveUp(left) && g.line == line && g.room != nil && g.room.match == left.match
+	if playing && why == "" && !left.match.Alive() {
 		g.ending = true
 		return
 	}

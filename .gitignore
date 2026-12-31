@@ -2,3 +2,7 @@
 .DS_Store
 .idea/
 /SECURITY.md
+/state/
+node_modules/
+/web/admin/dist/
+/web/admin/storybook-static/

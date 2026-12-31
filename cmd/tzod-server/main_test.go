@@ -77,7 +77,7 @@ func TestServerStopsAfterAFailure(t *testing.T) {
 }
 
 func TestModulesDoNotKnowEachOther(t *testing.T) {
-	modules := []string{"server", "lobby", "catalog"}
+	modules := []string{"server", "lobby", "catalog", "admin"}
 	for _, m := range modules {
 		files, err := filepath.Glob("../../internal/" + m + "/*.go")
 		if err != nil || len(files) == 0 {

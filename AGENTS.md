@@ -18,8 +18,12 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
   single generator of the original and its bots, which get stuck at corners, for the tests that compare with it.
 - The server moves the newest objects first, as the original does. This order decides matches.
 - Any change of the wire format changes `protocol.Version`.
-- `server`, `lobby` and `catalog` do not import each other: `cmd/tzod-server` connects them. The state of the lobby belongs
+- `server`, `lobby`, `catalog` and `admin` do not import each other: `cmd/tzod-server` connects them. The state of the lobby belongs
   to the goroutine of `Lobby.Run`, others change it only through `Lobby.do`, which must never wait for a player.
+- Addresses of players are personal data: only the admin page and the log may show them, never a message to players.
+- The path of the admin page is its only protection: it must not get to a log, to `Referer` or to an answer to others.
+- `web/admin` is written for Solid 2, which differs from Solid 1 and React: read
+  https://raw.githubusercontent.com/solidjs/solid/main/packages/solid/CHEATSHEET.md first. TypeScript stays at 6.
 - What only the owner of a tank needs is left out for other players in `Snapshot.For` and `BodiesFor`.
 - Numbers from a server are checked in `client/trust.go`: a bad server must not crash or hang the client.
 - Always compile scripts with `Engine.load`, call `Engine.charge` in functions that take much memory, and never give
@@ -30,6 +34,7 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
 
 ## How to check
 - `go test -race ./...` and `GOOS=js GOARCH=wasm go build -o /dev/null ./cmd/tzod`.
+- The admin page: `pnpm check` in `web/admin`, `pnpm storybook` shows its parts.
 - Tests of the prediction run the server and the client by ticks (`tickSession`), not by a real clock.
 - `internal/sim/original_test.go` compares with records of the C++ original. `tools/original/record.sh` makes them:
   `build` once, then `collisions`, `drive <map> <tanks> <seed> <default|heavy>`,

@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"tzod/internal/admin"
 	"tzod/internal/mapfile"
 	"tzod/internal/script"
 	"tzod/internal/server"
@@ -25,7 +26,8 @@ import (
 
 type options struct {
 	addr, health, web string
-	rooms             int
+	admin, state      string
+	rooms, mostRooms  int
 	access            server.Access
 }
 
@@ -41,6 +43,9 @@ func main() {
 	data := flag.String("data", "data", "directory with game data")
 	maps := flag.String("maps", "", "comma separated names of maps to play in turn, with -rooms for quick games")
 	flag.IntVar(&opt.rooms, "rooms", 0, "let players open so many rooms besides quick games, 0 is one game for everybody")
+	flag.IntVar(&opt.mostRooms, "max-rooms", 50, "the largest number of rooms that can be set on the admin page")
+	flag.StringVar(&opt.admin, "admin", "", "directory with the admin page, see tools/admin.sh; needs -rooms")
+	flag.StringVar(&opt.state, "state", "state", "directory where the server keeps the secret path of the admin page and its settings")
 	cfg := server.Config{Seed: rand.Uint32(), Log: slog.New(server.LimitLog(slog.Default().Handler()))}
 	flag.IntVar(&cfg.MaxPlayers, "players", 16, "maximum number of players")
 	flag.IntVar(&cfg.Bots, "bots", 0, "number of bots")
@@ -124,9 +129,23 @@ func run(opt options, data, maps string, cfg server.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if opt.rooms < 0 {
+		return errors.New("-rooms cannot be negative")
+	}
 	var play game
+	var store *admin.Store
 	var err error
-	if opt.rooms > 0 {
+	actions := server.Unlimited(cfg.Log)
+	opt.mostRooms = max(opt.mostRooms, opt.rooms)
+	if opt.admin != "" {
+		if store, err = openStore(opt, actions); err != nil {
+			return err
+		}
+		if opt.rooms, err = store.Rooms(opt.rooms, opt.mostRooms); err != nil {
+			slog.Warn("the saved number of rooms cannot be read", "err", err)
+		}
+	}
+	if opt.rooms > 0 || store != nil {
 		play, err = newRooms(opt, os.DirFS(data), maps, cfg)
 	} else {
 		play, err = newSingle(os.DirFS(data), maps, cfg)
@@ -152,7 +171,11 @@ func run(opt options, data, maps string, cfg server.Config) error {
 			mux.Handle("GET /"+file, files)
 		}
 	}
-	srv := server.NewHTTPServer(mux)
+	var pages http.Handler = mux
+	if r, ok := play.(rooms); ok && store != nil {
+		pages = withAdmin(opt, store, r.Lobby, entrance, actions, mux)
+	}
+	srv := server.NewHTTPServer(pages)
 	srv.ErrorLog = slog.NewLogLogger(cfg.Log.Handler(), slog.LevelWarn)
 	listener, err := net.Listen("tcp", opt.addr)
 	if err != nil {

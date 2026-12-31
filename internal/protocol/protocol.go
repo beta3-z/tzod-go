@@ -11,7 +11,7 @@ import (
 	"tzod/internal/sim"
 )
 
-const Version = 13
+const Version = 14
 
 type Message interface {
 	kind() byte
@@ -39,6 +39,7 @@ const (
 	kindProfile
 	kindWake
 	kindEcho
+	kindAnnouncement
 )
 
 type Challenge struct {
@@ -227,6 +228,8 @@ func Decode(data []byte) (Message, error) {
 		m = &Wake{}
 	case kindEcho:
 		m = &Echo{}
+	case kindAnnouncement:
+		m = &Announcement{}
 	case kindProfile:
 		m = &Profile{}
 	default:

@@ -181,6 +181,8 @@ func (v *visitor) leave() {
 
 func (v *visitor) mayTakeMap() bool { return v.entrance.maps.allow(v.from, time.Now()) }
 
+func (e *Entrance) Address(r *http.Request) string { return e.from(r).prefix.String() }
+
 func (e *Entrance) from(r *http.Request) place {
 	peer := addressOf(r.RemoteAddr)
 	if !e.trusts(peer) {

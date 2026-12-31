@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"tzod/internal/protocol"
@@ -13,6 +14,7 @@ import (
 
 const (
 	sendQueue               = 64
+	pingPause, pingTimeout  = 5 * time.Second, 10 * time.Second
 	joinTimeout             = 5 * time.Second
 	orderPause, orderFreely = 200 * time.Millisecond, 20
 )
@@ -22,6 +24,7 @@ type Line interface {
 	Write(ctx context.Context, data []byte) error
 	MayTakeMap() bool
 	Address() string
+	Ping(ctx context.Context) (time.Duration, error)
 }
 
 type target struct {
@@ -34,10 +37,11 @@ type connection struct {
 	out     chan []byte
 	moved   chan struct{}
 	quit    chan struct{}
+	ping    atomic.Int64
 
 	mu   sync.Mutex
 	why  string
-	want target
+	want *target
 	seat Seat
 }
 
@@ -73,25 +77,52 @@ func (c *connection) reason() string {
 }
 
 func (c *connection) place(m Match, hello protocol.Hello) {
+	var want *target
+	if m != nil {
+		want = &target{m, hello}
+	}
 	c.mu.Lock()
-	c.want = target{m, hello}
+	c.want = want
+	seat := c.seat
 	c.mu.Unlock()
+	if seat != nil {
+		seat.Leave()
+	}
 	select {
 	case c.moved <- struct{}{}:
 	default:
 	}
 }
 
-func (c *connection) wanted() target {
+func (c *connection) wanted() *target {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.want
 }
 
-func (c *connection) sit(s Seat) {
+func (c *connection) sit(s Seat, at *target) {
+	c.mu.Lock()
+	c.seat = s
+	late := c.want != at
+	c.mu.Unlock()
+	if late {
+		s.Leave()
+	}
+}
+
+func (c *connection) stand() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.seat = s
+	c.seat = nil
+}
+
+func (c *connection) giveUp(at *target) (wanted bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if wanted = c.want == at; wanted {
+		c.want = nil
+	}
+	return wanted
 }
 
 func (c *connection) current() Seat {
@@ -101,8 +132,6 @@ func (c *connection) current() Seat {
 }
 
 func (l *Lobby) Serve(ctx context.Context, hello protocol.Hello, line Line) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	c := newConnection(line.Address())
 	var g *guest
 	var refusal error
@@ -112,9 +141,12 @@ func (l *Lobby) Serve(ctx context.Context, hello protocol.Hello, line Line) erro
 	if refusal != nil {
 		return refusal
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	go c.measure(ctx, line)
 	read := make(chan struct{})
 	go func() {
 		defer close(read)
+		defer cancel()
 		defer c.dismiss("")
 		l.listen(ctx, g, c, line)
 	}()
@@ -129,6 +161,24 @@ func (l *Lobby) Serve(ctx context.Context, hello protocol.Hello, line Line) erro
 	cancel()
 	<-read
 	return nil
+}
+
+func (c *connection) measure(ctx context.Context, line Line) {
+	ticker := time.NewTicker(pingPause)
+	defer ticker.Stop()
+	for {
+		once, stop := context.WithTimeout(ctx, pingTimeout)
+		ping, err := line.Ping(once)
+		stop()
+		if err == nil {
+			c.ping.Store(int64(max(ping, 1)))
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 func (l *Lobby) listen(ctx context.Context, g *guest, c *connection, line Line) {
@@ -173,7 +223,7 @@ func logPanic(log *slog.Logger) {
 
 func (l *Lobby) talk(ctx context.Context, g *guest, c *connection, line Line) error {
 	defer logPanic(l.cfg.Log)
-	var in Match
+	var in *target
 	var frames <-chan []byte
 	for {
 		select {
@@ -191,17 +241,13 @@ func (l *Lobby) talk(ctx context.Context, g *guest, c *connection, line Line) er
 				continue
 			}
 			why, left := c.current().Reason(), in
-			c.sit(nil)
+			c.stand()
 			in, frames = nil, nil
 			l.outside(g, c, left, why)
 		case <-c.moved:
 		}
 		want := c.wanted()
-		if want.match == in {
-			continue
-		}
-		if in != nil {
-			c.current().Leave()
+		if want == in || in != nil {
 			continue
 		}
 		for len(c.out) > 0 {
@@ -213,19 +259,16 @@ func (l *Lobby) talk(ctx context.Context, g *guest, c *connection, line Line) er
 		s, err := want.match.Join(joining, want.hello, line.MayTakeMap)
 		stop()
 		if err != nil {
-			l.outside(g, c, want.match, "")
+			l.outside(g, c, want, "")
 			continue
 		}
-		c.sit(s)
-		in, frames = want.match, s.Out()
+		c.sit(s, want)
+		in, frames = want, s.Out()
 	}
 }
 
-func (l *Lobby) outside(g *guest, c *connection, left Match, why string) {
-	c.mu.Lock()
-	if c.want.match == left {
-		c.want = target{}
+func (l *Lobby) outside(g *guest, c *connection, left *target, why string) {
+	if l.do(func() { l.stoodUp(g, c, left, why) }) != nil {
+		c.dismiss(protocol.LobbyClosed)
 	}
-	c.mu.Unlock()
-	l.do(func() { l.stoodUp(g, c, left, why) })
 }

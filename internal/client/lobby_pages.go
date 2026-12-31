@@ -70,6 +70,37 @@ func (s *shell) lockedPage(l *lobbyState) {
 	}
 }
 
+func drawNews(dst *ebiten.Image, assets *assets, text string) {
+	size := dst.Bounds().Size()
+	r := rect{8, float32(size.Y) - 24, float32(size.X) - 16, 22}
+	fillRect(dst, r, uiField)
+	strokeRect(dst, r, uiChosen)
+	drawText(dst, assets.sprites.get("font_small"), assets.trf("Message of the server: %s", text), r.x+r.w/2, r.y+5, alignCenter, tint{1, 0.9, 0.5, 1})
+}
+
+func (s *shell) closePage() {
+	a := s.a
+	_, leave := s.head(s.tr("Close the room"))
+	back := (*shell).lobbyPage
+	if a.game != nil {
+		back = (*shell).pausePage
+	}
+	l := a.lobby
+	if leave || l == nil || l.room == nil || l.room.Owner != l.me {
+		a.open(back)
+		return
+	}
+	const w, h = 460, 130
+	r := rect{(s.width - w) / 2, (s.height - h) / 2, w, h}
+	s.panel(r)
+	s.title(r.x+w/2, r.y+18, s.tr("Close the room for everybody?"), alignCenter)
+	s.label(r.x+w/2, r.y+48, s.tr("The game ends, the players return to the list of rooms"), alignCenter, fade(0.8))
+	if s.bigButton(rect{r.x + w/2 - 80, r.y + h - 48, 160, 34}, s.tr("Close"), true, "") {
+		a.order(protocol.Order{Action: protocol.ActClose})
+		a.open(back)
+	}
+}
+
 func (s *shell) peoplePage() {
 	a := s.a
 	area, leave := s.head(s.tr("Players of the room"))
@@ -204,7 +235,7 @@ func (s *shell) roomPage(l *lobbyState) {
 	owner := r.Owner == l.me
 	side := rect{area.x + area.w - lobbySide - 40, area.y, lobbySide + 40, area.h}
 	s.panel(side)
-	s.roomSettings(l, rect{side.x + 14, side.y + 12, side.w - 28, side.h - 24}, owner && !r.Playing && !r.Quick)
+	s.roomSettings(l, rect{side.x + 14, side.y + 12, side.w - 28, side.h - 24}, owner)
 	s.roomMembers(l, rect{area.x, area.y, area.w - side.w - 16, area.h}, owner)
 }
 
@@ -217,7 +248,8 @@ func ownerOf(r *protocol.Room) string {
 	return "?"
 }
 
-func (s *shell) roomSettings(l *lobbyState, r rect, mine bool) {
+func (s *shell) roomSettings(l *lobbyState, r rect, owner bool) {
+	mine := owner && !l.room.Playing
 	d := &l.draft
 	x, y := r.x, r.y
 	name := l.mapName(d.Map)
@@ -289,6 +321,9 @@ func (s *shell) roomSettings(l *lobbyState, r rect, mine bool) {
 	place = line(s.tr("Password"))
 	if !mine {
 		s.label(place.x+place.w/2, place.y+6, s.tr(yesNo(l.room.Locked)), alignCenter, fade(0.8))
+		if owner {
+			s.closeButton(rect{x, y + 6, r.w, 28})
+		}
 		return
 	}
 	if l.room.Locked {
@@ -302,9 +337,18 @@ func (s *shell) roomSettings(l *lobbyState, r rect, mine bool) {
 		s.focus = ""
 	}
 	s.field(lockField, place, &l.lock, protocol.MaxRoomPassword)
-	if s.button(rect{x, y + 6, r.w, 28}, s.tr("Reset the room"), false, s.tr("Usual settings, no password and no teams")) {
+	half := (r.w - 8) / 2
+	s.closeButton(rect{x + half + 8, y + 6, half, 28})
+	if s.button(rect{x, y + 6, half, 28}, s.tr("Reset the room"), false, s.tr("Usual settings, no password and no teams")) {
 		s.focus = ""
 		s.a.resetRoom()
+	}
+}
+
+func (s *shell) closeButton(r rect) {
+	if s.button(r, s.tr("Close the room"), false, s.tr("Close the room for everybody?")) {
+		s.focus = ""
+		s.a.open((*shell).closePage)
 	}
 }
 

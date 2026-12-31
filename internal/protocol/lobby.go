@@ -19,6 +19,11 @@ const (
 	OtherPlace  = "you have joined from another place"
 	LobbyClosed = "the server is closing"
 
+	ClosedByOwner  = "the owner has closed the room"
+	ClosedByAdmin  = "the administrator has closed the room"
+	RemovedByAdmin = "the administrator has removed you from the server"
+	NobodyNew      = "the server accepts nobody new now, try again later"
+
 	RoomLocked   = "the password of the room is wrong"
 	TooManyTries = "too many wrong passwords, try again later"
 
@@ -26,6 +31,7 @@ const (
 	marksNickRoom = 18
 
 	MaxRoomPassword = 32
+	MaxAnnouncement = 90
 )
 
 type Action byte
@@ -44,6 +50,7 @@ const (
 	ActLock
 	ActReset
 	ActHere
+	ActClose
 )
 
 type Session struct {
@@ -109,6 +116,10 @@ type Notice struct {
 	Text string
 }
 
+type Announcement struct {
+	Text string
+}
+
 type Order struct {
 	Action   Action
 	Target   uint32
@@ -150,15 +161,16 @@ func Marked(nick string, guest uint32) string {
 	return fmt.Sprintf("%s #%04X", CleanText(nick, marksNickRoom), guest)
 }
 
-func (*Session) kind() byte { return kindSession }
-func (*Rooms) kind() byte   { return kindRooms }
-func (*Room) kind() byte    { return kindRoom }
-func (*Outside) kind() byte { return kindOutside }
-func (*Notice) kind() byte  { return kindNotice }
-func (*Order) kind() byte   { return kindOrder }
-func (*Profile) kind() byte { return kindProfile }
-func (*Wake) kind() byte    { return kindWake }
-func (*Echo) kind() byte    { return kindEcho }
+func (*Session) kind() byte      { return kindSession }
+func (*Rooms) kind() byte        { return kindRooms }
+func (*Room) kind() byte         { return kindRoom }
+func (*Outside) kind() byte      { return kindOutside }
+func (*Notice) kind() byte       { return kindNotice }
+func (*Order) kind() byte        { return kindOrder }
+func (*Profile) kind() byte      { return kindProfile }
+func (*Announcement) kind() byte { return kindAnnouncement }
+func (*Wake) kind() byte         { return kindWake }
+func (*Echo) kind() byte         { return kindEcho }
 
 func (m *Wake) append(b []byte) []byte { return le.AppendUint16(b, m.Seconds) }
 func (m *Wake) read(r *reader)         { m.Seconds = r.uint16() }
@@ -231,6 +243,9 @@ func (m *Outside) read(r *reader)         { m.Reason = r.string() }
 
 func (m *Notice) append(b []byte) []byte { return appendString(b, m.Text) }
 func (m *Notice) read(r *reader)         { m.Text = r.string() }
+
+func (m *Announcement) append(b []byte) []byte { return appendString(b, m.Text) }
+func (m *Announcement) read(r *reader)         { m.Text = r.string() }
 
 func (m *Order) append(b []byte) []byte {
 	return appendSettings(appendString(appendBool(le.AppendUint32(append(b, byte(m.Action)), m.Target), m.On), m.Password), m.Settings)

@@ -46,6 +46,7 @@ func samples() []Message {
 		&Room{},
 		&Outside{Reason: Idle},
 		&Notice{Text: RoomFull},
+		&Announcement{Text: "Перезапуск"},
 		&Order{Action: ActChange, Target: 5, On: true, Password: "secret", Settings: settings},
 		&Profile{Nick: "a", Class: "heavy", Skin: "red"},
 		&Wake{Seconds: 60},

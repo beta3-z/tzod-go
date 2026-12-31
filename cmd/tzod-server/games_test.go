@@ -188,3 +188,21 @@ func TestReadyMapsArePlayedAtTheSameTime(t *testing.T) {
 		until(p, "game", func(s *protocol.Snapshot) bool { return s.Tick > 60 })
 	}
 }
+
+func TestReasonOfTheEndReachesThePlayer(t *testing.T) {
+	t.Parallel()
+	url := openRooms(t, server.Config{}, 0)
+	for range 40 {
+		first := arrive(t, url, protocol.Hello{Nick: "First"})
+		second := arrive(t, url, protocol.Hello{Nick: "Second", Token: first.First.(*protocol.Session).Token})
+		for {
+			if _, err := first.Read(first.ctx); err != nil {
+				if !strings.Contains(err.Error(), protocol.OtherPlace) {
+					t.Fatalf("got %v", err)
+				}
+				break
+			}
+		}
+		second.Close()
+	}
+}
