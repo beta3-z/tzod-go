@@ -6,7 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
-	"net/http"
+	"runtime/debug"
 	"strings"
 	"time"
 	"unicode"
@@ -26,33 +26,7 @@ const (
 	guessDelay       = time.Second
 )
 
-func Handler(m *Match) http.Handler {
-	mux := http.NewServeMux()
-	connections := newGate(m.cfg.MaxPlayers + spareConnections)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("GET /ws", func(w http.ResponseWriter, r *http.Request) {
-		joined, leave, ok := connections.enter(r.RemoteAddr)
-		if !ok {
-			http.Error(w, "too many connections", http.StatusServiceUnavailable)
-			return
-		}
-		defer leave()
-		ws, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer ws.CloseNow()
-		ws.SetReadLimit(maxClientMessage)
-		if err := serve(r.Context(), m, ws, joined, m.cfg.Log.With("remote", r.RemoteAddr)); err != nil {
-			ws.Close(websocket.StatusPolicyViolation, err.Error())
-		}
-	})
-	return mux
-}
-
-func serve(ctx context.Context, m *Match, ws *websocket.Conn, joined func(), log *slog.Logger) error {
+func serve(ctx context.Context, m *Match, ws *websocket.Conn, v *visitor, log *slog.Logger) error {
 	challenge := &protocol.Challenge{Version: protocol.Version, Locked: m.key != nil}
 	rand.Read(challenge.Nonce[:])
 	if err := write(ctx, ws, protocol.Encode(challenge)); err != nil {
@@ -77,33 +51,21 @@ func serve(ctx context.Context, m *Match, ws *websocket.Conn, joined func(), log
 		}
 		return errors.New(protocol.WrongPassword)
 	}
-	hello.Nick = cleanNick(hello.Nick)
-
+	if !v.sit() {
+		return errors.New(protocol.Crowded)
+	}
 	c := newClient(*hello)
+	c.mayTakeMap = v.mayTakeMap
 	if err := m.join(ctx, c); err != nil {
 		return err
 	}
-	joined()
-	log.Info("player joined", "nick", hello.Nick)
-	defer log.Info("player left", "nick", hello.Nick)
+	log.Info("player joined", "nick", c.hello.Nick)
+	defer log.Info("player left", "nick", c.hello.Nick)
 
 	readerDone := make(chan struct{})
 	go func() {
 		defer close(readerDone)
-		defer c.leave()
-		flow := bucket{rate: messageRate, burst: messageBurst}
-		for {
-			if wait := flow.delay(time.Now()); wait > 0 {
-				time.Sleep(wait)
-			}
-			msg, err := read(ctx, ws, idleTimeout)
-			if err != nil {
-				return
-			}
-			if !c.handle(msg) {
-				return
-			}
-		}
+		c.listen(log, func() (protocol.Message, error) { return read(ctx, ws, idleTimeout) })
 	}()
 
 	for data := range c.out {
@@ -115,9 +77,28 @@ func serve(ctx context.Context, m *Match, ws *websocket.Conn, joined func(), log
 	const goodbye = time.Second
 	timer := time.AfterFunc(goodbye, func() { ws.CloseNow() })
 	defer timer.Stop()
-	ws.Close(websocket.StatusGoingAway, "disconnected by the server")
+	ws.Close(websocket.StatusGoingAway, cmp.Or(c.reason(), "disconnected by the server"))
 	<-readerDone
 	return nil
+}
+
+func (c *client) listen(log *slog.Logger, next func() (protocol.Message, error)) {
+	defer c.leave()
+	defer func() {
+		if reason := recover(); reason != nil {
+			log.Error("the connection failed", "err", reason, "stack", string(debug.Stack()))
+		}
+	}()
+	flow := bucket{rate: messageRate, burst: messageBurst}
+	for {
+		if wait := flow.delay(time.Now()); wait > 0 {
+			time.Sleep(wait)
+		}
+		msg, err := next()
+		if err != nil || !c.handle(msg) {
+			return
+		}
+	}
 }
 
 func (c *client) handle(msg protocol.Message) bool {

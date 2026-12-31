@@ -60,6 +60,23 @@ The game asks for it on the page "Join a server", and "Host a server" has a fiel
 and not saved, but the connection is not encrypted: others in the same network can read the chat. A short password can be
 guessed from what they record. For a public server put a proxy with HTTPS before it and join by `wss://`.
 
+Behind a proxy on the same computer:
+
+```bash
+go run ./cmd/tzod-server -addr localhost:8080 -proxy 127.0.0.1,::1 -health localhost:8081 -idle 5m
+```
+
+- `-proxy`: addresses or networks of your proxies. Only they may tell the address of a player in `X-Forwarded-For`. The
+  proxy must replace this header or add the address of the player to its end, never pass it on as it came.
+- `-health`: a separate address for `/healthz`. It answers 204 while the match runs, else 503. Do not open it to players.
+- `-idle`: disconnects players who do nothing for so long. It is off by default, so set it for a public server.
+- `-per-address`: how many players may join from one address, 4 by default. Players on the computer of the server are not
+  counted when there is no proxy. People behind one router, in a dormitory or at a mobile operator can share an address:
+  raise the number if they are refused, 0 is no limit.
+- `-heavy=false`: forbids the heavy tank.
+
+If the match fails, the server writes the reason to the log and ends with an error, so let a service manager start it again.
+
 Lua mods and scenarios: `-script mod.lua` and `-scenario "campaign/Battle City.lua"`.
 
 ## Browser

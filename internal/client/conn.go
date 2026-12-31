@@ -74,9 +74,9 @@ func normalizeAddress(s string) string {
 	return "ws://" + s + "/ws"
 }
 
-func connect(url, password string, hello protocol.Hello, network Network) *link {
+func connect(url, password string, hello protocol.Hello, network Network, pause time.Duration) *link {
 	ctx, cancel := context.WithCancel(context.Background())
-	return newLink(ctx, cancel, nil, network, func(ctx context.Context) (transport, error) {
+	return newLink(ctx, cancel, nil, network, pause, func(ctx context.Context) (transport, error) {
 		conn, err := netclient.Dial(ctx, url, password, hello)
 		if err != nil {
 			return nil, err
@@ -98,7 +98,7 @@ func host(cfg server.Config, addr string, hello protocol.Hello, network Network)
 		}
 	}
 	go match.Run(ctx)
-	return newLink(ctx, cancel, match, network, func(ctx context.Context) (transport, error) {
+	return newLink(ctx, cancel, match, network, 0, func(ctx context.Context) (transport, error) {
 		conn, err := match.Connect(ctx, hello)
 		if err != nil {
 			return nil, err
@@ -107,12 +107,17 @@ func host(cfg server.Config, addr string, hello protocol.Hello, network Network)
 	}), nil
 }
 
-func newLink(ctx context.Context, cancel context.CancelFunc, match *server.Match, network Network, dial func(context.Context) (transport, error)) *link {
+func newLink(ctx context.Context, cancel context.CancelFunc, match *server.Match, network Network, pause time.Duration, dial func(context.Context) (transport, error)) *link {
 	l := &link{in: make(chan protocol.Message, 256), out: make(chan protocol.Message, 64), cancel: cancel, match: match}
 	go func() {
 		defer close(l.in)
 		defer cancel()
-		l.err = l.run(ctx, network, dial)
+		select {
+		case <-time.After(pause):
+			l.err = l.run(ctx, network, dial)
+		case <-ctx.Done():
+			l.err = ctx.Err()
+		}
 	}()
 	return l
 }
@@ -175,6 +180,15 @@ func (l *link) run(ctx context.Context, network Network, dial func(context.Conte
 		}
 	}
 }
+
+func rejoinPause(err error, attempt int) time.Duration {
+	if busy, ok := errors.AsType[netclient.Busy](err); ok {
+		return busy.Wait
+	}
+	return time.Duration(attempt-1) * 2 * time.Second
+}
+
+func (l *link) dismissed() bool { return l.err != nil && l.err.Error() == protocol.Idle }
 
 func (l *link) send(m protocol.Message) {
 	select {

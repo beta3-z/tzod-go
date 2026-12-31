@@ -1,13 +1,17 @@
 package client
 
 import (
+	"context"
 	"crypto/sha256"
+	"errors"
 	"io/fs"
 	"math"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -209,6 +213,75 @@ func TestUsualMapsArePossible(t *testing.T) {
 		}
 		if _, err := newGame(a, w, 0); err != nil {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestIdlePlayerDoesNotComeBack(t *testing.T) {
+	v := newVisitor(t)
+	a := v.a
+	address := serveGame(t, server.Config{Maps: []server.MapFile{{Name: "arena", Data: arena(t, "a")}}, MaxPlayers: 4, IdleLimit: time.Second})
+	a.join(address)
+	v.wait("game", func() bool { return a.game != nil })
+	v.wait("end", func() bool { return a.link == nil || a.retries > 0 })
+	if a.retries > 0 || !strings.Contains(a.notice, protocol.Idle) {
+		t.Errorf("attempt %d, notice %q", a.retries, a.notice)
+	}
+}
+
+func TestBusyServerIsNotHurried(t *testing.T) {
+	v := newVisitor(t)
+	a := v.a
+	match, err := server.NewMatch(server.Config{Maps: []server.MapFile{{Name: "arena", Data: arena(t, "a")}}, MaxPlayers: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	go match.Run(ctx)
+	var mu sync.Mutex
+	var refusals []time.Time
+	busy := false
+	inner := server.Handler(match)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		if busy {
+			refusals = append(refusals, time.Now())
+			mu.Unlock()
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		mu.Unlock()
+		inner.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	a.join("ws" + strings.TrimPrefix(srv.URL, "http") + "/ws")
+	v.wait("game", func() bool { return a.game != nil })
+	mu.Lock()
+	busy = true
+	mu.Unlock()
+	stop()
+	v.wait("end of attempts", func() bool { return a.link == nil })
+	mu.Lock()
+	defer mu.Unlock()
+	if len(refusals) != 3 {
+		t.Fatalf("%d attempts", len(refusals))
+	}
+	for i := 1; i < len(refusals); i++ {
+		if d := refusals[i].Sub(refusals[i-1]); d < 900*time.Millisecond {
+			t.Errorf("attempt %d comes after %v", i+1, d)
+		}
+	}
+	if !strings.Contains(a.notice, protocol.Busy) {
+		t.Errorf("notice %q", a.notice)
+	}
+}
+
+func TestPauseBeforeTheNextAttempt(t *testing.T) {
+	lost := errors.New("lost")
+	for attempt, want := range []time.Duration{0, 2 * time.Second, 4 * time.Second} {
+		if got := rejoinPause(lost, attempt+1); got != want {
+			t.Errorf("attempt %d waits for %v", attempt+1, got)
 		}
 	}
 }

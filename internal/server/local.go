@@ -14,7 +14,6 @@ type LocalConn struct {
 }
 
 func (m *Match) Connect(ctx context.Context, hello protocol.Hello) (*LocalConn, error) {
-	hello.Nick = cleanNick(hello.Nick)
 	c := newClient(hello)
 	if err := m.join(ctx, c); err != nil {
 		return nil, err

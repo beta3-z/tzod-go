@@ -55,7 +55,10 @@ type tankClass struct {
 	maxSpeed              float32
 }
 
-const DefaultTankClass = "default"
+const (
+	DefaultTankClass = "default"
+	HeavyTankClass   = "heavy"
+)
 
 var tankClasses = map[string]tankClass{
 	DefaultTankClass: {
@@ -66,7 +69,7 @@ var tankClasses = map[string]tankClass{
 		viscX: 2, viscY: 2.5,
 		maxRotSpeed: 3.4, maxSpeed: 200,
 	},
-	"heavy": {
+	HeavyTankClass: {
 		health: 600, percussion: 1.5, fragility: 0.8,
 		length: 40, width: 40,
 		mass: 2, inertia: 1000,

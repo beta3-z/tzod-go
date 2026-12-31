@@ -228,12 +228,14 @@ func (a *app) hello() protocol.Hello {
 	return protocol.Hello{Nick: a.set.Nick, Class: a.set.Class, Skin: a.set.Skin, Team: uint8(a.set.Team)}
 }
 
-func (a *app) join(address string) {
+func (a *app) join(address string) { a.joinAfter(address, 0) }
+
+func (a *app) joinAfter(address string, pause time.Duration) {
 	a.leave("")
 	a.open((*shell).waitPage)
 	a.server = address
 	a.notice = a.assets.trf("Connecting to %s", address)
-	a.link = connect(normalizeAddress(address), a.passwords[address], a.hello(), a.opt.Network)
+	a.link = connect(normalizeAddress(address), a.passwords[address], a.hello(), a.opt.Network, pause)
 }
 
 func (a *app) start(addr string) {
@@ -428,9 +430,9 @@ func (a *app) receive() {
 		case m, ok := <-a.link.in:
 			if !ok {
 				const maxRetries = 3
-				if server := a.server; server != "" && a.retries < maxRetries && (a.game != nil || a.retries > 0) {
+				if server := a.server; server != "" && a.retries < maxRetries && !a.link.dismissed() && (a.game != nil || a.retries > 0) {
 					retries := a.retries + 1
-					a.join(server)
+					a.joinAfter(server, rejoinPause(a.link.err, retries))
 					a.retries = retries
 					a.notice = a.assets.trf("Connection lost, attempt %d of %d", retries, maxRetries)
 					return

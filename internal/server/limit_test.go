@@ -4,6 +4,7 @@ import (
 	"github.com/coder/websocket"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"slices"
 	"testing"
@@ -45,11 +46,10 @@ func TestSpectatorChat(t *testing.T) {
 
 func TestSilentConnectionsAreLimited(t *testing.T) {
 	t.Parallel()
-	const players = 2
-	s := start(t, players)
+	s := start(t, 2)
 	ctx := testContext(t)
 	var open []*websocket.Conn
-	for range players + spareConnections {
+	for range maxWaiting {
 		ws, _, err := websocket.Dial(ctx, s.url, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -73,53 +73,45 @@ func TestSilentConnectionsAreLimited(t *testing.T) {
 }
 
 func TestGateCountsAddresses(t *testing.T) {
-	g := newGate(100)
+	const each = 8
+	g := newGate(3*each, each)
 	var leaves []func()
-	enter := func(remote string, want bool) {
+	enter := func(address string, want bool) {
 		t.Helper()
-		_, leave, ok := g.enter(remote)
+		leave, ok := g.enter(placeOf(netip.MustParseAddr(address)))
 		if ok != want {
-			t.Errorf("%s: got %v", remote, ok)
+			t.Errorf("%s: got %v", address, ok)
 		}
 		if ok {
 			leaves = append(leaves, leave)
 		}
 	}
-	for range maxPerAddress {
-		enter("192.0.2.1:1000", true)
-		enter("[2001:db8:1:2::5]:1000", true)
+	for range each {
+		enter("192.0.2.1", true)
+		enter("2001:db8:1:2::5", true)
 	}
-	enter("192.0.2.1:2000", false)
-	enter("[::ffff:192.0.2.1]:2000", false)
-	enter("[2001:db8:1:2::6]:2000", false)
-	enter("192.0.2.2:1000", true)
-	enter("[2001:db8:1:3::5]:1000", true)
-	for range maxPerAddress + 1 {
-		enter("127.0.0.1:1000", true)
-	}
+	enter("192.0.2.1", false)
+	enter("::ffff:192.0.2.1", false)
+	enter("2001:db8:1:2::6", false)
+	enter("192.0.2.2", true)
+	enter("2001:db8:1:3::5", true)
 	leaves[0]()
 	leaves[0]()
-	enter("192.0.2.1:3000", true)
-	enter("192.0.2.1:3000", false)
+	enter("192.0.2.1", true)
+	enter("192.0.2.1", false)
+	for range each - 2 {
+		leave, ok := g.enter(place{free: true})
+		if !ok {
+			t.Fatal("this computer is refused")
+		}
+		leaves = append(leaves, leave)
+	}
+	enter("192.0.2.3", false)
 	for _, leave := range leaves {
 		leave()
 	}
 	if g.total != 0 || len(g.byAddress) != 0 {
 		t.Errorf("%d connections and %d addresses are left", g.total, len(g.byAddress))
-	}
-}
-
-func TestManyPlayersShareAnAddress(t *testing.T) {
-	g := newGate(16)
-	for i := range 16 {
-		joined, _, ok := g.enter("192.0.2.1:1000")
-		if !ok {
-			t.Fatalf("player %d is refused", i+1)
-		}
-		joined()
-	}
-	if _, _, ok := g.enter("192.0.2.2:1000"); ok {
-		t.Error("the common limit does not work")
 	}
 }
 

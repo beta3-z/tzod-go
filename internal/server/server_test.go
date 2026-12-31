@@ -40,6 +40,11 @@ func start(t *testing.T, maxPlayers int) testServer {
 
 func startConfig(t *testing.T, cfg Config) testServer {
 	t.Helper()
+	return startEntrance(t, cfg, NewEntrance(Access{}))
+}
+
+func startEntrance(t *testing.T, cfg Config, e *Entrance) testServer {
+	t.Helper()
 	m, err := NewMatch(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +55,7 @@ func startConfig(t *testing.T, cfg Config) testServer {
 		defer close(done)
 		m.Run(ctx)
 	}()
-	srv := httptest.NewServer(Handler(m))
+	srv := httptest.NewServer(e.Handler(m))
 	t.Cleanup(func() {
 		cancel()
 		<-done

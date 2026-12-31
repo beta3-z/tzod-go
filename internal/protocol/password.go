@@ -6,7 +6,12 @@ import (
 	"crypto/sha256"
 )
 
-const WrongPassword = "wrong password"
+const (
+	WrongPassword = "wrong password"
+	Crowded       = "too many players from your address"
+	Idle          = "you did nothing for too long"
+	Busy          = "the server is busy, try again later"
+)
 
 type Key []byte
 

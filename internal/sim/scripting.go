@@ -354,6 +354,12 @@ func (w *World) SetClass(name string, c TankClass) error {
 	return nil
 }
 
+func (w *World) HasClass(name string) bool {
+	_, own := w.classes[name]
+	_, usual := tankClasses[name]
+	return own || usual
+}
+
 func (w *World) class(name string) tankClass {
 	if c, ok := w.classes[name]; ok {
 		return c

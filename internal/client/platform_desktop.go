@@ -7,10 +7,8 @@ import (
 	"errors"
 	"io/fs"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
-	"time"
 
 	"tzod/internal/server"
 )
@@ -22,8 +20,9 @@ func listen(ctx context.Context, match *server.Match, addr string) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: server.Handler(match), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
-	go srv.Serve(listener)
+	entrance := server.NewEntrance(server.Access{SeatsPerAddress: server.UnlimitedSeats})
+	srv := server.NewHTTPServer(entrance.Handler(match))
+	go srv.Serve(entrance.Listener(listener))
 	context.AfterFunc(ctx, func() { srv.Close() })
 	return nil
 }

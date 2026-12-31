@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -14,14 +17,30 @@ var ErrLocked = errors.New("the server needs a password")
 
 const maxMessage = 4 << 20
 
+type Busy struct{ Wait time.Duration }
+
+func (Busy) Error() string { return protocol.Busy }
+
+func waitOf(header string) time.Duration {
+	const usual, most = 5, 30
+	seconds, err := strconv.Atoi(header)
+	if err != nil {
+		seconds = usual
+	}
+	return time.Duration(min(max(seconds, 1), most)) * time.Second
+}
+
 type Conn struct {
 	ws      *websocket.Conn
 	Welcome *protocol.Welcome
 }
 
 func Dial(ctx context.Context, url, password string, hello protocol.Hello) (*Conn, error) {
-	ws, _, err := websocket.Dial(ctx, url, nil)
+	ws, answer, err := websocket.Dial(ctx, url, nil)
 	if err != nil {
+		if answer != nil && (answer.StatusCode == http.StatusTooManyRequests || answer.StatusCode == http.StatusServiceUnavailable) {
+			return nil, Busy{waitOf(answer.Header.Get("Retry-After"))}
+		}
 		return nil, err
 	}
 	ws.SetReadLimit(maxMessage)
@@ -29,8 +48,8 @@ func Dial(ctx context.Context, url, password string, hello protocol.Hello) (*Con
 	if err := c.join(ctx, password, hello); err != nil {
 		ws.CloseNow()
 		if e, ok := errors.AsType[websocket.CloseError](err); ok {
-			if e.Reason == protocol.WrongPassword {
-				return nil, errors.New(protocol.WrongPassword)
+			if e.Reason == protocol.WrongPassword || e.Reason == protocol.Crowded {
+				return nil, errors.New(e.Reason)
 			}
 			return nil, fmt.Errorf("server refused: %s", e.Reason)
 		}

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"math"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,7 @@ const (
 	sendQueue     = 128
 	pingsEvery    = sim.TickRate
 	mostPing      = 999
+	stalledAfter  = 5 * time.Second
 )
 
 var (
@@ -57,6 +59,8 @@ type Config struct {
 	StartScenario func() (Scenario, error)
 	MaxPlayers    int
 	Password      string
+	NoHeavy       bool
+	IdleLimit     time.Duration
 	Bots          int
 	Difficulty    sim.Difficulty
 	Roster        []Bot
@@ -93,13 +97,21 @@ type client struct {
 	chat   []string
 	talk   bucket
 	asked  [32]byte
+	deeds  sim.Control
+	active bool
+	why    string
 
-	player  *sim.Player
-	applied protocol.Input
-	mapSent bool
+	mayTakeMap func() bool
+
+	player   *sim.Player
+	applied  protocol.Input
+	mapSent  bool
+	idle     int
+	finished bool
 }
 
 func newClient(hello protocol.Hello) *client {
+	hello.Nick, hello.Skin = cleanNick(hello.Nick), cleanText(hello.Skin, maxNick)
 	return &client{hello: hello, out: make(chan []byte, sendQueue), quit: make(chan struct{}), talk: bucket{rate: chatRate, burst: chatBurst}}
 }
 
@@ -107,12 +119,21 @@ func (c *client) addInput(in protocol.Input) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.inputs.Add(in)
+	deeds := in.Control
+	deeds.WeaponAngle, deeds.RotateWeapon = 0, false
+	if deeds != c.deeds {
+		c.deeds, c.active = deeds, true
+	}
 }
 
 func (c *client) nextInput() protocol.Input {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.applied = c.inputs.Next()
+	c.idle++
+	if c.active {
+		c.idle, c.active = 0, false
+	}
 	return c.applied
 }
 
@@ -128,6 +149,7 @@ func (c *client) addChat(text string) {
 	defer c.mu.Unlock()
 	if len(c.chat) < maxWaiting && c.talk.allow(time.Now()) {
 		c.chat = append(c.chat, text)
+		c.active = true
 	}
 }
 
@@ -159,6 +181,7 @@ type Match struct {
 	hashes [][32]byte
 	mapNow int
 	paused atomic.Bool
+	beat   atomic.Int64
 
 	clients []*client
 	joins   chan joinRequest
@@ -287,9 +310,17 @@ func (m *Match) enter(w *sim.World) {
 	m.playersDirty = true
 }
 
+func (m *Match) classFor(c *client) string {
+	class := c.hello.Class
+	if !m.world.HasClass(class) || m.cfg.NoHeavy && class == sim.HeavyTankClass {
+		return sim.DefaultTankClass
+	}
+	return class
+}
+
 func (m *Match) addPlayer(c *client) {
 	if m.scenario == nil {
-		c.player = m.world.AddPlayer(c.hello.Nick, c.hello.Class, c.hello.Skin, int(c.hello.Team))
+		c.player = m.world.AddPlayer(c.hello.Nick, m.classFor(c), c.hello.Skin, int(c.hello.Team))
 		return
 	}
 	var sample *sim.Player
@@ -312,20 +343,52 @@ func (m *Match) addPlayer(c *client) {
 
 func (m *Match) SetPaused(paused bool) { m.paused.Store(paused) }
 
-func (m *Match) Run(ctx context.Context) {
+func (m *Match) Alive() bool {
+	select {
+	case <-m.ended:
+		return false
+	default:
+		return time.Since(time.Unix(0, m.beat.Load())) < stalledAfter
+	}
+}
+
+func (m *Match) Run(ctx context.Context) (err error) {
 	defer func() {
-		close(m.ended)
-		for _, c := range m.clients {
-			close(c.out)
+		if reason := recover(); reason != nil {
+			err = fmt.Errorf("the match failed: %v", reason)
+			m.cfg.Log.Error("the match failed", "err", reason, "stack", string(debug.Stack()))
 		}
-		if m.scripts != nil {
-			m.scripts.Close()
+		if failure := m.close(); err == nil {
+			err = failure
 		}
 	}()
+	m.loop(ctx)
+	return nil
+}
+
+func (m *Match) close() (err error) {
+	defer func() {
+		if reason := recover(); reason != nil {
+			err = fmt.Errorf("the scripts failed to close: %v", reason)
+			m.cfg.Log.Error("the scripts failed to close", "err", reason, "stack", string(debug.Stack()))
+		}
+	}()
+	close(m.ended)
+	for _, c := range m.clients {
+		c.finish()
+	}
+	if m.scripts != nil {
+		m.scripts.Close()
+	}
+	return nil
+}
+
+func (m *Match) loop(ctx context.Context) {
 	const tick = time.Second / sim.TickRate
 	ticker := time.NewTicker(tick)
 	defer ticker.Stop()
 	next := time.Now().Add(tick)
+	m.beat.Store(time.Now().UnixNano())
 	for {
 		select {
 		case <-ctx.Done():
@@ -333,6 +396,7 @@ func (m *Match) Run(ctx context.Context) {
 		case r := <-m.joins:
 			r.result <- m.addClient(r.client)
 		case <-ticker.C:
+			m.beat.Store(time.Now().UnixNano())
 			for range maxCatchUp {
 				if time.Until(next) > 0 {
 					break
@@ -351,11 +415,21 @@ func (m *Match) join(ctx context.Context, c *client) error {
 	r := joinRequest{client: c, result: make(chan error, 1)}
 	select {
 	case m.joins <- r:
-		return <-r.result
 	case <-m.ended:
 		return errEnded
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+	select {
+	case err := <-r.result:
+		return err
+	case <-m.ended:
+	}
+	select {
+	case err := <-r.result:
+		return err
+	default:
+		return errEnded
 	}
 }
 
@@ -385,6 +459,10 @@ func (m *Match) sendMap(c *client) {
 	}
 	file, hash := m.mapFile()
 	if asked != hash {
+		return
+	}
+	if c.mayTakeMap != nil && !c.mayTakeMap() {
+		c.askMap(asked)
 		return
 	}
 	c.mapSent = true
@@ -434,6 +512,7 @@ func (m *Match) sendWelcome(c *client) {
 }
 
 func (m *Match) step() {
+	m.dismissIdle()
 	m.dropClients()
 	if len(m.clients) == 0 || m.paused.Load() {
 		return
@@ -544,6 +623,15 @@ func (m *Match) collect() {
 	}
 }
 
+func (m *Match) dismissIdle() {
+	limit := int(m.cfg.IdleLimit.Seconds() * sim.TickRate)
+	for _, c := range m.clients {
+		if limit > 0 && c.idle >= limit {
+			c.dismiss(protocol.Idle)
+		}
+	}
+}
+
 func (m *Match) dropClients() {
 	kept := m.clients[:0]
 	for _, c := range m.clients {
@@ -555,7 +643,7 @@ func (m *Match) dropClients() {
 				m.world.RemovePlayer(p)
 			}
 			m.playersDirty = true
-			close(c.out)
+			c.finish()
 		default:
 			kept = append(kept, c)
 		}
@@ -650,12 +738,28 @@ func (c *client) send(data []byte) {
 	}
 }
 
-func (c *client) leave() {
+func (c *client) finish() {
+	if !c.finished {
+		c.finished = true
+		close(c.out)
+	}
+}
+
+func (c *client) leave() { c.dismiss("") }
+
+func (c *client) dismiss(why string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	select {
 	case <-c.quit:
 	default:
+		c.why = why
 		close(c.quit)
 	}
+}
+
+func (c *client) reason() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.why
 }
