@@ -35,15 +35,20 @@ build() {
   clang++ "$tmp"/*.o -o "$bin"
 }
 
+original_map() {
+  local kept="$out/maps/$1.tzod"
+  if [[ -f $kept ]]; then echo "$kept"; else echo "data/maps/$1.tzod"; fi
+}
+
 case "$1" in
 build) build ;;
 collisions) "$bin" 1 > "$out/collisions.txt" ;;
 drive)
   map=$(mktemp)
-  python3 -I tools/original/strip.py "data/maps/$2.tzod" "$map"
+  python3 -I tools/original/strip.py "$(original_map "$2")" "$map"
   "$bin" "$map" "$3" "$4" 400 "$5" > "$out/original/$2,$3,$4,$5.txt"
   rm "$map"
   ;;
 range) "$bin" "$2" "$3" "$4" range > "$out/range/$2,$3,$4.txt" ;;
-match) "$bin" "data/maps/$2.tzod" "$3" "$4" "$5" "$6" match > "$out/match/$2,$3,$4,$5.txt" ;;
+match) "$bin" "$(original_map "$2")" "$3" "$4" "$5" "$6" match > "$out/match/$2,$3,$4,$5.txt" ;;
 esac

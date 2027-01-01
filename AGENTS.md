@@ -53,6 +53,8 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
   `build` once, then `collisions`, `drive <map> <tanks> <seed> <default|heavy>`,
   `range <weapon or turret class> <boosted: 0, 1> <seed>` or
   `match <map> <players> <bot: 0 none, 1 medium, 2 hard> <seed> <ticks>`.
+- A tank is wider than a cell, so a way for it needs two: `reach_test.go` checks that it gets to all items and respawn points.
+  `internal/sim/testdata/maps` keeps the maps of the original that were changed since, only to compare with its records.
 - A frame of the game: `go run ./cmd/tzod -play dm2 -demo -shot a.png -shot-at 10s`. `-lag 150ms` adds a delay.
   A bad network: `-lag 150ms -lag-jitter 40ms -lag-loss 2`.
 - Broken maps: `go test -run xxx -fuzz FuzzReceivedMap -fuzztime 30s -fuzzminimizetime 1x ./internal/sim`.

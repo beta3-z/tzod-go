@@ -36,7 +36,7 @@ func TestParseAllMaps(t *testing.T) {
 			total[o.Class()]++
 		}
 	}
-	want := map[string]int{"wall_concrete": 34061, "wall_brick": 9797, "water": 6185, "crate": 233, "respawn_point": 561}
+	want := map[string]int{"wall_concrete": 34014, "wall_brick": 9807, "water": 6179, "crate": 233, "respawn_point": 561}
 	if len(files) != 70 {
 		t.Errorf("got %d maps, want 70", len(files))
 	}

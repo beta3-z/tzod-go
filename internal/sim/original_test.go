@@ -16,7 +16,21 @@ import (
 
 func loadWorld(t testing.TB, name string) *World {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("../../data/maps", name+".tzod"))
+	return readWorld(t, filepath.Join("../../data/maps", name+".tzod"))
+}
+
+func loadOriginalWorld(t testing.TB, name string) *World {
+	t.Helper()
+	file := filepath.Join("testdata/maps", name+".tzod")
+	if _, err := os.Stat(file); err != nil {
+		return loadWorld(t, name)
+	}
+	return readWorld(t, file)
+}
+
+func readWorld(t testing.TB, file string) *World {
+	t.Helper()
+	data, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +82,7 @@ func TestMatchesOriginal(t *testing.T) {
 			parts := strings.Split(name, ",")
 			count, _ := strconv.Atoi(parts[1])
 			seed, _ := strconv.Atoi(parts[2])
-			w := loadWorld(t, parts[0])
+			w := loadOriginalWorld(t, parts[0])
 			keepOnly(w, KindBrick, KindConcrete, KindWater, KindCrate)
 
 			var tanks []*Body
@@ -160,7 +174,7 @@ func TestMatchLikeOriginal(t *testing.T) {
 			count, _ := strconv.Atoi(parts[1])
 			difficulty, _ := strconv.Atoi(parts[2])
 			seed, _ := strconv.Atoi(parts[3])
-			w := loadWorld(t, parts[0])
+			w := loadOriginalWorld(t, parts[0])
 			w.seed, w.likeOriginal = uint32(seed), true
 
 			input := &World{seed: uint32(seed)}
