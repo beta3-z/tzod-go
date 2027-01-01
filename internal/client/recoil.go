@@ -34,10 +34,10 @@ type barrels [2]float64
 var barrelsAtRest = barrels{math.Inf(-1), math.Inf(-1)}
 
 func (b *barrels) shot(side float32, now float64) {
-	if side <= 0 {
+	if side >= 0 {
 		b[0] = now
 	}
-	if side >= 0 {
+	if side <= 0 {
 		b[1] = now
 	}
 }

@@ -11,7 +11,7 @@ import (
 
 func TestBarrelsRecoilInTurn(t *testing.T) {
 	g, own := predictedGame(t)
-	own.Weapon = sim.KindAutoCannon
+	own.Weapon, own.Pos = sim.KindAutoCannon, sim.Vec2{X: 300, Y: 420}
 	g.receive(&protocol.Snapshot{Tick: 102, Bodies: []sim.BodyState{own}})
 	for range 30 {
 		g.step()
@@ -20,21 +20,38 @@ func TestBarrelsRecoilInTurn(t *testing.T) {
 	if v.barrels != barrelsAtRest {
 		t.Fatal("the barrels move before the first shot")
 	}
-	shoot := func(shots float32, boosted bool) {
-		g.clock++
-		g.shoot(sim.Event{Type: sim.EventShoot, Kind: sim.KindAutoCannon, ID: own.ID, Value: shots, Flag: boosted})
-	}
-	for shots := range 6 {
-		shoot(float32(shots), false)
-		fired := 1 - shots%2
+	known := map[uint32]bool{}
+	var times [2]int
+	for shot := range 6 {
+		var newest sim.ShotState
+		for newest.ID == 0 {
+			g.clock += sim.Step
+			g.heard = g.clock
+			g.control(sim.Control{Attack: true})
+			for _, s := range g.predictor.Shots() {
+				if !known[s.ID] {
+					known[s.ID], newest = true, s
+				}
+			}
+			if g.clock > 60 {
+				t.Fatal("the gun does not shoot")
+			}
+		}
+		fired := 0
+		if newest.Start.Y > g.own.Pos.Y {
+			fired = 1
+		}
+		times[fired]++
 		if v.barrels[fired] != g.clock || v.barrels[1-fired] == g.clock {
-			t.Errorf("shot %d moves the wrong barrel: %v at %v", shots, v.barrels, g.clock)
-		}
-		if on := v.shotOffset > 0; on != (fired == 1) {
-			t.Errorf("shot %d has its flash at the other barrel", shots)
+			t.Errorf("shot %d starts from barrel %d, the barrels move at %v, now %v", shot, fired, v.barrels, g.clock)
 		}
 	}
-	if shoot(0, true); v.barrels != (barrels{g.clock, g.clock}) {
+	if times != [2]int{3, 3} {
+		t.Errorf("the barrels shoot %v times", times)
+	}
+	g.clock++
+	g.shoot(sim.Event{Type: sim.EventShoot, Kind: sim.KindAutoCannon, ID: own.ID, Flag: true})
+	if v.barrels != (barrels{g.clock, g.clock}) {
 		t.Error("a boosted gun shoots from both barrels")
 	}
 }
