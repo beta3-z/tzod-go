@@ -26,6 +26,7 @@ type recoil struct {
 var recoils = map[sim.Kind]recoil{
 	sim.KindAutoCannon: {sprite: "weap_ac", twin: true, depth: 5, kick: 0.02, returned: 0.2, whenBoosted: 0.11},
 	sim.KindCannon:     {sprite: "weap_cannon", depth: 7, jolt: 1.5, kick: 0.03, hold: 0.06, returned: 0.55, whenBoosted: 0.55},
+	sim.KindGauss:      {sprite: "weap_gauss", jolt: 2.5, kick: 0.03, hold: 0.04, returned: 0.5, whenBoosted: 0.5},
 }
 
 type barrels [2]float64
@@ -73,24 +74,27 @@ func (s *sprite) part(from, to sim.Vec2) *sprite {
 	return &p
 }
 
-func (g *game) drawRecoiling(c *canvas, s sim.BodyState, dir sim.Vec2, r recoil) {
-	look, pos := c.sprites.get(r.sprite), s.Pos
+func (g *game) drawRecoiling(c *canvas, s sim.BodyState, dir sim.Vec2, r recoil) (pos sim.Vec2) {
+	look := c.sprites.get(r.sprite)
+	pos = s.Pos
 	var back [2]float32
-	if v := g.tanks[s.ID]; v != nil && v.shotBy == s.Weapon && look.barrels > 0 {
+	if v := g.tanks[s.ID]; v != nil && v.shotBy == s.Weapon {
 		for i, at := range v.barrels {
 			back[i] = r.at(g.clock-at, v.shotBoosted)
 		}
 		pos = pos.Sub(dir.Mul(r.jolt * max(back[0], back[1])))
-		back[0], back[1] = back[0]*r.depth, back[1]*r.depth
+		depth := min(r.depth, look.barrels)
+		back[0], back[1] = back[0]*depth, back[1]*depth
 	}
 	under := pos.Add(sim.Vec2{X: 2, Y: 2})
 	if back == [2]float32{} {
 		c.sprite(r.sprite, 0, shadowTint, under, dir)
 		c.sprite(r.sprite, 0, opaque, pos, dir)
-		return
+		return pos
 	}
 	drawRecoiled(c, look, shadowTint, under, dir, r.twin, [2]float32{float32(int(back[0])), float32(int(back[1]))}, 0)
 	drawRecoiled(c, look, opaque, pos, dir, r.twin, back, barrelLap)
+	return pos
 }
 
 func drawRecoiled(c *canvas, look *sprite, tone tint, pos, dir sim.Vec2, twin bool, back [2]float32, lap float32) {

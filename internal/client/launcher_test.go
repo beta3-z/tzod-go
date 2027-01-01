@@ -64,11 +64,11 @@ func TestRocketStartsFromItsSeat(t *testing.T) {
 
 func TestOwnPictureOfTheLauncherIsKept(t *testing.T) {
 	all := sprites{"weap_ak47": {}, "launcher": {}}
-	all.forgetLauncher(sprites{"skin/blue": {}})
+	all.forgetParts(sprites{"skin/blue": {}})
 	if all["launcher"] == nil {
 		t.Error("a theme without the weapon loses the launcher")
 	}
-	all.forgetLauncher(sprites{"weap_ak47": {}})
+	all.forgetParts(sprites{"weap_ak47": {}})
 	if all["launcher"] != nil {
 		t.Error("the launcher hides the picture of the theme")
 	}

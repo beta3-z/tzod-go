@@ -55,6 +55,8 @@ pivot is in pixels of the picture.
 - `wear` (scratches, chips and soot, four of each) and `wear_dust` are the damage of tanks. Without them tanks stay clean.
   `crate_wear` is three stages of damage drawn over a crate. `rest` in `particle_brick.lua` and `particle_wood.lua` is
   how many seconds pieces lie on the floor.
+- `gauss_glow` (3 x 3, of the size of `weap_gauss`) lies over the gauss after a shot: five white coils, which get their colour in the
+  game, and four empty cells of its charge. A theme with its own `weap_gauss` and without it has no glow.
 - More pictures that Classic does not have, each can be left out: `ground_decal` (4 x 2 things on the floor),
   `wall_stain` (4), `water_light`, `wood_light`, `cloud_shadow`, `vignette`, `mote`, `shock_ring`, `ember_bigblast`,
   `ember_smallblast`, `particle_soot` (16 frames), `particle_dust` (8).

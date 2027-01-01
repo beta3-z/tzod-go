@@ -390,7 +390,10 @@ func (g *game) drawGun(c *canvas, s sim.BodyState) {
 		case s.Weapon == sim.KindRockets && g.has("launcher"):
 			g.drawLauncher(c, s.Pos, dir, g.tanks[s.ID], 2)
 		case recoiling:
-			g.drawRecoiling(c, s, dir, moving)
+			pos := g.drawRecoiling(c, s, dir, moving)
+			if s.Weapon == sim.KindGauss {
+				g.drawCoils(c, g.tanks[s.ID], pos, dir)
+			}
 		default:
 			c.sprite(name, 0, shadowTint, s.Pos.Add(sim.Vec2{X: 2, Y: 2}), dir)
 			c.sprite(name, 0, opaque, s.Pos, dir)

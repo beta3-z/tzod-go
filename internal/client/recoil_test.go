@@ -67,6 +67,9 @@ func TestGunsWithRecoilKnowTheirBarrels(t *testing.T) {
 			folder = "sprites/"
 		}
 		for _, gun := range recoils {
+			if gun.depth == 0 {
+				continue
+			}
 			meta := string(must(fs.ReadFile(testData, folder+gun.sprite+".lua")))
 			if !strings.Contains(meta, "barrels = ") {
 				t.Errorf("%s of %s does not say where its barrels begin", gun.sprite, theme.name)

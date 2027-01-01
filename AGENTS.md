@@ -32,7 +32,7 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
 - Received maps stay in memory, are never saved or hosted, and their scripts are not run.
 - `data/themes/<name>` holds only the pictures that differ from `data/sprites`, with the same names and frames: a missing one is
   taken from there. `tools/themes/paint.py` (Python with numpy and Pillow) draws them and also
-  `particle_wood` and `glow` of Classic: change the script and not the files. A pixel of TGA brighter than its alpha adds light.
+  `particle_wood`, `glow` and `gauss_glow` of Classic: change the script and not the files. A pixel of TGA brighter than its alpha adds light.
 - On large screens the world is drawn with `worldDetail` pixels for a unit of the map (`canvas.detail`), texts and menus over it with
   one. Code that draws to `canvas.dst` itself multiplies by `canvas.scale()`. Military has two pixels for a unit (`DENSE`).
 - Themes of players (`own_theme.go`) may come from strangers: check size, frames and numbers before use, a mistake costs one picture.

@@ -21,6 +21,8 @@ GREEN = ["0f7a2a", "22c544", "8cf77a", "f2ffe8"]
 BLUE = ["2a49d8", "3f9cf5", "9fe2ff", "ffffff"]
 YELLOW = ["b87a10", "f0b820", "ffe95a", "fffce0"]
 
+GAUSS_CELLS = (-8, -5, -2, 1)
+
 random = np.random.default_rng(7)
 
 
@@ -468,9 +470,11 @@ def weapons(p):
         t.solid(t.box(x, -11, x + 4, -1, False), "d9803a")
     t.solid(t.poly([(-14, 2), (-10, 0), (5, 0), (9, 3), (9, 9), (5, 12), (-10, 12), (-14, 9)], False), STEEL)
     t.solid(t.box(-9, 3, 4, 9, False), "12472a", bevel=1)
-    t.fill(t.box(-7, 5, 2, 7, False), "4dff8a")
+    for left in GAUSS_CELLS:
+        t.fill(t.box(left, 4.5, left + 2, 7.5, False), "4dff8a")
     t.fill(t.box(-13, -3, -10, 2, False), "4dff8a")
     t.save("weap_gauss")
+    gauss_glow()
 
     for name, barrels in (("weap_mg1", (-3, 0)), ("weap_mg2", (-4, -1, 2))):
         t = Art(p, 32, 16)
@@ -518,6 +522,40 @@ def weapons(p):
     t.fill(t.box(-16, -9, 1, -8), "ff9c8c")
     t.solid(t.box(-13, -12, -10, 12) | t.box(-3, -12, 0, 12), "d7a53a", bevel=1)
     t.save("weap_zippo")
+
+
+def gauss_glow():
+    def sheet(folder, frames, dense):
+        h, w = frames[0][1].shape
+        color, alpha = np.zeros((h * 3, w * 3, 3)), np.zeros((h * 3, w * 3))
+        for i, (c, a) in enumerate(frames):
+            part = np.s_[i // 3 * h:(i // 3 + 1) * h, i % 3 * w:(i % 3 + 1) * w]
+            color[part], alpha[part] = c, a
+        write("gauss_glow", color, alpha, folder=folder, dense=dense)
+        describe("gauss_glow", folder, xframes=3, yframes=3)
+
+    frames = []
+    x, y = (v / FINE for v in grid(32 * FINE, 48 * FINE))
+    for left in (-10, -4, 2, 8, 14):
+        coil = (np.abs(x - left - 2) < 1.9) & (np.abs(y + 6) < 4.9)
+        core = coil * (.62 + .38 * np.exp(-((y + 6) / 2.6) ** 2))
+        halo = np.clip(blur(coil.astype(float), FINE * 1.3) * 1.5, 0, 1) * .55
+        frames.append((255, reduced(np.maximum(core, halo))))
+    for left in GAUSS_CELLS:
+        deep = np.abs(np.stack([x - left - 1, (y - 6) / 1.5])).max(0)
+        socket = paint("12472a") * np.where(deep < .5, .3, .75)[..., None]
+        frames.append((reduced(socket), reduced((deep < 1).astype(float))))
+    sheet(FOLDER, frames, True)
+
+    old, frames = classic("weap_gauss"), []
+    column, row = np.arange(48), np.arange(32)[:, None]
+    for left, right in ((5, 11), (14, 18), (21, 25), (28, 32), (35, 41)):
+        coil = (column >= left) & (column <= right) & (row < 15) & (old[..., 3] > 0)
+        frames.append((255, coil * np.clip(.35 + lum(old) / 255, 0, 1)))
+    green = (old[..., 1] > old[..., 0] + 40) & (old[..., 1] > old[..., 2] + 40) & (row > 16)
+    for cell in range(4):
+        frames.append((old[..., :3] * .25, (green & (column == 24 + cell)).astype(float)))
+    sheet(CLASSIC, frames, False)
 
 
 def classic_launcher():
