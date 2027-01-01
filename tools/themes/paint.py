@@ -2,6 +2,7 @@ import pathlib
 import shutil
 import struct
 import subprocess
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -770,69 +771,439 @@ def classic_launcher():
     write("launcher", new[..., :3] / np.maximum(alpha, .01)[..., None], alpha, folder=CLASSIC)
 
 
+class Solid:
+    def __init__(self, units=64, camera=150.):
+        self.units, self.camera = units, camera
+        n = units * FINE
+        self.z, self.layer = np.full((n, n), -99.), np.zeros((n, n), int)
+        self.normal, self.local = np.zeros((n, n, 3)), np.zeros((n, n, 3))
+        self.c, self.edge, self.light = np.zeros((n, n, 3)), np.zeros((n, n), bool), np.zeros((n, n), bool)
+        self.parts = 0
+
+    def add(self, mesh, code, place=None, layer=0, light=False, decal=None, bare=True):
+        points, normals, edges = mesh
+        self.parts += 1
+        local = points + self.parts * 7.3
+        if place is not None:
+            points, normals = points @ place[:3, :3].T + place[:3, 3], normals @ place[:3, :3].T
+        n, eye = self.units * FINE, np.array([0, 0, self.camera])
+        scale = self.camera / (self.camera - points[..., 2])
+        flat = (points[..., :2] * scale[..., None] + self.units / 2) * FINE - .5
+        faces = np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0])
+        side = (normals.mean(1) * faces).sum(-1)
+        faces = np.where(side[:, None] < 0, -faces, faces)
+        seen = np.where((faces * (eye - points.mean(1))).sum(-1) < 0, -1., 1.)
+        color = paint(code) if isinstance(code, str) else code
+        for p, d, m, u, sign, edge in zip(flat, points[..., 2], normals, local, seen, edges):
+            x0, y0 = np.maximum(np.floor(p.min(0)).astype(int), 0)
+            x1, y1 = np.minimum(np.ceil(p.max(0)).astype(int) + 1, n)
+            (ax, ay), (bx, by), (cx, cy) = p
+            area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+            if x0 >= x1 or y0 >= y1 or abs(area) < 1e-6:
+                continue
+            x, y = np.arange(x0, x1)[None], np.arange(y0, y1)[:, None]
+            v = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / area
+            w = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / area
+            part = np.s_[y0:y1, x0:x1]
+            deep = d[0] + v * (d[1] - d[0]) + w * (d[2] - d[0])
+            hit = (v >= -1e-4) & (w >= -1e-4) & (v + w <= 1.0001) & (deep > self.z[part])
+            if not hit.any():
+                continue
+            v, w = v[hit][:, None], w[hit][:, None]
+            at = u[0] + v * (u[1] - u[0]) + w * (u[2] - u[0])
+            tone = np.broadcast_to(color, at.shape).copy()
+            if decal:
+                mask, other = decal(at - self.parts * 7.3)
+                tone[mask] = paint(other)
+            self.z[part][hit], self.layer[part][hit] = deep[hit], layer
+            self.normal[part][hit] = (m[0] + v * (m[1] - m[0]) + w * (m[2] - m[0])) * sign
+            self.local[part][hit], self.c[part][hit] = at, tone
+            self.edge[part][hit], self.light[part][hit] = edge and bare, light
+
+    def render(self, layer=None, wear=1.):
+        a = self.z > -98
+        normal = self.normal / np.maximum(np.linalg.norm(self.normal, axis=-1), 1e-6)[..., None]
+        half = (LIGHT + [0, 0, 1]) / np.linalg.norm(LIGHT + [0, 0, 1])
+        bright, shine = np.clip(normal @ LIGHT / LIGHT[2], 0, 2), np.clip(normal @ half, 0, 1) ** 34
+        high = np.where(a, self.z, 0)
+        low = np.clip((blur(np.maximum(high, -6), FINE * .8) - high) * .16, 0, .4) + np.clip((blur(np.maximum(high, -6), FINE * 2.4) - high) * .07, 0, .4)
+        shade = np.zeros_like(high)
+        for far in np.arange(.5, 9, .5):
+            dx, dy = (int(round(far * v * FINE / .77)) for v in LIGHT[:2])
+            shade = np.maximum(shade, np.clip((np.roll(high, (-dy, -dx), (0, 1)) - high - far * .83) * 1.2, 0, 1))
+        shade = blur(shade, 2) * .5
+        cloud, grain = SKIN
+        row = ((self.local[..., 1] + self.local[..., 2]) * FINE).astype(int) % cloud.shape[0]
+        column = ((self.local[..., 0] + self.local[..., 2] * .4) * FINE).astype(int) % cloud.shape[1]
+        patch, grit = cloud[row, column], grain[row, column]
+        tone = self.c * (.86 + .28 * patch)[..., None] * (.94 + .12 * grit)[..., None]
+        chipped = self.edge * smooth(patch + (grit - .5) * .35, .42, .58) * .8 * wear
+        tone += (paint("under") * 1.1 - tone) * chipped[..., None]
+        rust = smooth(patch + (grit - .5) * .2, .66, .78) * .3 * wear
+        tone += (paint("rust") - tone) * rust[..., None]
+        dirt = np.clip(low * 1.1 + smooth(cloud[column, row], .55, .8) * .3, 0, .6) * wear
+        tone += (paint("dust") * .8 - tone) * dirt[..., None]
+        c = tone * (.3 + .74 * bright)[..., None] * ((1 - np.clip(low, 0, .7)) * (1 - shade))[..., None] + (shine * 62 * (1 - shade))[..., None]
+        c *= (.1 + .9 * np.exp(np.minimum(high - 1, 0) / 17))[..., None]
+        glowing = self.light & a
+        c[glowing] = self.c[glowing] * 1.05
+        halo = blur((glowing[..., None] * self.c).astype(float), FINE * .8)
+        c += halo * .45
+        solid = (a if layer is None else a & (self.layer == layer)).astype(float)
+        rim = np.clip(blur(solid, FINE * .3) * 2.6, 0, 1) * (1 - solid) * (1 if layer is None else ~a | (high < .5))
+        alpha = np.maximum(solid, rim * .82)
+        color = c * solid[..., None] + paint("ink") * (1 - solid)[..., None]
+        small = reduced(alpha)
+        return np.clip(reduced(color * alpha[..., None]) / np.maximum(small, 1e-4)[..., None], 0, 255), small
+
+
+SKIN = None
+
+
+def skin_of_solids():
+    global SKIN
+    SKIN = cloudy(512, 512, 64, 5), noise(512, 512, 2)
+
+
+def inset(loop, size):
+    loop = np.asarray(loop, float)
+    ahead, behind = np.roll(loop, -1, 0) - loop, loop - np.roll(loop, 1, 0)
+    turn = np.sign(np.sum(loop[:, 0] * np.roll(loop[:, 1], -1) - np.roll(loop[:, 0], -1) * loop[:, 1]))
+    inner = [np.stack([-v[:, 1], v[:, 0]], -1) / np.linalg.norm(v, axis=1)[:, None] * turn for v in (ahead, behind)]
+    middle = inner[0] + inner[1]
+    return loop + middle * size / np.maximum((middle * inner[0]).sum(1), .2)[:, None]
+
+
+def skinned(loops, caps=(True, True), edges=(), round_=False):
+    points, normals, rims = [], [], []
+    for i, (low, high) in enumerate(zip(loops, loops[1:])):
+        count = len(low)
+        for j in range(count):
+            k = (j + 1) % count
+            quad = np.array([low[j], low[k], high[k], high[j]])
+            flat = np.cross(quad[1] - quad[0], quad[3] - quad[0]) + np.cross(quad[2] - quad[1], quad[0] - quad[1])
+            if np.linalg.norm(flat) < 1e-9:
+                flat = np.cross(quad[2] - quad[0], quad[3] - quad[1])
+            flat = flat / max(np.linalg.norm(flat), 1e-9)
+            bent = [flat] * 4
+            if round_:
+                mid = [loops[i + n // 2].mean(0) for n in (0, 0, 2, 2)]
+                along = flat @ np.array([1, 0, 0])
+                away = [q - m for q, m in zip(quad, mid)]
+                bent = [v / max(np.linalg.norm(v), 1e-9) * np.sqrt(max(0, 1 - along * along)) for v in away]
+                outward = 1 if flat @ (quad.mean(0) - (mid[0] + mid[2]) / 2) >= 0 else -1
+                bent = [v + [along * outward, 0, 0] if np.linalg.norm(v) else flat for v in bent]
+            for tri in ((0, 1, 2), (0, 2, 3)):
+                points.append(quad[list(tri)])
+                normals.append(np.array([bent[n] for n in tri]))
+                rims.append(i in edges)
+    for cap, loop, way in zip(caps, (loops[0], loops[-1]), (loops[0].mean(0) - loops[1].mean(0), loops[-1].mean(0) - loops[-2].mean(0))):
+        if cap:
+            middle = loop.mean(0)
+            flat = np.cross(loop - middle, np.roll(loop, -1, 0) - middle).sum(0)
+            way = flat / max(np.linalg.norm(flat), 1e-9) * (1 if flat @ way >= 0 else -1)
+            for j in range(len(loop)):
+                points.append(np.array([middle, loop[j], loop[(j + 1) % len(loop)]]))
+                normals.append(np.array([way] * 3))
+                rims.append(False)
+    return np.array(points), np.array(normals), rims
+
+
+def prism(loop, z0, z1, bevel=.6, both=False):
+    loop = np.asarray(loop, float)
+    at = lambda ring, z: np.column_stack([ring, np.full(len(ring), z)])
+    layers = [at(loop, z0), at(loop, z1 - bevel), at(inset(loop, bevel), z1)]
+    if both:
+        layers = [at(inset(loop, bevel), z0), at(loop, z0 + bevel)] + layers[1:]
+    return skinned(layers, edges=(len(layers) - 2,) + ((0,) if both else ()))
+
+
+def block(x0, y0, z0, x1, y1, z1, bevel=.5):
+    return prism([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z0, z1, bevel)
+
+
+def circle(r, count=32, x=0, y=0):
+    turn = np.arange(count) * 2 * np.pi / count + np.pi / count
+    return np.stack([x + r * np.cos(turn), y + r * np.sin(turn)], -1)
+
+
+def lathe(profile, y=0., z=0., count=18):
+    turn = np.arange(count) * 2 * np.pi / count
+    loops = [np.stack([np.full(count, float(x)), y + r * np.cos(turn), z + r * np.sin(turn)], -1) for x, r in profile]
+    return skinned(loops, round_=True)
+
+
+def frame(outer, inner, z0, z1, bevel=.8, deep=None):
+    at = lambda ring, z: np.column_stack([ring, np.full(len(ring), z)])
+    layers = [at(np.asarray(outer, float), z0), at(np.asarray(outer, float), z1 - bevel), at(inset(outer, bevel), z1), at(np.asarray(inner, float), z1)]
+    if deep is not None:
+        layers.append(at(np.asarray(inner, float), deep))
+    return skinned(layers, caps=(False, False), edges=(1,))
+
+
+def moved(x=0., y=0., z=0.):
+    place = np.eye(4)
+    place[:3, 3] = x, y, z
+    return place
+
+
+def tilted(angle, x=0., z=0.):
+    c, s = np.cos(angle), np.sin(angle)
+    return moved(x, 0, z) @ np.array([[c, 0, -s, 0], [0, 1, 0, 0], [s, 0, c, 0], [0, 0, 0, 1]]) @ moved(-x, 0, -z)
+
+
+TURRET, TURRET_DARK, BARREL, CONCRETE = "8a8f70", "4b5042", "aeb2b2", "7b776c"
+
+
+def hazard(wide, middle=0.):
+    def decal(at):
+        near = np.abs(at[:, 0] - middle) < wide
+        return near & ((at[:, 0] + at[:, 1]) % 4.4 < 2.2), "c79a2c"
+    return decal
+
+
+def machine_gun(s, place, layer, turn=0., barrels=None):
+    barrels = layer if barrels is None else barrels
+    s.add(prism(circle(8.8), 0, 1.4), "5c6061", place[0], layer)
+    for side in (-1, 1):
+        s.add(prism([(-7, side * 5.4), (2, side * 5.4), (2, side * 7.2), (-7, side * 7.2)][::side], 1, 9, .6), TURRET_DARK, place[0], layer)
+    gun = place[1]
+    s.add(prism([(-12, -3.6), (-9.5, -5), (1, -5), (3.5, -3.9), (3.5, 3.9), (1, 5), (-9.5, 5), (-12, 3.6)], 3.4, 11, 1.2), TURRET, gun, layer)
+    s.add(block(-8.5, -2.2, 10.6, -1.5, 2.2, 12, .5), TURRET_DARK, gun, layer)
+    for x in (-7.4, -5.2, -3):
+        s.add(block(x, -1.6, 11.8, x + 1, 1.6, 12.4, .2), BARREL, gun, layer)
+    s.add(block(-8, 4.8, 3, -.5, 10, 8.6, .7), "6f6a4a", gun, layer)
+    s.add(lathe([(3, 0), (3, 4.3), (5.4, 4.3), (6, 3.7), (7.6, 3.7), (7.6, 0)], 0, 7.2, 24), TURRET_DARK, gun, layer)
+    s.add(lathe([(7.4, 1), (26.6, 1)], 0, 7.2, 8), "2c3138", gun, barrels)
+    for i in range(6):
+        angle = (i + turn) * np.pi / 3
+        y, z = 2.75 * np.cos(angle), 7.2 + 2.75 * np.sin(angle)
+        s.add(lathe([(7, 1.05), (28, 1.05), (28, .6), (27, 0)], y, z, 10), BARREL, gun, barrels)
+    for x in (14.4, 24):
+        s.add(lathe([(x, 0), (x, 4), (x + .4, 4.3), (x + 1.5, 4.3), (x + 1.9, 4), (x + 1.9, 0)], 0, 7.2, 24), TURRET_DARK, gun, barrels)
+        for i in range(6):
+            angle = (i + turn) * np.pi / 3
+            s.add(lathe([(x + .4, 0), (x + .4, .7), (x + 1.5, .7), (x + 1.5, 0)], 4 * np.cos(angle), 7.2 + 4 * np.sin(angle), 8), BARREL, gun, barrels)
+
+
+RAILS, RAIL_COILS = (-7, 7), (-3.6, 1.2, 6, 10.8, 15.6)
+
+
+def rail_gun(s, place, layer):
+    s.add(prism(circle(9), 0, 1.4), "5c6061", place[0], layer)
+    for side in (-1, 1):
+        s.add(prism([(-7, side * 2.6), (1, side * 2.6), (1, side * 4.2), (-7, side * 4.2)][::side], 1, 9, .5), TURRET_DARK, place[0], layer)
+    gun = place[1]
+    s.add(prism([(-12, -3.4), (-9, -4.8), (4, -4.8), (9, -2.6), (9, 2.6), (4, 4.8), (-9, 4.8), (-12, 3.4)], 4.5, 10.5, 1.1), TURRET, gun, layer)
+    s.add(block(-7.5, -2.5, 10, 3.5, 2.5, 10.8, .3), "2c3138", gun, layer)
+    for x in (-6.8, -4.7, -2.6, -.5, 1.6):
+        s.add(block(x, -2.1, 10.6, x + 1.2, 2.1, 11.6, .3), TURRET_DARK, gun, layer)
+    for y in RAILS:
+        s.add(lathe([(-13, 0), (-13, 2), (-11, 2.9), (-7, 2.9), (-6, 1.8), (20, 1.8), (20.6, 2.5), (22.6, 2.5), (22.6, 1.4), (27, .7), (27, 0)], y, 7.4), BARREL, gun, layer)
+        for x in RAIL_COILS:
+            s.add(lathe([(x, 1.6), (x, 3), (x + .8, 3.3), (x + 2, 3.3), (x + 2.8, 3), (x + 2.8, 1.6)], y, 7.4), TURRET_DARK, gun, layer)
+            s.add(block(x + .8, y - .9, 10.3, x + 2, y + .9, 11, .15), "3fb4f0", gun, layer, light=True)
+        s.add(block(-2, min(y, np.sign(y) * 4), 6, 1, max(y, np.sign(y) * 4), 8, .3), TURRET_DARK, gun, layer)
+
+
+def cannon_turret(s, place, layer):
+    gun = place[1]
+    s.add(prism(circle(12), 0, 1.6), "5c6061", place[0], layer)
+    s.add(prism([(-15, -5.5), (-11, -10.5), (3, -11), (11, -5), (11, 5), (3, 11), (-11, 10.5), (-15, 5.5)], 1.5, 10, 3), TURRET, gun, layer)
+    s.add(prism([(-18, -6), (-13.5, -6), (-13.5, 6), (-18, 6)], 2, 7.5, .8), TURRET_DARK, gun, layer)
+    s.add(prism([(7, -4.4), (13.4, -3), (13.4, 3), (7, 4.4)], 3, 9.4, 1.2), TURRET_DARK, gun, layer)
+    s.add(lathe([(12, 0), (12, 2.3), (17, 2.1), (17.5, 2.9), (21.5, 2.9), (22, 1.9), (27, 1.8), (27, 2.9), (31, 2.9), (31, 1.3), (29, 0)], 0, 6.4), BARREL, gun, layer)
+    s.add(prism(circle(3.9, 20, -4.4, 3.2), 9.6, 11.4, .7), TURRET_DARK, gun, layer)
+    s.add(prism(circle(2.2, 16, -4.4, 3.2), 11.2, 11.9, .4), BARREL, gun, layer)
+    s.add(block(-1.6, -7.2, 9.4, 3.4, -4.2, 11.6, .5), TURRET_DARK, gun, layer)
+    s.add(block(2.6, -6.6, 9.9, 3.9, -4.8, 11.3, .2), "e2604a", gun, layer, light=True)
+    for x in (-11, -9.2, -7.4):
+        s.add(block(x, -6.8, 9.6, x + 1, -2.4, 10.5, .2), "2c3138", gun, layer)
+
+
+def iris(s, place, layer, r, opened):
+    turn, hole = .9 * opened, r * (.04 + .94 * opened)
+    for i in range(8):
+        a, b = i * np.pi / 4, (i + 1) * np.pi / 4
+        blade = [(k * np.cos(v), k * np.sin(v)) for k, v in ((r, a), (r, b), (hole, b + .7 + turn), (hole, a + .7 + turn))]
+        s.add(prism(blade, 0, 1 + .35 * (i % 2), .12), ("dfe4e4", "b0b6b7")[i % 2], place, layer)
+
+
+def rocket_turret(s, place, layer, t=1.):
+    gun = place[1]
+    s.add(prism(circle(12.5), 0, 1.6), "5c6061", place[0], layer)
+    low = np.array([(-16, -9), (-11, -14), (10, -14), (17, -8.5), (17, 8.5), (10, 14), (-11, 14), (-16, 9)], float)
+    high = np.array([(-14.5, -8.2), (-10.2, -12.6), (2, -12.6), (5.5, -8.5), (5.5, 8.5), (2, 12.6), (-10.2, 12.6), (-14.5, 8.2)], float)
+    at = lambda loop, z: np.column_stack([loop, np.full(8, z)])
+    s.add(skinned([at(inset(low, .6), 1.5), at(low, 2.1), at(low, 4.5), at(high, 14.6), at(inset(high, 1), 15.4)], edges=(3,)), TURRET, gun, layer)
+    for side in (-1, 1):
+        s.add(block(-9, min(side * 12.4, side * 15.4), 3, 1.5, max(side * 12.4, side * 15.4), 10.5, .9), TURRET_DARK, gun, layer)
+        for x in (-12.2, .6):
+            s.add(prism(circle(.8, 8, x, side * 7.8), 15, 16.1, .25), BARREL, gun, layer)
+    s.add(block(-18, -6.5, 3, -14.5, 6.5, 10, .8), TURRET_DARK, gun, layer)
+    s.add(frame(np.array([(-11, -6.4), (-4.4, -6.4), (-4.4, 6.4), (-11, 6.4)]), np.array([(-10, -5.4), (-5.4, -5.4), (-5.4, 5.4), (-10, 5.4)]), 15, 16.3, .4), TURRET_DARK, gun, layer)
+    for x in (-9.7, -8.1, -6.5):
+        s.add(block(x, -5.3, 15, x + .9, 5.3, 15.9, .2), "2c3138", gun, layer)
+    s.add(block(-2.4, -6.4, 15, 1.4, 6.4, 16.2, .4), "2c3138", gun, layer)
+    for i in range(4):
+        y, ready = 4.5 - i * 3, t >= .3 + i * .22
+        s.add(block(-1.5, y - 1, 16, .5, y + 1, 16.7, .2), "ffae3c" if ready else "4a2c14", gun, layer, light=ready)
+    mouth = gun @ moved(11.6, 0, 9.9) @ tilted(-np.arctan2(10.1, 11.5))
+    s.add(frame(circle(8), circle(6.3), -3, 2.6, .8, deep=0), TURRET_DARK, mouth, layer)
+    for a in np.arange(8) * np.pi / 4 + np.pi / 8:
+        s.add(prism(circle(.5, 6, 7.1 * np.cos(a), 7.1 * np.sin(a)), 2.4, 3.1, .2), BARREL, mouth, layer)
+    heat = 1 - eased(t, .05, .4)
+    for r, glow in ((6.3, .12), (4.6, .55), (2.9, 1)):
+        s.add(prism(circle(r), 0, .5 - r * .05, .02), rgb("0b0c0d") + (rgb("ff8a30") - rgb("0b0c0d")) * heat * glow, mouth, layer, light=True)
+    iris(s, mouth @ moved(z=.8), layer, 6.3, 1 - eased(t, .3, .7))
+
+
+def eased(t, start, end):
+    return float(smooth(np.array(t), start, end))
+
+
+def round_bunker(s, t):
+    hole = circle(13)
+    s.add(frame(circle(22.5), circle(15.6), 0, 3, 1), CONCRETE)
+    s.add(frame(circle(16), hole, 2, 4.2, .7, deep=-44), "62676a")
+    for a in np.arange(8) * np.pi / 4 + np.pi / 8:
+        s.add(prism(circle(.9, 8, 19.2 * np.cos(a), 19.2 * np.sin(a)), 2.8, 3.8, .3), BARREL)
+    s.add(prism(circle(12.8), -46, -36 + 39 * eased(t, .16, .62), .3), "54585a", decal=lambda at: (np.abs(np.hypot(at[:, 0], at[:, 1]) - 11) < .5, "c79a2c"))
+    half = np.array([(0, -12.9)] + [(12.9 * np.cos(a), 12.9 * np.sin(a)) for a in np.linspace(-np.pi / 2, np.pi / 2, 17)[1:-1]] + [(0, 12.9)])
+    for side in (-1, 1):
+        at = lambda k, z: np.column_stack([half * [side * k, k], np.full(len(half), z)])
+        lid = skinned([at(.97, 4.2), at(1, 4.6), at(1, 5.2), at(.9, 6.6), at(.62, 7.6)], edges=(2,))
+        place = tilted(-side * np.radians(172) * eased(t, 0, .42), side * 13.4, 4.8)
+        s.add(lid, "8b9094", place, decal=hazard(2.6))
+        for y in (-6, 6):
+            s.add(block(min(side * 2, side * 11), y - .8, 3.2, max(side * 2, side * 11), y + .8, 4.3, .2), TURRET_DARK, place)
+            s.add(prism([(side * 12.4, y - 1.6), (side * 15, y - 1.6), (side * 15, y + 1.6), (side * 12.4, y + 1.6)], 3, 5.4, .4), TURRET_DARK)
+
+
+def square_bunker(s, t):
+    def box(x, y):
+        return np.array([(-x, -y), (x, -y), (x, y), (-x, y)], float)
+
+    s.add(frame(box(29.5, 18.5), box(15.6, 14.6), 0, 3.4, 1.2), CONCRETE)
+    s.add(frame(box(16, 15), box(13, 12), 2.4, 4.6, .7, deep=-44), "62676a")
+    for x in (-25.5, 25.5):
+        for y in (-14.5, 14.5):
+            s.add(prism(circle(1.1, 8, x, y), 3.2, 4.2, .3), BARREL)
+    for y in (-9, -5, 5, 9):
+        for side in (-1, 1):
+            s.add(block(min(side * 18, side * 24), y - .6, 3, max(side * 18, side * 24), y + .6, 3.9, .2), "3a3d3c")
+    s.add(prism(box(12.8, 11.8), -46, -36 + 39 * eased(t, .16, .62), .3), "54585a",
+          decal=lambda at: ((np.maximum(np.abs(at[:, 0]), np.abs(at[:, 1]) + 1) > 10.6) & (np.maximum(np.abs(at[:, 0]), np.abs(at[:, 1]) + 1) < 11.6), "c79a2c"))
+    teeth = [(2.4, -12), (-2.4, -6), (2.4, 0), (-2.4, 6), (2.4, 12)]
+    for side in (-1, 1):
+        edge = teeth if side < 0 else teeth[::-1]
+        loop = [(-13, -12)] + edge + [(-13, 12)] if side < 0 else [(13, 12)] + edge + [(13, -12)]
+        bent = lambda at, side=side: (np.abs(at[:, 0] - np.interp(at[:, 1], [p[1] for p in teeth], [p[0] for p in teeth]) - side * 1.9) < 1.1, "c79a2c")
+        s.add(prism(loop, .8, 2.6, .4), "8b9094", moved(side * 16 * eased(t, 0, .4)), decal=bent)
+
+
+def plinth():
+    s = Solid()
+    box = lambda r: np.array([(-r, -r), (r, -r), (r, r), (-r, r)], float)
+    at = lambda r, z: np.column_stack([box(r), np.full(4, z)])
+    s.add(skinned([at(31, 0), at(30.4, 1.2), at(23.4, 5), at(22.6, 5.2)], edges=(0, 2)), CONCRETE)
+    s.add(prism(inset(box(21.6), 0), 4.6, 6, .5), "5f6466")
+    for x in (-18.4, 18.4):
+        for y in (-18.4, 18.4):
+            s.add(prism(circle(1.3, 8, x, y), 5.8, 7, .3), BARREL)
+    s.add(frame(circle(16.4), circle(13.4), 5.8, 7.2, .6), "74797b")
+    s.add(prism(circle(13.5), 4, 6.2, .1), "3f4345")
+    for a in np.arange(12) * np.pi / 6:
+        s.add(prism(circle(.6, 6, 14.9 * np.cos(a), 14.9 * np.sin(a)), 7, 7.7, .2), BARREL)
+    return s
+
+
+BUNKERS = dict(
+    turret_mg=(round_bunker, machine_gun, 7.2, 19.3, 4, 6),
+    turret_gauss=(square_bunker, rail_gun, 7.4, 26.4, 4, 4))
+
+
+def take_skin(skin):
+    global SKIN
+    SKIN = skin
+
+
+def bunker_frame(job):
+    name, rising, t = job
+    bunker, gun, pivot, lamp, _, _ = BUNKERS[name]
+    s = Solid()
+    bunker(s, t)
+    if rising:
+        lift = moved(z=-36 + 39 * eased(t, .16, .62))
+        gun(s, (lift, lift @ tilted(np.pi / 2 * (1 - eased(t, .56, 1)), -1.5, pivot)), 1)
+        return s.render(layer=1)
+    dark, bright = rgb("7a1c14"), rgb("ff4a34")
+    s.add(prism(circle(1.6, 12, lamp, 0), 2.6, 4.6, .4), dark + (bright - dark) * eased(t, 0, .2), light=t > .1)
+    return s.render()
+
+
+def gatling_frame(step):
+    s = Solid()
+    machine_gun(s, (moved(z=3), moved(z=3)), 0, step / 8, 1)
+    return s.render()
+
+
+def gatling_heat():
+    s = Solid()
+    machine_gun(s, (moved(z=3), moved(z=3)), 0, 0, 1)
+    barrels = (s.layer == 1) & (s.z > -98)
+    x, _ = grid(*barrels.shape)
+    along = smooth(x / FINE, 9, 26) * barrels
+    halo = np.clip(blur((barrels & (x / FINE > 16)).astype(float), FINE * 1.3), 0, 1) * .4
+    return 255, reduced(np.maximum(along, halo))
+
+
+def rail_glow(i, _):
+    seen = 150 / (150 - 13)
+    x, y = (v / FINE / seen for v in grid(64 * FINE, 64 * FINE))
+    y = y - RAILS[i // 5]
+    coil = (np.abs(x - RAIL_COILS[i % 5] - 1.4) < 1.5) & (np.abs(y) < 3.3)
+    core = coil * (.55 + .45 * np.exp(-(y / 2.2) ** 2))
+    halo = np.clip(blur(coil.astype(float), FINE * 1.4) * 1.5, 0, 1) * .55
+    return 255, reduced(np.maximum(core, halo))
+
+
+def rocket_frame(t):
+    s = Solid()
+    rocket_turret(s, (moved(z=3), moved(z=3)), 0, t)
+    return s.render()
+
+
 def turrets(p):
-    t = Art(p, 64, 64)
-    t.solid(t.box(-31, -31, 31, 31), "rock")
-    t.solid(t.box(-21, -21, 21, 21), DARK)
-    for x in (-27, 25):
-        t.solid(t.box(x - 1, -28, x + 3, -24), STEEL, bevel=1)
-    t.save("turret_platform")
+    skin_of_solids()
 
-    t = Art(p, 64, 64)
-    t.tube(4, 30, -2, 2, STEEL)
-    t.solid(t.box(25, -4, 30, 4), DARK, bevel=1)
-    t.solid(t.poly([(-15, 0), (-15, -6), (-8, -11), (4, -10), (9, -5), (9, 0)]), "b8443a")
-    t.solid(t.disc(-4, 0, 5), STEEL)
-    t.save("turret_cannon")
+    def still(name, s, scale=.2):
+        write(name, *s.render(), dense=True)
+        relief(name, blur(np.maximum(s.z, 0), 1.4) * FINE * scale, s.z > -98, FINE // DENSE)
 
-    t = Art(p, 64, 64)
-    t.solid(t.box(-13, -11, 9, 11), "b8443a")
-    for y in (-10, 4):
-        t.tube(-17, 20, y, y + 6, WHITE)
-        t.fill(t.box(20, y, 24, y + 6, False), "ff9a2e")
-        t.fill(t.box(24, y + 2, 26, y + 4, False), "ffe0a0")
-    t.solid(t.disc(-3, 0, 4), DARK, bevel=1)
-    t.save("turret_rocket")
+    still("turret_platform", plinth())
+    for name, gun, barrels in (("turret_cannon", cannon_turret, 45), ("turret_rocket", rocket_turret, 0), ("turret_mg", machine_gun, 0), ("turret_gauss", rail_gun, 0)):
+        s = Solid()
+        gun(s, (moved(z=3), moved(z=3)), 0)
+        still(name, s)
+        if barrels:
+            describe(name, barrels=barrels)
 
-    t = Art(p, 64, 64)
-    for y in (-4, 2):
-        t.tube(4, 22, y, y + 2, STEEL)
-    t.fill(t.box(16, -5, 18, 5), DARK)
-    t.solid(t.disc(-2, 0, 11), "b8443a")
-    t.solid(t.box(-10, -3, 4, 3), STEEL, bevel=1)
-    t.save("turret_mg")
-
-    t = Art(p, 64, 64)
-    t.tube(-8, 21, -9, -5, STEEL, True)
-    for x in (-6, 0, 6, 12):
-        t.solid(t.box(x, -11, x + 4, -3), "d9803a", bevel=1)
-    t.solid(t.box(-12, -5, 9, 5), "b8443a")
-    t.fill(t.box(-8, -1, 5, 1), "4dff8a")
-    t.save("turret_gauss")
-
-    for name, cols, rows, square in (("turret_mg_wake", 4, 6, False), ("turret_gauss_wake", 4, 4, True)):
-        def draw(i, stage, square=square):
-            opened, risen = min(1, stage / .55), max(0, (stage - .5) / .5)
-            t = Art(p, 64, 64)
-            hole = t.box(-13, -12, 13, 12) if square else t.disc(0, 0, 13)
-            t.solid(t.box(-29, -18, 29, 18) if square else t.disc(0, 0, 21), "rock")
-            t.fill(t.box(22, -2, 25, 2) if square else t.box(16, -1, 19, 1), "ff3a3a")
-            t.rivets([(24 * np.cos(a), 24 * np.sin(a)) if square else (18 * np.cos(a), 18 * np.sin(a)) for a in (.7, 1.57, 2.44)], .8)
-            t.solid(t.box(-15, -14, 15, 14) if square else t.disc(0, 0, 15), DARK, bevel=1)
-            t.fill(hole, "14161a")
-            t.up[hole] = 0
-            if risen:
-                t.solid(t.disc(0, 0, 3 + 8 * risen) & hole, "b8443a")
-            shift = int(round(13 * opened * FINE))
-            left = np.zeros_like(hole)
-            middle = 32 * FINE
-            left[:, :middle - shift] = hole[:, shift:middle]
-            doors = (left | left[:, ::-1]) & hole
-            if doors.any():
-                t.solid(doors, STEEL)
-            return t.render()
-
-        cells(name, cols, rows, 64, 64, draw)
+    sizes = {name: (cols * rows, 24) for name, (*_, cols, rows) in BUNKERS.items()}
+    jobs = [(name, rising, i / (sizes[name][rising] - 1)) for name in BUNKERS for rising in (0, 1) for i in range(sizes[name][rising])]
+    with ProcessPoolExecutor(initializer=take_skin, initargs=(SKIN,)) as pool:
+        spins, loads = pool.map(gatling_frame, range(8)), pool.map(rocket_frame, np.linspace(0, 1, 32))
+        loads = list(loads)
+        frames = iter(list(pool.map(bunker_frame, jobs, chunksize=4)))
+        sheet("turret_mg_spin", FOLDER, [*spins, gatling_heat()], True)
+    cells("turret_gauss_glow", 5, 2, 64, 64, rail_glow)
+    describe("turret_gauss_glow", xframes=5, yframes=2)
+    cells("turret_rocket_load", 8, 4, 64, 64, lambda i, _: loads[i])
+    describe("turret_rocket_load", xframes=8, yframes=4)
+    for name, (*_, cols, rows) in BUNKERS.items():
+        cells(f"{name}_wake", cols, rows, 64, 64, lambda *_: next(frames))
+        cells(f"{name}_rise", 6, 4, 64, 64, lambda *_: next(frames))
+        describe(f"{name}_rise", xframes=6, yframes=4)
 
 
 def ground(p):
@@ -1862,4 +2233,5 @@ def main():
     save_descriptions()
 
 
-main()
+if __name__ == "__main__":
+    main()

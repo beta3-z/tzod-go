@@ -15,6 +15,7 @@ const (
 	minigunCool   = 2.8
 	minigunShake  = 0.8
 	smokeAbove    = 0.45
+	smokeApart    = 0.06
 )
 
 var barrelHeat = tint{1, 0.36, 0.05, 0.65}
@@ -40,16 +41,32 @@ func (m *minigun) glow() float32 {
 	return k * k * (3 - 2*k)
 }
 
-func (g *game) animateMinigun(v *tankView, s sim.BodyState, firing bool, dt float32) {
-	v.minigun.step(firing, dt)
-	if firing || v.minigun.heat < smokeAbove {
-		v.minigun.smoke = 0
+func (g *game) animateMinigun(m *minigun, pos, gun sim.Vec2, reach float32, firing bool, dt float32) {
+	m.step(firing, dt)
+	apart := float32(smokeApart)
+	if firing {
+		apart *= 2
+	}
+	if m.heat < smokeAbove || firing && m.heat < 1 {
+		m.smoke = 0
 		return
 	}
-	const puff = 0.09
-	for v.minigun.smoke += dt; v.minigun.smoke > puff; v.minigun.smoke -= puff {
-		gun := s.Dir.Rotate(sim.Direction(s.Aim))
-		g.effects.smoke(s.Pos.Add(gun.Mul(14+rnd(3))).Add(rndVec(1.5)), smokeSpeed.Mul(0.5), 0.3+rnd(0.4))
+	for m.smoke += dt; m.smoke > apart; m.smoke -= apart {
+		from := pos.Add(gun.Mul(reach + rnd(3))).Add(rndVec(1.5))
+		if !g.modern() {
+			g.effects.smoke(from, smokeSpeed.Mul(0.5), 0.3+rnd(0.4))
+			continue
+		}
+		g.effects.add(particle{
+			pos: from, vel: smokeSpeed.Mul(0.6).Add(rndVec(6)), dir: rndVec(1), sprite: "particle_smoke",
+			life: 0.7 + rnd(0.7), size: 20 + rnd(6), grow: 30 + rnd(16), spin: rnd(1) - 0.5, layer: layerAir,
+		})
+	}
+}
+
+func (c *canvas) barrelHeat(name string, m *minigun, pos, dir sim.Vec2) {
+	if k := m.glow(); k > 0 {
+		c.sprite(name, minigunFrames, tint{barrelHeat.r * k, barrelHeat.g * k * k, barrelHeat.b * k * k, barrelHeat.a * k}, pos, dir)
 	}
 }
 
@@ -66,9 +83,7 @@ func (g *game) drawMinigun(c *canvas, s sim.BodyState, dir sim.Vec2) bool {
 		at = at.Sub(dir.Mul(minigunShake))
 	}
 	c.sprite(barrels, int(v.minigun.phase*minigunFrames), opaque, at, dir)
-	if k := v.minigun.glow(); k > 0 {
-		c.sprite(barrels, minigunFrames, tint{barrelHeat.r * k, barrelHeat.g * k * k, barrelHeat.b * k * k, barrelHeat.a * k}, at, dir)
-	}
+	c.barrelHeat(barrels, &v.minigun, at, dir)
 	if body := look.part(sim.Vec2{}, sim.Vec2{X: look.barrels, Y: look.height}); body != nil {
 		c.sized(body, 0, opaque, s.Pos, dir, body.width, body.height)
 	}

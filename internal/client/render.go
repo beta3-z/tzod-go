@@ -328,17 +328,6 @@ func (g *game) drawCrate(c *canvas, s sim.BodyState) {
 	}
 }
 
-func (g *game) drawTurret(c *canvas, s sim.BodyState) {
-	platform, gun := turretSprites(s.Kind)
-	last := len(g.assets.sprites.get(platform).frames) - 1
-	c.sprite(platform, int(float32(last)*s.Charge), opaque, s.Pos, s.Dir)
-	if s.Charge >= 1 {
-		dir := sim.Direction(s.Aim)
-		c.sprite(gun, 0, shadowTint, s.Pos.Add(sim.Vec2{X: 4, Y: 4}), dir)
-		c.sprite(gun, 0, opaque, s.Pos, dir)
-	}
-}
-
 var gunSprites = map[sim.Kind]string{
 	sim.KindRockets: "weap_ak47", sim.KindAutoCannon: "weap_ac", sim.KindCannon: "weap_cannon",
 	sim.KindPlasma: "weap_plazma", sim.KindGauss: "weap_gauss", sim.KindRam: "weap_ram", sim.KindBFG: "weap_bfg",

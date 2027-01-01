@@ -421,7 +421,7 @@ func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 
 	firing := s.Flags&sim.FlagFiring != 0
 	if s.Weapon == sim.KindMinigun {
-		g.animateMinigun(v, s, firing, dt)
+		g.animateMinigun(&v.minigun, s.Pos, s.Dir.Rotate(sim.Direction(s.Aim)), 14, firing, dt)
 	} else {
 		v.minigun = minigun{}
 	}
@@ -623,6 +623,7 @@ func (g *game) event(e sim.Event) {
 			sounds.play("turrets/activate", e.Pos)
 		case e.Flag:
 			sounds.play("turrets/arming", e.Pos)
+			g.openBunker(e.Pos)
 		default:
 			sounds.play("turrets/unarming", e.Pos)
 		}
@@ -665,12 +666,18 @@ func (g *game) shoot(e sim.Event) {
 		g.assets.sounds.play(name, e.Pos)
 	}
 	if e.Kind.IsTurret() {
+		g.nest(e.ID).shoot(g.clock)
 		if e.Kind != sim.KindTurretGauss {
 			f.add(particle{pos: e.Pos.Add(e.Dir.Mul(32)), vel: e.Dir.Mul(400 + rnd(400)), sprite: "particle_1", life: 0.03 + rnd(0.06), layer: layerAir})
 		}
 		if e.Kind == sim.KindTurretCannon {
 			for range 4 {
 				f.smoke(e.Pos.Add(e.Dir.Mul(33)), smokeSpeed.Add(e.Dir.Mul(50)), 0.2+rnd(0.3))
+			}
+		}
+		if e.Kind == sim.KindTurretRocket && g.has("turret_rocket_load") {
+			for range launchSmoke {
+				f.smoke(e.Pos.Add(e.Dir.Mul(launcherMouth)), smokeSpeed.Add(e.Dir.Mul(20+rnd(40))).Add(rndVec(10)), 0.3+rnd(0.5))
 			}
 		}
 		f.light(e.Pos.Add(e.Dir.Mul(32)), 200, 1, 0.1)

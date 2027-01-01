@@ -125,6 +125,7 @@ type game struct {
 	items  map[uint32]sim.ItemState
 	bodies map[uint32]sim.BodyState
 	tanks  map[uint32]*tankView
+	nests  map[uint32]*turretView
 	shots  map[uint32]*shot
 	pred   map[uint32]*shot
 	ended  map[uint32]trailEnd
@@ -245,7 +246,7 @@ func newGame(a *assets, w *protocol.Welcome, clock float64) (*game, error) {
 		assets: a, me: w.PlayerID, welcome: w, predictor: predictor, clock: clock,
 		players: map[uint32]protocol.Player{}, walls: map[uint32]*wall{}, grid: map[[2]int][]uint32{},
 		water: map[[2]int]bool{}, wood: map[[2]int]bool{}, items: map[uint32]sim.ItemState{},
-		bodies: map[uint32]sim.BodyState{}, tanks: map[uint32]*tankView{}, shots: map[uint32]*shot{},
+		bodies: map[uint32]sim.BodyState{}, tanks: map[uint32]*tankView{}, nests: map[uint32]*turretView{}, shots: map[uint32]*shot{},
 		pred: map[uint32]*shot{}, ended: map[uint32]trailEnd{}, drift: map[uint32]sim.Vec2{}, fallen: map[uint32]sim.BodyState{}, crates: map[uint32]*crateView{}, fired: map[uint32]ownShot{}, ownIDs: map[uint32]bool{},
 		tick: float64(w.Tick), latest: w.Tick, shown: &protocol.Snapshot{Tick: w.Tick},
 		delay: displayDelay{ticks: leastDelay},
@@ -345,6 +346,7 @@ func (g *game) removeBody(id uint32) {
 	}
 	delete(g.bodies, id)
 	delete(g.crates, id)
+	delete(g.nests, id)
 	if v := g.tanks[id]; v != nil {
 		v.engine.stop()
 		v.fire.stop()
@@ -534,6 +536,8 @@ func (g *game) step() {
 	for id, s := range g.bodies {
 		if s.Kind == sim.KindTank {
 			g.animateTank(id, g.bodyNow(s), dt)
+		} else if s.Kind == sim.KindTurretMinigun {
+			g.animateGatling(g.bodyNow(s), dt)
 		}
 	}
 	g.animateShots()

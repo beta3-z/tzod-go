@@ -93,6 +93,11 @@ pivot is in pixels of the picture.
   empty window and the white ball that grows between them. A theme with its own `weap_plazma` and without it does not move them.
 - `bfg_glow` (3 x 2, of the size of `weap_bfg`) lies over the BFG: white light of the rear ribs, the front ribs, the collar and the
   window, then the empty window. A theme with its own `weap_bfg` and without it does not show how the gun is pumped.
+- `turret_mg_rise` and `turret_gauss_rise` (6 x 4): only the gun that comes out of its bunker, drawn over `turret_mg_wake` and
+  `turret_gauss_wake`. Without them these two show the gun themselves, as in Classic.
+- `turret_mg_spin` (3 x 3, like `minigun_spin`, but each of the eight steps is the whole gun) and `turret_rocket_load` (8 x 4: the launcher
+  from the shot, with its mouth open and hot, to the closed hatch and all lamps lit). A theme with its own `turret_mg` or `turret_rocket` and without them does not move these parts.
+- `turret_gauss_glow` (5 x 2): white light of the five coils of the upper rail of the gauss turret, then of the lower one.
 - More pictures that Classic does not have, each can be left out: `ground_decal` (4 x 2 things on the floor),
   `wall_stain` (4), `wood_light`, `cloud_shadow`, `vignette`, `mote`, `shock_ring`, `ember_bigblast`,
   `ember_smallblast`, `particle_soot` (16 frames), `particle_dust` (8).

@@ -31,6 +31,12 @@ func coilGlow(coil int, age float64) (spark, heat float32) {
 	return spark, left(coilCool) * (1 - spark)
 }
 
+func coilTone(spark, heat float32) tint {
+	return tint{
+		coilSpark.r*spark + coilHeat.r*heat, coilSpark.g*spark + coilHeat.g*heat, coilSpark.b*spark + coilHeat.b*heat, 0,
+	}
+}
+
 func emptyCell(cell int, age float64) float32 {
 	full := gaussReload * float64(cell+1) / gaussCells
 	return float32(max(0, min(1, (full-age)/cellFill)))
@@ -50,9 +56,7 @@ func (g *game) drawCoils(c *canvas, v *tankView, pos, dir sim.Vec2) {
 		if heat == 0 {
 			continue
 		}
-		c.sprite(name, coil, tint{
-			coilSpark.r*spark + coilHeat.r*heat, coilSpark.g*spark + coilHeat.g*heat, coilSpark.b*spark + coilHeat.b*heat, 0,
-		}, pos, dir)
+		c.sprite(name, coil, coilTone(spark, heat), pos, dir)
 	}
 	for cell := range gaussCells {
 		if empty := emptyCell(cell, age); empty > 0 {

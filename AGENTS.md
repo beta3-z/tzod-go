@@ -53,6 +53,9 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
   gun in `gunSprites` is checked there by itself.
 - `battle_test.go` draws a whole battle and looks for NaN in all that is drawn. Code that fills its own triangles calls `canvas.saw`, otherwise the
   test does not see it. A `tankView` of the game is made only by `newTankView`.
+- Turrets of Military are solids: `Solid` in `paint.py` draws meshes from above with a perspective. `BUNKERS` are seen by frames of `_wake` (base and
+  doors, without a gun) and `_rise` (only the gun, cut by the edge of the shaft), the last one is the same as the gun itself. In Classic `_wake` has
+  both. `turrets.go` puts them together and adds shadows, recoil, heat and the hatch of the launcher, which has to be closed again before the next shot.
 - What moves on a gun between shots (disk, hot nozzle, ram) is in `motion.go`. `nozzle` in the `.lua` of the flamethrower is where its fire begins.
 - The rays of a hologram (`holograms` in `paint.py`) must look as what makes the sign: they start in the lamp, end exactly on its near edge
   (`reached`) or, fainter, behind it on the corners of its back (`corners`), move with it. The wave of light runs only over the sign, never along the rays.
