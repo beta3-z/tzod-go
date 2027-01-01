@@ -388,6 +388,7 @@ func (g *game) drawGun(c *canvas, s sim.BodyState) {
 		}
 		switch {
 		case s.Weapon == sim.KindMinigun && g.drawMinigun(c, s, dir):
+		case s.Weapon == sim.KindPlasma && g.drawPlasma(c, s, dir, moving):
 		case s.Weapon == sim.KindRockets && g.has("launcher"):
 			g.drawLauncher(c, s.Pos, dir, g.tanks[s.ID], 2)
 		case recoiling:
@@ -444,6 +445,9 @@ func (g *game) drawFlash(c *canvas, s sim.BodyState) {
 		f = flash{"particle_fire3", 0.2, 21}
 	case sim.KindPlasma:
 		f = flash{"particle_plazma_fire", 0.2, 0}
+		if g.has("plasma_parts") {
+			f.time = 0.1
+		}
 	case sim.KindGauss:
 		f = flash{"particle_gaussfire", 0.15, 0}
 	case sim.KindMinigun:

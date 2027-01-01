@@ -41,10 +41,6 @@ func (m *minigun) glow() float32 {
 }
 
 func (g *game) animateMinigun(v *tankView, s sim.BodyState, firing bool, dt float32) {
-	if s.Weapon != sim.KindMinigun {
-		v.minigun = minigun{}
-		return
-	}
 	v.minigun.step(firing, dt)
 	if firing || v.minigun.heat < smokeAbove {
 		v.minigun.smoke = 0

@@ -524,16 +524,18 @@ def weapons(p):
     t.fill(t.box(-16, -9, 1, -8), "ff9c8c")
     t.solid(t.box(-13, -12, -10, 12) | t.box(-3, -12, 0, 12), "d7a53a", bevel=1)
     t.save("weap_zippo")
+    plasma_parts()
 
 
 def sheet(name, folder, frames, dense):
     h, w = frames[0][1].shape
-    color, alpha = np.zeros((h * 3, w * 3, 3)), np.zeros((h * 3, w * 3))
+    rows = (len(frames) + 2) // 3
+    color, alpha = np.zeros((h * rows, w * 3, 3)), np.zeros((h * rows, w * 3))
     for i, (c, a) in enumerate(frames):
         part = np.s_[i // 3 * h:(i // 3 + 1) * h, i % 3 * w:(i % 3 + 1) * w]
         color[part], alpha[part] = c, a
     write(name, color, alpha, folder=folder, dense=dense)
-    describe(name, folder, xframes=3, yframes=3)
+    describe(name, folder, xframes=3, yframes=rows)
 
 
 def minigun_spin(barrels=6, steps=8):
@@ -589,6 +591,41 @@ def minigun_spin(barrels=6, steps=8):
     hot[5:11, 18:31] = smooth(column[18:31].astype(float), 18, 29) * np.array([.6, .85, 1, 1, .85, .6])[:, None]
     frames.append((255, hot))
     sheet("minigun_spin", CLASSIC, frames, False)
+
+
+def plasma_parts():
+    def ball(h, w, k, x0, size):
+        x, y = (v / k for v in grid(h * k, w * k))
+        r = np.hypot((x - x0) * .8, y) / size
+        return 255, np.clip(np.exp(-(r * 1.5) ** 2) + .35 * np.exp(-(r * .75) ** 2), 0, 1)
+
+    body = Art(None, 48, 24)
+    body.solid(body.poly([(-21, 0), (-21, -4), (-15, -7), (2, -7), (8, -5), (14, -4), (14, 0)]), WHITE, lo=.55, hi=1)
+    body.solid(body.box(-2, -4, 16, 4), "0f4f78", bevel=1)
+    body.fill(body.box(0, -2, 14, 2), "29c8ff")
+    body.fill(body.box(0, -1, 14, 1), "c9f5ff")
+    body.solid(body.disc(-10, 0, 3), "29c8ff", bevel=1)
+    frames = [body.render()]
+    for side in (1, -1):
+        prong = Art(None, 48, 24)
+        prong.solid(prong.poly([(x, y * side) for x, y in ((4, -8), (9, -8), (22, -5), (22, -2), (8, -1), (4, -1))], False), DARK, bevel=1)
+        frames.append(prong.render())
+    x, y = (v / FINE for v in grid(24 * FINE, 48 * FINE))
+    frames.append((paint("0f4f78") * .42, reduced(((x > 0) & (x < 14) & (np.abs(y) < 2)).astype(float))))
+    frames.append(ball(24, 48, DENSE, 18.5, 4))
+    frames.append((0, np.zeros((24 * DENSE, 48 * DENSE))))
+    sheet("plasma_parts", FOLDER, frames, True)
+
+    old = classic("weap_plazma")
+    x, y = np.arange(48), np.arange(24)[:, None]
+    solid = old[..., 3] / 255
+    y = np.broadcast_to(y, solid.shape)
+    upper, lower = ((d <= 5) | (d == 6) & ((x >= 24) & (x <= 29) | (x >= 44)) | (d == 7) & (x >= 43) for d in (y, np.where(y > 11, 24 - y, 9)))
+    upper = upper & (y < 12)
+    frames = [(old[..., :3], solid * ~(upper | lower)), (old[..., :3], solid * upper), (old[..., :3], solid * lower)]
+    window = (old[..., 2] > old[..., 0] + 20) & (x >= 24) & (x <= 34) & (y >= 10) & (y <= 14)
+    frames += [(old[..., :3] * .25, window.astype(float)), ball(24, 48, 1, 21.5, 3), (0, np.zeros((24, 48)))]
+    sheet("plasma_parts", CLASSIC, frames, False)
 
 
 def gauss_glow():
