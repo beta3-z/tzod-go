@@ -59,7 +59,7 @@ func (g *game) detailedView(width, height, detail int) sim.Vec2 {
 func (g *game) draw(screen *ebiten.Image) { g.drawDetailed(screen, 1) }
 
 func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
-	c := &canvas{dst: screen, sprites: g.assets.sprites, detail: detail}
+	c := &canvas{dst: screen, sprites: g.assets.sprites, detail: detail, watch: g.watch}
 	size := c.size()
 	c.origin = g.detailedView(size.X, size.Y, detail)
 	corner := image.Pt(int(c.origin.X), int(c.origin.Y))
@@ -499,7 +499,7 @@ func (g *game) drawFlash(c *canvas, s sim.BodyState) {
 	default:
 		return
 	}
-	age := float32(g.clock-v.shotAt) / f.time
+	age := float32(v.shotAge(s.Weapon, g.clock)) / f.time
 	if age < 0 || age >= 1 {
 		return
 	}

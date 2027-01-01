@@ -48,6 +48,11 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
 - Menus and the editor are drawn on a `canvas` like the battle and take `sprites.text()` and the colours of `sprites.look()` (`colors.go`), never
   own numbers of colours. `title.go` is the scene behind the menus of a theme with `hud_small`: a `game` without a server, with the letters of the
   name built of walls. Classic keeps `gui_splash`.
+- The age of a shot comes only from `tankView.shotAge`. A gun that never shot has the finite `neverShot`, never an infinity: a sine of it is NaN, and
+  what has NaN in its place is silently not drawn. `guns_test.go` draws every gun in every theme just taken, shooting and at rest: a new
+  gun in `gunSprites` is checked there by itself.
+- `battle_test.go` draws a whole battle and looks for NaN in all that is drawn. Code that fills its own triangles calls `canvas.saw`, otherwise the
+  test does not see it. A `tankView` of the game is made only by `newTankView`.
 - What moves on a gun between shots (disk, hot nozzle, ram) is in `motion.go`. `nozzle` in the `.lua` of the flamethrower is where its fire begins.
 - The rays of a hologram (`holograms` in `paint.py`) must look as what makes the sign: they start in the lamp, end exactly on its near edge
   (`reached`) or, fainter, behind it on the corners of its back (`corners`), move with it. The wave of light runs only over the sign, never along the rays.

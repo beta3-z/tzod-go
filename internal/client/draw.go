@@ -30,6 +30,19 @@ type canvas struct {
 	sprites sprites
 	origin  sim.Vec2
 	detail  int
+	watch   func(stroke)
+}
+
+type stroke struct {
+	pos, dir      sim.Vec2
+	width, height float32
+	tone          tint
+}
+
+func (c *canvas) saw(s stroke) {
+	if c.watch != nil {
+		c.watch(s)
+	}
 }
 
 func (c *canvas) scale() float64 { return float64(max(1, c.detail)) }
@@ -48,6 +61,7 @@ func (c *canvas) sprite(name string, frame int, tone tint, pos, dir sim.Vec2) {
 }
 
 func (c *canvas) sized(s *sprite, frame int, tone tint, pos, dir sim.Vec2, width, height float32) {
+	c.saw(stroke{pos, dir, width, height, tone})
 	if !c.visible(pos, max(width, height)) {
 		return
 	}
@@ -160,6 +174,7 @@ func (c *canvas) line(name string, tone tint, from, to sim.Vec2, phase float32) 
 	img := s.frames[0]
 	b := img.Bounds()
 	way := to.Sub(from)
+	c.saw(stroke{from, way, phase, 0, tone})
 	length := way.Len()
 	if length < 1 {
 		return

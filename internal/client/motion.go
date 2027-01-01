@@ -79,7 +79,7 @@ func diskIn(age float64) float32 {
 
 func (v *tankView) shotAge(gun sim.Kind, now float64) float64 {
 	if v == nil || v.shotBy != gun {
-		return math.Inf(1)
+		return now - neverShot
 	}
 	return now - v.shotAt
 }

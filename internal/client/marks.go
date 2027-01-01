@@ -83,6 +83,7 @@ type batch struct {
 func (b *batch) particle(c *canvas, p *particle) {
 	s := c.sprites.get(p.sprite)
 	frame, tone, dir, w, h := p.look(s)
+	c.saw(stroke{p.pos, dir, w, h, tone})
 	if !c.visible(p.pos, max(w, h)) {
 		return
 	}

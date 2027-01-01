@@ -52,6 +52,10 @@ type tankView struct {
 	seen, wasLit bool
 }
 
+func newTankView(s sim.BodyState) *tankView {
+	return &tankView{last: s.Pos, health: s.Health, shotAt: neverShot, barrels: barrelsAtRest, wear: wear{turn: rnd(4)}}
+}
+
 type shot struct {
 	pos   sim.Vec2
 	dir   sim.Vec2
@@ -103,6 +107,7 @@ type game struct {
 	assets  *assets
 	still   bool
 	quiet   bool
+	watch   func(stroke)
 	pool    pool
 	drops   []drop
 	me      uint32

@@ -19,10 +19,10 @@ const (
 func seatOf(slot int) float32 { return (float32(launcherSlots-1)/2 - float32(slot)) * slotGap }
 
 func (v *tankView) rocketIn(slot int, now float64) float32 {
-	if v == nil || v.shotBy != sim.KindRockets || v.shotBoosted {
+	if v == nil || v.shotBoosted {
 		return 1
 	}
-	age := now - v.shotAt
+	age := v.shotAge(sim.KindRockets, now)
 	if slot > v.shots && age < refillStart {
 		return 1
 	}

@@ -52,7 +52,9 @@ func TestClawsTrembleOnlyUnderLoad(t *testing.T) {
 	if begin, end := most(0, 0.25), most(0.6, bfgPump); begin > 0.01 || end < 0.05 {
 		t.Errorf("the claws tremble by %v and then by %v", begin, end)
 	}
-	if (bfg{age: 0.1}).tremble() != 0 {
-		t.Error("the claws tremble after the shot")
+	for _, calm := range []bfg{{age: 0.1}, (&tankView{}).bfg(5), (*tankView)(nil).bfg(5)} {
+		if shake := calm.tremble(); shake != 0 {
+			t.Errorf("the claws tremble by %v at the age %v of the shot", shake, calm.age)
+		}
 	}
 }

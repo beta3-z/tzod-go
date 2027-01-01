@@ -1,7 +1,6 @@
 package client
 
 import (
-	"math"
 	"strings"
 
 	"tzod/internal/protocol"
@@ -99,7 +98,7 @@ func newTitle(a *assets) *title {
 	}
 	g.players[titleFoe] = protocol.Player{ID: titleFoe, Skin: "red"}
 	for who := range uint32(titleFoe) {
-		g.tanks[who+1] = &tankView{shotAt: math.Inf(-1), barrels: barrelsAtRest, wear: wear{turn: 1}}
+		g.tanks[who+1] = newTankView(g.bodies[who+1])
 	}
 	g.tanks[titleFoe].wear.follow(g.bodies[titleFoe], nil)
 	return &title{game: g}

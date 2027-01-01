@@ -1,7 +1,6 @@
 package client
 
 import (
-	"math"
 	"testing"
 
 	"tzod/internal/protocol"
@@ -41,7 +40,7 @@ func TestBFGPumpsBeforeTheShot(t *testing.T) {
 	if at(0.3).pumped() != 0 {
 		t.Error("a boosted gun shoots at once and has nothing to pump")
 	}
-	if other := (*tankView)(nil).bfg(1); other.empty() != 0 || other.glow(bfgRear) != 0 || !math.IsInf(other.age, 1) {
+	if other := (*tankView)(nil).bfg(1); other.empty() != 0 || other.glow(bfgRear) != 0 {
 		t.Error("a gun that never shot glows")
 	}
 }

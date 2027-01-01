@@ -35,10 +35,7 @@ func (g *game) drawPlasma(c *canvas, s sim.BodyState, dir sim.Vec2, r recoil) bo
 	if v == nil || !g.has(name) {
 		return false
 	}
-	age := math.Inf(1)
-	if v.shotBy == sim.KindPlasma {
-		age = g.clock - v.shotAt
-	}
+	age := v.shotAge(sim.KindPlasma, g.clock)
 	open, charge := r.at(age, v.shotBoosted), plasmaCharge(age)
 	pos := s.Pos.Sub(dir.Mul(r.jolt * open))
 	out, back := dir.Perp().Mul(prongsOpen*open), pos.Sub(dir.Mul(prongsBack*open))

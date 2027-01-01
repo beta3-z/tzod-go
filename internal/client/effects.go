@@ -388,7 +388,8 @@ func (g *game) animatePredictedShots() {
 func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 	v := g.tanks[id]
 	if v == nil {
-		v = &tankView{last: s.Pos, health: s.Health, shotAt: math.Inf(-1), barrels: barrelsAtRest, engine: g.assets.sounds.loop("vehicle/tank_move"), wear: wear{turn: rnd(4)}}
+		v = newTankView(s)
+		v.engine = g.assets.sounds.loop("vehicle/tank_move")
 		g.tanks[id] = v
 	}
 	v.drawn = s

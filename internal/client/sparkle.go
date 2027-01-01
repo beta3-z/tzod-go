@@ -88,6 +88,7 @@ func (c *canvas) drawCombs(d *dome, sparks []spark, impacts []impact, pos, dir s
 	k := float32(c.scale())
 	put := func(p sim.Vec2, heat float32) {
 		at := pos.Add(p.Rotate(dir)).Sub(c.origin).Mul(k)
+		c.saw(stroke{at, dir, heat, 0, opaque})
 		white := max(0, heat-0.9) * 0.6
 		vertices = append(vertices, ebiten.Vertex{
 			DstX: at.X, DstY: at.Y, SrcX: 1, SrcY: 1,

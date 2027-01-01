@@ -43,10 +43,8 @@ type bfg struct {
 }
 
 func (v *tankView) bfg(now float64) bfg {
-	if v == nil || v.shotBy != sim.KindBFG {
-		return bfg{age: math.Inf(1)}
-	}
-	return bfg{pumping: v.shots == 0 && !v.shotBoosted, age: now - v.shotAt}
+	pumping := v != nil && v.shotBy == sim.KindBFG && v.shots == 0 && !v.shotBoosted
+	return bfg{pumping: pumping, age: v.shotAge(sim.KindBFG, now)}
 }
 
 func (b bfg) pumped() float32 {

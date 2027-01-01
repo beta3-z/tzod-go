@@ -2,7 +2,6 @@ package client
 
 import (
 	"image"
-	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 
@@ -35,7 +34,9 @@ var recoils = map[sim.Kind]recoil{
 
 type barrels [2]float64
 
-var barrelsAtRest = barrels{math.Inf(-1), math.Inf(-1)}
+const neverShot = -1e6
+
+var barrelsAtRest = barrels{neverShot, neverShot}
 
 func (b *barrels) shot(side float32, now float64) {
 	if side >= 0 {

@@ -38,10 +38,10 @@ func emptyCell(cell int, age float64) float32 {
 
 func (g *game) drawCoils(c *canvas, v *tankView, pos, dir sim.Vec2) {
 	const name = "gauss_glow"
-	if v == nil || v.shotBy != sim.KindGauss || !g.has(name) {
+	if !g.has(name) {
 		return
 	}
-	age := g.clock - v.shotAt
+	age := v.shotAge(sim.KindGauss, g.clock)
 	if age < 0 || age >= gaussReload {
 		return
 	}
