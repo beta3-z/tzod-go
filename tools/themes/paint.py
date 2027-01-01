@@ -418,6 +418,7 @@ def weapons(p):
     t.fill(t.box(-3, -12, -1, -6), "ffc52e")
     t.solid(t.disc(0, 0, 3), "ffc52e", bevel=1)
     t.save("weap_ac")
+    describe("weap_ac", barrels=27)
 
     def launcher():
         t = Art(p, 32, 32)

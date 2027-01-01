@@ -385,9 +385,12 @@ func (g *game) drawGun(c *canvas, s sim.BodyState) {
 		if s.Weapon == sim.KindMinigun && s.Flags&sim.FlagFiring != 0 && math.Mod(g.clock, 0.1) < 0.05 {
 			name = "weap_mg1"
 		}
-		if s.Weapon == sim.KindRockets && g.has("launcher") {
+		switch {
+		case s.Weapon == sim.KindRockets && g.has("launcher"):
 			g.drawLauncher(c, s.Pos, dir, g.tanks[s.ID], 2)
-		} else {
+		case s.Weapon == sim.KindAutoCannon:
+			g.drawAutoCannon(c, s, dir)
+		default:
 			c.sprite(name, 0, shadowTint, s.Pos.Add(sim.Vec2{X: 2, Y: 2}), dir)
 			c.sprite(name, 0, opaque, s.Pos, dir)
 		}

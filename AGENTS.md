@@ -42,6 +42,7 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
 - Draw the things of a map with `inOrder`: Go gives them in a random order, and things that overlap would flicker.
 - Ripples and foam (`ripples.go`) are grids that only the client steps: the picture of foam shows where its grid is high enough. The combs that answer a hit (`combs.go`) lie on those of the
   picture of the shield: `dome` and `comb` in its `.lua` are the numbers that `paint.py` draws it with.
+- `barrels` in the `.lua` of `weap_ac` is where its barrels leave the body: `recoil.go` slides what is in front of it under the rest.
 - Drops of water (`splash.go`) have a height over the ground: a higher one is bigger and its shadow is further away.
 - Never draw to another image between two draws to the final screen: Ebitengine then clears the screen on macOS.
 

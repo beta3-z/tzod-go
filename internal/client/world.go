@@ -38,6 +38,7 @@ type tankView struct {
 	shots        int
 	shotBy       sim.Kind
 	shotBoosted  bool
+	barrels      barrels
 	health       float32
 	wear         wear
 	engine       *voice

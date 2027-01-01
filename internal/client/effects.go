@@ -338,7 +338,7 @@ func (g *game) animatePredictedShots() {
 func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 	v := g.tanks[id]
 	if v == nil {
-		v = &tankView{last: s.Pos, health: s.Health, shotAt: math.Inf(-1), engine: g.assets.sounds.loop("vehicle/tank_move"), wear: wear{turn: rnd(4)}}
+		v = &tankView{last: s.Pos, health: s.Health, shotAt: math.Inf(-1), barrels: barrelsAtRest, engine: g.assets.sounds.loop("vehicle/tank_move"), wear: wear{turn: rnd(4)}}
 		g.tanks[id] = v
 	}
 	v.drawn = s
@@ -634,6 +634,9 @@ func (g *game) shoot(e sim.Event) {
 		if v.shots%2 == 1 {
 			v.shotOffset = -9
 		}
+		v.barrels.shot(v.shotOffset, g.clock)
+	case e.Kind == sim.KindAutoCannon:
+		v.barrels.shot(0, g.clock)
 	case e.Kind == sim.KindRockets && !e.Flag:
 		v.shotOffset = (0.5 - e.Value/5) * 15
 	case e.Kind == sim.KindCannon:
