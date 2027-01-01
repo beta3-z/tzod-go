@@ -2,6 +2,7 @@ package client
 
 import (
 	"image"
+	"slices"
 	"testing"
 
 	"tzod/internal/sim"
@@ -16,6 +17,21 @@ func TestWavesReachTheShore(t *testing.T) {
 	}
 	if _, any := g.seenWater(image.Pt(320, 320), sim.Vec2{X: 2000}); any {
 		t.Error("waves are drawn without water")
+	}
+}
+
+func TestFarLampsLeaveGlintsToNearOnes(t *testing.T) {
+	size, origin := image.Pt(320, 320), sim.Vec2{X: 1000}
+	lamps := []shiner{{pos: sim.Vec2{X: 1100, Y: 100}, radius: 50, power: 0.1}, {pos: sim.Vec2{X: 960, Y: 100}, radius: 50, power: 0.1}}
+	for range 2 * mostGlints {
+		lamps = append(lamps, shiner{pos: sim.Vec2{X: 9000}, radius: 300, power: 1})
+	}
+	if got := brightestOver(lamps, size, origin); len(got) != 2 {
+		t.Errorf("%d lamps shine on the water in sight, want 2", len(got))
+	}
+	near := slices.Repeat([]shiner{{pos: origin, radius: 50, power: 1}}, 2*mostGlints)
+	if got := brightestOver(near, size, origin); len(got) != mostGlints {
+		t.Errorf("%d glints", len(got))
 	}
 }
 

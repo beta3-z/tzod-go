@@ -393,7 +393,7 @@ func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 	}
 	loud := s.Weapon == sim.KindMinigun || s.Weapon == sim.KindZippo || s.Weapon == sim.KindRam
 	sounds.keep(&v.fire, firing && loud, name, s.Pos, 1, 1)
-	sounds.keep(&v.boost, s.Flags&sim.FlagBooster != 0, "pickup/b_loop", s.Pos, 1, 1)
+	sounds.keep(&v.boost, s.Flags&sim.FlagBooster != 0 && !g.ceased, "pickup/b_loop", s.Pos, 1, 1)
 	if s.Weapon != sim.KindAutoCannon || s.Flags&sim.FlagBooster != 0 {
 		v.stopReload()
 	}

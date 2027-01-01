@@ -5,8 +5,27 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
+	"tzod/internal/protocol"
 	"tzod/internal/sim"
 )
+
+func TestReliefIsOfTheSeenTank(t *testing.T) {
+	g, own := predictedGame(t)
+	g.assets.sprites = sprites{"launcher": {}, "skin/red": {}, "skin/blue": {}}
+	if got := g.gunLook(sim.KindRockets); got != "launcher" {
+		t.Errorf("rockets have the relief of %s", got)
+	}
+	for skin, want := range map[string]string{"blue": "skin/blue", "nothing": "skin/red"} {
+		g.players[own.PlayerID] = protocol.Player{ID: own.PlayerID, Skin: skin}
+		if got := g.skinOf(own); got != want {
+			t.Errorf("%s looks like %s, want %s", skin, got, want)
+		}
+	}
+	g.assets.sprites = sprites{}
+	if got := g.gunLook(sim.KindRockets); got != "weap_ak47" {
+		t.Errorf("rockets without a launcher have the relief of %s", got)
+	}
+}
 
 func TestReliefTurnsWithItsThing(t *testing.T) {
 	sheet := ebiten.NewImage(8, 4)

@@ -136,13 +136,29 @@ func (w *wear) drop() {
 	}
 }
 
-func (w *wear) paint(a *assets, skin string) *sprite {
+func (w *wear) look(a *assets, skin string) *sprite {
+	if w.hurt == 0 || w.picture == nil || w.looks != a.themeLoads || w.skin != skin {
+		return a.sprites.get(skin)
+	}
+	return w.picture
+}
+
+func (g *game) prepareWear(c *canvas) {
+	for s := range inOrder(g.bodies) {
+		if v := g.tanks[s.ID]; v != nil && s.Kind == sim.KindTank && c.visible(g.bodyNow(s).Pos, 2*block) {
+			v.wear.paint(g.assets, g.skinOf(s))
+		}
+	}
+}
+
+func (w *wear) paint(a *assets, skin string) {
 	clean, marks := a.sprites.get(skin), a.sprites["wear"]
 	if w.hurt == 0 || marks == nil {
-		return clean
+		w.drop()
+		return
 	}
 	if !w.stale && w.picture != nil && w.looks == a.themeLoads && w.skin == skin {
-		return w.picture
+		return
 	}
 	size := clean.frames[0].Bounds().Size()
 	if w.picture == nil || w.picture.frames[0].Bounds().Size() != size {
@@ -172,5 +188,4 @@ func (w *wear) paint(a *assets, skin string) *sprite {
 	for _, m := range w.marks {
 		put("wear", int(m.kind)*markLooks+m.look, m.at, m.turn, m.size, 1)
 	}
-	return w.picture
 }

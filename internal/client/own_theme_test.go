@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/hajimehoshi/ebiten/v2"
 )
 
 func picturePNG(t *testing.T, w, h int) []byte {
@@ -102,6 +104,26 @@ func TestOwnThemeHasLimitOfPixels(t *testing.T) {
 	a.chooseTheme("own/large")
 	if p := a.assets.themeProblems; len(p) != 1 || !strings.Contains(p[0], "too large") {
 		t.Errorf("problems: %v", p)
+	}
+}
+
+func TestPicturesAreCheckedBeforeDecoding(t *testing.T) {
+	usual := &sprite{frames: []*ebiten.Image{ebiten.NewImage(32, 32)}, width: 32, height: 32}
+	broken := picturePNG(t, 64, 64)[:60]
+	for _, x := range []struct {
+		name, meta, want string
+		left, kept       int
+	}{
+		{"wrong frames", "xframes = 3\n", "frames", 1 << 20, 1 << 20},
+		{"wrong size", "xscale = 100\n", "usual", 1 << 20, 1 << 20},
+		{"no room", "", "too large", 100, 100},
+		{"broken pixels", "", "png", 1 << 20, 1<<20 - 64*64},
+	} {
+		files, left := fstest.MapFS{"a/b.png": {Data: broken}, "a/b.lua": {Data: []byte(x.meta)}}, x.left
+		_, err := loadOwnPicture(files, testData, "a", "b", 1, usual, &left)
+		if err == nil || !strings.Contains(err.Error(), x.want) || left != x.kept {
+			t.Errorf("%s: %v, %d pixels are left, want %d", x.name, err, left, x.kept)
+		}
 	}
 }
 

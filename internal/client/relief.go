@@ -153,8 +153,8 @@ func (g *game) drawRelief(r *relief, c *canvas) {
 				r.put(c, gun, 0, s.Pos, sim.Direction(s.Aim), 0)
 			}
 		case s.Kind == sim.KindTank:
-			r.put(c, "skin/"+g.players[s.PlayerID].Skin, 0, s.Pos, s.Dir, 0)
-			r.put(c, gunSprites[s.Weapon], 0, s.Pos, s.Dir.Rotate(sim.Direction(s.Aim)), 0)
+			r.put(c, g.skinOf(s), 0, s.Pos, s.Dir, 0)
+			r.put(c, g.gunLook(s.Weapon), 0, s.Pos, s.Dir.Rotate(sim.Direction(s.Aim)), 0)
 		}
 	}
 	r.flush(c)

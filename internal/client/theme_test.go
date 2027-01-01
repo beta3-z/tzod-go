@@ -185,6 +185,34 @@ func TestMarksFollowHealth(t *testing.T) {
 	}
 }
 
+func TestWearIsPaintedBeforeTheFrame(t *testing.T) {
+	a := silent()
+	a.sprites = must(loadTheme(testData, must(loadSprites(testData)), usualTheme))
+	clean := a.sprites["skin/red"]
+	var w wear
+	w.follow(hurtTank(0.5), nil)
+	if w.look(a, "skin/red") != clean || w.picture != nil {
+		t.Error("a look at the tank paints its damage")
+	}
+	w.paint(a, "skin/red")
+	first := w.look(a, "skin/red")
+	if first == clean || first != w.picture {
+		t.Error("the painted damage is not seen")
+	}
+	if w.look(a, "skin/blue") != a.sprites["skin/blue"] {
+		t.Error("the damage is of another tank")
+	}
+	a.themeLoads++
+	if w.look(a, "skin/red") != clean {
+		t.Error("the damage is of another theme")
+	}
+	w.follow(hurtTank(0), nil)
+	w.paint(a, "skin/red")
+	if w.picture != nil || w.look(a, "skin/red") != clean {
+		t.Error("a repaired tank is still worn")
+	}
+}
+
 func TestStrikeOfTheTankIsFound(t *testing.T) {
 	g := &game{clock: 10}
 	tank := hurtTank(0)

@@ -167,6 +167,23 @@ func TestWoodGivesAwayEverythingButTanks(t *testing.T) {
 	}
 }
 
+func TestEdgesOfWoodGiveAwayWallsAndWater(t *testing.T) {
+	g := walledGame(t, "....", ".###", ".###", ".###")
+	clear(g.wood)
+	g.right, g.bottom = 320, 320
+	g.wood[[2]int{2, 2}] = true
+	g.water = map[[2]int]bool{{2, 1}: true}
+	blocks, _, _, _, _ := g.hiddenThings(image.Pt(320, 320), sim.Vec2{})
+	for at := range g.underLeaves([2]int{}, [2]int{9, 9}) {
+		if hidden := len(g.grid[at]) > 0 || g.water[at]; hidden != slices.Contains(blocks, at) {
+			t.Errorf("%v is hidden: %v, shown in %v", at, hidden, blocks)
+		}
+	}
+	if len(blocks) != 9 {
+		t.Errorf("only %v are shown", blocks)
+	}
+}
+
 func TestThingsAreDrawnInOneOrder(t *testing.T) {
 	g := walledGame(t)
 	g.items, g.bodies, g.water = map[uint32]sim.ItemState{}, map[uint32]sim.BodyState{}, map[[2]int]bool{}

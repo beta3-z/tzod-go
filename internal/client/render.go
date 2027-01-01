@@ -2,6 +2,7 @@ package client
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 	"iter"
 	"maps"
@@ -63,9 +64,11 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 	c.origin = g.detailedView(size.X, size.Y, detail)
 	g.prepareLight(size.X, size.Y, c.origin)
 	g.prepareRelief(size, c.origin, detail)
+	g.prepareWear(c)
 	g.prepareCover(detail)
 	g.prepareHints(size, c.origin, detail)
 	g.prepareWaves(size, c.origin, detail)
+	g.prepareNight(size, c.origin)
 	screen.Fill(color.Black)
 	c.tile("background", g.left, g.top, g.right, g.bottom)
 
@@ -330,6 +333,13 @@ var gunSprites = map[sim.Kind]string{
 	sim.KindRipper: "weap_ripper", sim.KindMinigun: "weap_mg2", sim.KindZippo: "weap_zippo",
 }
 
+func (g *game) gunLook(weapon sim.Kind) string {
+	if weapon == sim.KindRockets && g.has("launcher") {
+		return "launcher"
+	}
+	return gunSprites[weapon]
+}
+
 var itemSprites = map[sim.Kind]string{
 	sim.KindHealth: "pu_health", sim.KindMine: "item_mine", sim.KindShield: "pu_inv",
 	sim.KindShock: "pu_shock", sim.KindBooster: "pu_booster",
@@ -379,16 +389,20 @@ func (g *game) drawItem(c *canvas, i sim.ItemState) {
 	c.sized(s, g.frameOf(name, animationRate), opaque, i.Pos, sim.Vec2{X: 1}, s.width*k, s.height*k)
 }
 
-func (g *game) drawTank(c *canvas, s sim.BodyState) {
-	skin := "skin/" + g.players[s.PlayerID].Skin
-	if g.assets.sprites[skin] == nil {
-		skin = "skin/red"
+func (g *game) skinOf(s sim.BodyState) string {
+	if skin := "skin/" + g.players[s.PlayerID].Skin; g.assets.sprites[skin] != nil {
+		return skin
 	}
+	return "skin/red"
+}
+
+func (g *game) drawTank(c *canvas, s sim.BodyState) {
+	skin := g.skinOf(s)
 	c.shadow(g.assets.sprites.get(skin), s.Pos, s.Dir)
 	g.drawBoost(c, s, false)
 	look := g.assets.sprites.get(skin)
 	if v := g.tanks[s.ID]; v != nil {
-		look = v.wear.paint(g.assets, skin)
+		look = v.wear.look(g.assets, skin)
 	}
 	c.sized(look, 0, opaque, s.Pos, s.Dir, look.width, look.height)
 }
@@ -582,13 +596,17 @@ func (g *game) drawTexts(c *canvas) {
 	}
 }
 
-func (g *game) drawNight(c *canvas, bodies []sim.BodyState) {
+func (g *game) prepareNight(size image.Point, origin sim.Vec2) {
+	if !g.welcome.Night {
+		return
+	}
 	l := &g.assets.lights
-	l.begin(c.size(), c.origin)
-	for _, s := range bodies {
+	l.begin(size, origin)
+	for s := range inOrder(g.bodies) {
 		if s.Kind != sim.KindTank || s.Flags&sim.FlagLight == 0 {
 			continue
 		}
+		s = g.bodyNow(s)
 		l.point(s.Pos, 150, 0.8)
 		for _, side := range [2]float32{-0.6, 0.6} {
 			from := s.Pos.Add(s.Dir.Rotate(sim.Direction(side)).Mul(20))
@@ -625,7 +643,11 @@ func (g *game) drawNight(c *canvas, bodies []sim.BodyState) {
 			l.point(e.pos, e.radius, power)
 		}
 	}
-	l.apply(c)
+	l.flush()
+}
+
+func (g *game) drawNight(c *canvas, bodies []sim.BodyState) {
+	g.assets.lights.apply(c)
 	for _, s := range bodies {
 		if s.Flags&sim.FlagLight != 0 && s.Kind == sim.KindTank {
 			for _, side := range [2]float32{-0.6, 0.6} {

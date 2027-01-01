@@ -105,16 +105,26 @@ func (g *game) drawCovered(c *canvas, bodies []sim.BodyState) {
 }
 
 type hints struct {
-	img    *ebiten.Image
-	origin sim.Vec2
-	any    bool
+	img, leaves *ebiten.Image
+	any         bool
+}
+
+func (g *game) underLeaves(from, to [2]int) map[[2]int]bool {
+	covered := map[[2]int]bool{}
+	for y := from[1] - 1; y <= to[1]+1; y++ {
+		for x := from[0] - 1; x <= to[0]+1; x++ {
+			g.woodAt([2]int{x, y}, func(_ int, pos sim.Vec2) { covered[blockAt(pos)] = true })
+		}
+	}
+	return covered
 }
 
 func (g *game) hiddenThings(size image.Point, origin sim.Vec2) (blocks [][2]int, turrets, crates []sim.BodyState, mines, items []sim.ItemState) {
 	from, to := blockAt(origin), blockAt(origin.Add(sim.Vec2{X: float32(size.X), Y: float32(size.Y)}))
+	covered := g.underLeaves(from, to)
 	for y := from[1]; y <= to[1]; y++ {
 		for x := from[0]; x <= to[0]; x++ {
-			if at := [2]int{x, y}; g.wood[at] && (len(g.grid[at]) > 0 || g.water[at]) {
+			if at := [2]int{x, y}; covered[at] && (len(g.grid[at]) > 0 || g.water[at]) {
 				blocks = append(blocks, at)
 			}
 		}
@@ -150,14 +160,9 @@ func (g *game) prepareHints(size image.Point, origin sim.Vec2, detail int) {
 	if len(blocks)+len(turrets)+len(crates)+len(mines)+len(items) == 0 {
 		return
 	}
-	if want := size.Mul(detail); h.img == nil || h.img.Bounds().Size() != want {
-		if h.img != nil {
-			h.img.Deallocate()
-		}
-		h.img = ebiten.NewImage(want.X, want.Y)
-	}
+	h.any = true
+	h.img, h.leaves = resized(h.img, size.Mul(detail)), resized(h.leaves, size.Mul(detail))
 	h.img.Clear()
-	h.any, h.origin = true, origin
 	c := &canvas{dst: h.img, sprites: g.assets.sprites, origin: origin, detail: detail}
 	for _, s := range turrets {
 		g.drawTurret(c, g.bodyNow(s))
@@ -183,6 +188,20 @@ func (g *game) prepareHints(size image.Point, origin sim.Vec2, detail int) {
 		g.drawItem(c, i)
 	}
 	c.thin(hintDither())
+	g.keepUnderLeaves(c, h.leaves)
+}
+
+func (g *game) keepUnderLeaves(c *canvas, leaves *ebiten.Image) {
+	leaves.Clear()
+	on := &canvas{dst: leaves, sprites: c.sprites, origin: c.origin, detail: c.detail}
+	size := c.size()
+	from, to := blockAt(c.origin), blockAt(c.origin.Add(sim.Vec2{X: float32(size.X), Y: float32(size.Y)}))
+	for y := from[1] - 1; y <= to[1]+1; y++ {
+		for x := from[0] - 1; x <= to[0]+1; x++ {
+			g.drawWood(on, [2]int{x, y}, middleOf([2]int{x, y}), "wood", opaque)
+		}
+	}
+	c.dst.DrawImage(leaves, &ebiten.DrawImageOptions{Blend: ebiten.BlendDestinationIn})
 }
 
 func (c *canvas) thin(pattern *ebiten.Image) {

@@ -123,18 +123,26 @@ func subImageLeft(img *ebiten.Image, part float32) *ebiten.Image {
 	return img.SubImage(r).(*ebiten.Image)
 }
 
+func (c *canvas) inSight(left, top, right, bottom float32) (x0, y0, x1, y1 float32) {
+	view := c.size()
+	return max(left, c.origin.X), max(top, c.origin.Y),
+		min(right, c.origin.X+float32(view.X)), min(bottom, c.origin.Y+float32(view.Y))
+}
+
+func (c *canvas) pixels(x0, y0, x1, y1 float32) image.Rectangle {
+	k := c.scale()
+	at := func(v, origin float32) int { return int(math.Ceil(float64(v-origin) * k)) }
+	return image.Rect(at(x0, c.origin.X), at(y0, c.origin.Y), at(x1, c.origin.X), at(y1, c.origin.Y))
+}
+
 func (c *canvas) tile(name string, left, top, right, bottom float32) {
 	s, k := c.sprites.get(name), c.scale()
 	img := s.frames[0]
-	view := c.size()
-	x0, y0 := max(left, c.origin.X), max(top, c.origin.Y)
-	x1, y1 := min(right, c.origin.X+float32(view.X)), min(bottom, c.origin.Y+float32(view.Y))
+	x0, y0, x1, y1 := c.inSight(left, top, right, bottom)
 	if x0 >= x1 || y0 >= y1 {
 		return
 	}
-	area := c.dst.SubImage(image.Rect(
-		int(math.Ceil(float64(x0-c.origin.X)*k)), int(math.Ceil(float64(y0-c.origin.Y)*k)),
-		int(math.Ceil(float64(x1-c.origin.X)*k)), int(math.Ceil(float64(y1-c.origin.Y)*k)))).(*ebiten.Image)
+	area := c.dst.SubImage(c.pixels(x0, y0, x1, y1)).(*ebiten.Image)
 	w, h := float64(s.width), float64(s.height)
 	enlarged := w / float64(img.Bounds().Dx()) * k
 	for y := math.Floor(float64(y0)/h) * h; y < float64(y1); y += h {
@@ -319,7 +327,6 @@ func (l *lights) beam(from, to sim.Vec2, radius, intensity float32) {
 }
 
 func (l *lights) apply(c *canvas) {
-	l.flush()
 	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear, Blend: ebiten.Blend{
 		BlendFactorSourceRGB:        ebiten.BlendFactorZero,
 		BlendFactorSourceAlpha:      ebiten.BlendFactorZero,

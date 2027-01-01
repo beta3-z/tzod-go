@@ -84,10 +84,10 @@ func loadOwnPictures(user, data fs.FS, folder string, classic sprites) (sprites,
 
 func loadOwnPicture(user, data fs.FS, folder, name string, frames int, usual *sprite, left *int) (*sprite, error) {
 	file := path.Join(folder, name)
-	decode := decodeTGA
+	measure, decode := sizeOfTGA, decodeTGA
 	raw, err := readSmall(user, file+".tga", maxPictureFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		decode = decodePNG
+		measure, decode = sizeOfPNG, decodePNG
 		raw, err = readSmall(user, file+".png", maxPictureFile)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
@@ -96,7 +96,7 @@ func loadOwnPicture(user, data fs.FS, folder, name string, frames int, usual *sp
 	if err != nil {
 		return nil, err
 	}
-	width, height, pixels, err := decode(raw)
+	width, height, err := measure(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -115,18 +115,20 @@ func loadOwnPicture(user, data fs.FS, folder, name string, frames int, usual *sp
 	if cols > width || rows > height || cols*rows != frames {
 		return nil, fmt.Errorf("%d x %d frames, want %d in all", cols, rows, frames)
 	}
-	img := ebiten.NewImage(width, height)
-	img.WritePixels(pixels)
-	s := cutSprite(img, meta)
-	if err := s.fits(usual); err != nil {
-		img.Deallocate()
+	if err := measured(image.Pt(width, height), meta).fits(image.Pt(width/cols, height/rows), usual); err != nil {
 		return nil, err
 	}
 	*left -= width * height
-	return s, nil
+	_, _, pixels, err := decode(raw)
+	if err != nil {
+		return nil, err
+	}
+	img := ebiten.NewImage(width, height)
+	img.WritePixels(pixels)
+	return cutSprite(img, meta), nil
 }
 
-func (s *sprite) fits(usual *sprite) error {
+func (s *sprite) fits(pixels image.Point, usual *sprite) error {
 	if usual == nil {
 		return nil
 	}
@@ -135,7 +137,7 @@ func (s *sprite) fits(usual *sprite) error {
 	if !near(s.width, usual.width) || !near(s.height, usual.height) {
 		return fmt.Errorf("size %v x %v, usual %v x %v", s.width, s.height, usual.width, usual.height)
 	}
-	pixels, before := s.frames[0].Bounds().Size(), usual.frames[0].Bounds().Size()
+	before := usual.frames[0].Bounds().Size()
 	if pixels.X*most < before.X || pixels.Y*most < before.Y {
 		return fmt.Errorf("%d x %d pixels, usual %d x %d", pixels.X, pixels.Y, before.X, before.Y)
 	}
@@ -156,19 +158,27 @@ func readSmall(files fs.FS, name string, most int64) ([]byte, error) {
 	return fs.ReadFile(files, name)
 }
 
-func decodePNG(data []byte) (width, height int, pixels []byte, err error) {
+func sizeOfPNG(data []byte) (width, height int, err error) {
 	size, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return 0, 0, nil, err
+		return 0, 0, err
 	}
 	if size.Width > maxPictureSide || size.Height > maxPictureSide {
-		return 0, 0, nil, errTooLarge
+		return 0, 0, errTooLarge
+	}
+	return size.Width, size.Height, nil
+}
+
+func decodePNG(data []byte) (width, height int, pixels []byte, err error) {
+	width, height, err = sizeOfPNG(data)
+	if err != nil {
+		return 0, 0, nil, err
 	}
 	img, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
 		return 0, 0, nil, err
 	}
-	flat := image.NewRGBA(image.Rect(0, 0, size.Width, size.Height))
+	flat := image.NewRGBA(image.Rect(0, 0, width, height))
 	draw.Draw(flat, flat.Rect, img, img.Bounds().Min, draw.Src)
-	return size.Width, size.Height, flat.Pix, nil
+	return width, height, flat.Pix, nil
 }

@@ -131,6 +131,7 @@ type game struct {
 	roundEnd  int
 	lastRound bool
 	over      bool
+	ceased    bool
 	endedAt   float64
 	clock     float64
 }
@@ -467,6 +468,7 @@ func (g *game) ceaseFire() {
 		g.bodies[id] = s
 	}
 	g.own.AimSpeed = 0
+	g.ceased = true
 	for _, shots := range []map[uint32]*shot{g.shots, g.pred} {
 		for _, v := range shots {
 			v.voice.stop()

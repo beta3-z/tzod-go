@@ -21,7 +21,7 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
 - `server`, `lobby`, `catalog` and `admin` do not import each other: `cmd/tzod-server` connects them. The state of the lobby belongs
   to the goroutine of `Lobby.Run`, others change it only through `Lobby.do`, which must never wait for a player.
 - Addresses of players are personal data: only the admin page and the log may show them, never a message to players.
-- The path of the admin page is its only protection: it must not get to a log, to `Referer` or to an answer to others.
+- The path of the admin page is its only protection: it is only in `state/admin-path` and must not get to a log, to `Referer` or to an answer to others.
 - `web/admin` is written for Solid 2, which differs from Solid 1 and React: read
   https://raw.githubusercontent.com/solidjs/solid/main/packages/solid/CHEATSHEET.md first. TypeScript stays at 6.
 - What only the owner of a tank needs is left out for other players in `Snapshot.For` and `BodiesFor`.
@@ -38,7 +38,7 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
 - Themes of players (`own_theme.go`) may come from strangers: check size, frames and numbers before use, a mistake costs one picture.
 - Marks of damage (`wear.go`) are only a picture, each client makes its own from events and health.
 - Waves (`waves.go`), light behind walls (`light.go`) and the own tank under leaves (`cover.go`) are drawn to their pictures before the frame starts.
-  Leaves show the own tank, walls, water, crates, items and, fainter, turrets and mines: the wood must hide other tanks.
+  Leaves, also their edges on the cells around the wood, show the own tank, walls, water, crates, items and, fainter, turrets and mines: the wood must hide other tanks.
 - Draw the things of a map with `inOrder`: Go gives them in a random order, and things that overlap would flicker.
 - Ripples (`ripples.go`) are a grid of heights that only the client steps. Never draw a wave as a light shape: lift or push the grid, and
   `water.kage` shades it and reflects lamps by its slopes. The calm swell is made there too: no moving texture lies on the water. All `imageSrcNAt` of Kage take positions of the image 0. The combs that answer a hit (`combs.go`) lie on those of the
@@ -47,7 +47,8 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
 - `relief/` of a theme holds the slopes of its pictures (red to the right, green down), `paint.py` writes them from the same heights.
   `relief.go` draws the slopes of everything in sight and `shine.kage` lights the sides that look at a lamp. A new wall or body needs both.
 - Drops of water (`splash.go`) have a height over the ground: a higher one is bigger and its shadow is further away.
-- Never draw to another image between two draws to the final screen: Ebitengine then clears the screen on macOS.
+- Never draw to another image between two draws to the final screen: Ebitengine then clears the screen on macOS. Pictures of
+  a frame are made by the `prepare…` functions at the start of `drawDetailed`.
 
 ## How to check
 - `go test -race ./...` and `GOOS=js GOARCH=wasm go build -o /dev/null ./cmd/tzod`.
@@ -58,7 +59,7 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
   `range <weapon or turret class> <boosted: 0, 1> <seed>` or
   `match <map> <players> <bot: 0 none, 1 medium, 2 hard> <seed> <ticks>`.
 - A tank is wider than a cell, so a way for it needs two: `reach_test.go` checks that it gets to all items and respawn points.
-  `internal/sim/testdata/maps` keeps the maps of the original that were changed since, only to compare with its records.
+  `internal/sim/testdata/maps` keeps the maps of the original that have records, only to compare with them. A new record needs its map there.
 - A frame of the game: `go run ./cmd/tzod -play dm2 -demo -shot a.png -shot-at 10s`. `-lag 150ms` adds a delay.
   A bad network: `-lag 150ms -lag-jitter 40ms -lag-loss 2`.
 - Broken maps: `go test -run xxx -fuzz FuzzReceivedMap -fuzztime 30s -fuzzminimizetime 1x ./internal/sim`.

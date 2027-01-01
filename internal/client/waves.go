@@ -15,6 +15,7 @@ import (
 const (
 	deepFrame  = 4
 	mostGlints = 8
+	glintReach = 1.5
 )
 
 var (
@@ -83,12 +84,10 @@ func (g *game) paintWater(w *waves, clock float32, detail int) {
 	}
 	size := w.light.Bounds().Size()
 	grid := g.pool.paintSlopes(w, size.Div(detail))
-	w.lamps = slices.DeleteFunc(g.findLamps(w.lamps[:0]), func(l shiner) bool { return l.power <= 0 || l.radius <= 0 })
-	slices.SortStableFunc(w.lamps, func(a, b shiner) int { return cmp.Compare(b.power*b.radius, a.power*a.radius) })
-	w.lamps = w.lamps[:min(len(w.lamps), mostGlints)]
+	w.lamps = brightestOver(g.findLamps(w.lamps[:0]), size.Div(detail), w.origin)
 	var at, tone [mostGlints * 4]float32
 	for i, l := range w.lamps {
-		copy(at[i*4:], []float32{l.pos.X, l.pos.Y, l.radius * 1.5, l.power})
+		copy(at[i*4:], []float32{l.pos.X, l.pos.Y, l.radius * glintReach, l.power})
 		copy(tone[i*4:], []float32{l.tone.r, l.tone.g, l.tone.b, 0})
 	}
 	wide, high := float32(size.X), float32(size.Y)
@@ -101,6 +100,14 @@ func (g *game) paintWater(w *waves, clock float32, detail int) {
 			"Tone": waveLight[:], "Sky": skyLight[:], "Deep": deepLight[:], "Surf": surfLight[:], "Lamps": float32(len(w.lamps)), "LampAt": at[:], "LampTone": tone[:],
 		},
 	})
+}
+
+func brightestOver(lamps []shiner, size image.Point, origin sim.Vec2) []shiner {
+	lamps = slices.DeleteFunc(lamps, func(l shiner) bool {
+		return l.power <= 0 || l.radius <= 0 || !l.reaches(l.radius*glintReach, size, origin)
+	})
+	slices.SortStableFunc(lamps, func(a, b shiner) int { return cmp.Compare(b.power*b.radius, a.power*a.radius) })
+	return lamps[:min(len(lamps), mostGlints)]
 }
 
 func mustShader(program []byte) *ebiten.Shader {

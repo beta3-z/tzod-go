@@ -2,6 +2,7 @@ package client
 
 import (
 	"cmp"
+	"image"
 	"math"
 	"slices"
 
@@ -33,6 +34,11 @@ type shiner struct {
 	radius float32
 	tone   tint
 	power  float32
+}
+
+func (l shiner) reaches(far float32, size image.Point, origin sim.Vec2) bool {
+	p := l.pos.Sub(origin)
+	return p.X >= -far && p.Y >= -far && p.X <= float32(size.X)+far && p.Y <= float32(size.Y)+far
 }
 
 type edge struct{ a, b, out sim.Vec2 }
@@ -303,8 +309,7 @@ func (g *game) prepareLight(width, height int, origin sim.Vec2) {
 		return
 	}
 	m.lamps = slices.DeleteFunc(g.findLamps(m.lamps[:0]), func(l shiner) bool {
-		p := l.pos.Sub(origin)
-		return p.X < -l.radius || p.Y < -l.radius || p.X > float32(width)+l.radius || p.Y > float32(height)+l.radius
+		return !l.reaches(l.radius, image.Pt(width, height), origin)
 	})
 	if len(m.lamps) == 0 {
 		return

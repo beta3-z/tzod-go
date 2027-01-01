@@ -9,8 +9,8 @@ import (
 
 func TestTanksFallSilentAfterTheRound(t *testing.T) {
 	g, own := predictedGame(t)
-	g.assets.sounds.sounds = map[string][]int16{"pickup/MinigunFire": {1}, "pickup/tower_rotate": {1}, "projectiles/rocketfly": {1}}
-	own.Weapon, own.Flags, own.AimSpeed = sim.KindMinigun, sim.FlagFiring, 3
+	g.assets.sounds.sounds = map[string][]int16{"pickup/MinigunFire": {1}, "pickup/b_loop": {1}, "pickup/tower_rotate": {1}, "projectiles/rocketfly": {1}}
+	own.Weapon, own.Flags, own.AimSpeed = sim.KindMinigun, sim.FlagFiring|sim.FlagBooster, 3
 	foe := own
 	foe.ID, foe.PlayerID, foe.Pos = 7001, 4, sim.Vec2{X: 400, Y: 200}
 	rocket := protocol.Projectile{ID: 9000, Owner: 4, Kind: sim.KindRocket, Pos: foe.Pos, Velocity: sim.Vec2{X: 10}}
@@ -22,7 +22,7 @@ func TestTanksFallSilentAfterTheRound(t *testing.T) {
 		g.step()
 	}
 	for _, id := range []uint32{own.ID, foe.ID} {
-		if v := g.tanks[id]; v == nil || v.fire == nil || v.turn == nil {
+		if v := g.tanks[id]; v == nil || v.fire == nil || v.turn == nil || v.boost == nil {
 			t.Fatalf("tank %d does not shoot before the end", id)
 		}
 	}
@@ -42,7 +42,7 @@ func TestTanksFallSilentAfterTheRound(t *testing.T) {
 		t.Error("the own tank shoots after the end")
 	}
 	for _, id := range []uint32{own.ID, foe.ID} {
-		if v := g.tanks[id]; v.fire != nil || v.turn != nil {
+		if v := g.tanks[id]; v.fire != nil || v.turn != nil || v.boost != nil {
 			t.Errorf("tank %d is still heard", id)
 		}
 		if g.bodyNow(g.bodies[id]).Flags&sim.FlagFiring != 0 {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"image"
 	"io/fs"
 	"math"
 	"path"
@@ -120,13 +121,26 @@ func frameGrid(meta map[string]string) (cols, rows int) {
 }
 
 func cutSprite(img *ebiten.Image, meta map[string]string) *sprite {
-	number := func(name string, def float32) float32 { return metaNumber(meta, name, def) }
+	s := measured(img.Bounds().Size(), meta)
+	s.sheet = img
 	cols, rows := frameGrid(meta)
 	size := img.Bounds().Size()
 	w, h := float32(size.X)/float32(cols), float32(size.Y)/float32(rows)
+	for y := range rows {
+		for x := range cols {
+			s.frames = append(s.frames, subImage(img, float32(x)*w, float32(y)*h, w, h))
+		}
+	}
+	return s
+}
+
+func measured(size image.Point, meta map[string]string) *sprite {
+	number := func(name string, def float32) float32 { return metaNumber(meta, name, def) }
+	cols, rows := frameGrid(meta)
+	w, h := float32(size.X)/float32(cols), float32(size.Y)/float32(rows)
 	scaleX, scaleY := number("xscale", 1), number("yscale", 1)
 	s := &sprite{
-		sheet: img, width: w * scaleX, height: h * scaleY,
+		width: w * scaleX, height: h * scaleY,
 		pivot:    sim.Vec2{X: number("xpivot", w/2) * scaleX, Y: number("ypivot", h/2) * scaleY},
 		leadChar: ' ', smooth: meta["magfilter"] == "true", shadow: meta["shadow"] == "true",
 		rest: max(0, min(10, number("rest", 0))), rate: number("rate", 0), pause: max(0, number("pause", 0)), pulse: max(0, min(0.5, number("pulse", 0))),
@@ -138,31 +152,35 @@ func cutSprite(img *ebiten.Image, meta map[string]string) *sprite {
 	if c := meta["leadchar"]; c != "" {
 		s.leadChar = int(c[0])
 	}
-	for y := range rows {
-		for x := range cols {
-			s.frames = append(s.frames, subImage(img, float32(x)*w, float32(y)*h, w, h))
-		}
-	}
 	return s
 }
 
 var errTooLarge = fmt.Errorf("larger than %d pixels", maxPictureSide)
 
-func decodeTGA(data []byte) (width, height int, pixels []byte, err error) {
-	const headerSize = 18
-	if len(data) < headerSize {
-		return 0, 0, nil, errors.New("too short")
+const headerOfTGA = 18
+
+func sizeOfTGA(data []byte) (width, height int, err error) {
+	if len(data) < headerOfTGA {
+		return 0, 0, errors.New("too short")
 	}
-	kind := data[2]
+	kind, depth := data[2], data[16]/8
 	width, height = int(data[12])|int(data[13])<<8, int(data[14])|int(data[15])<<8
-	depth := int(data[16]) / 8
 	if kind != 2 && kind != 10 || depth != 3 && depth != 4 || width == 0 || height == 0 {
-		return 0, 0, nil, fmt.Errorf("unsupported format: type %d, %d bytes per pixel", kind, depth)
+		return 0, 0, fmt.Errorf("unsupported format: type %d, %d bytes per pixel", kind, depth)
 	}
 	if width > maxPictureSide || height > maxPictureSide {
-		return 0, 0, nil, errTooLarge
+		return 0, 0, errTooLarge
 	}
-	r := bytes.NewReader(data[min(len(data), headerSize+int(data[0])):])
+	return width, height, nil
+}
+
+func decodeTGA(data []byte) (width, height int, pixels []byte, err error) {
+	width, height, err = sizeOfTGA(data)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	kind, depth := data[2], int(data[16])/8
+	r := bytes.NewReader(data[min(len(data), headerOfTGA+int(data[0])):])
 	raw := make([]byte, width*height*depth)
 	if kind == 2 {
 		if n, _ := r.Read(raw); n < len(raw) {
