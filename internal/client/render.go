@@ -87,19 +87,14 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 	}
 
 	g.effects.draw(c, layerGround)
-	right := sim.Vec2{X: 1}
 	waterFrame := [4]int{4, 9, 10, 11}[int(math.Abs(g.time)*4)%4]
 	if g.assets.waves.any {
 		waterFrame = deepFrame
 	}
 	blocks(func(at [2]int, pos sim.Vec2) {
-		if g.water[at] {
-			c.sprite("water", waterFrame, opaque, pos, right)
-		} else if g.inside(pos) {
-			g.shore(at, func(frame int) { c.sprite("water", frame, opaque, pos, right) })
-			if g.has("ground_decal") {
-				g.drawDecal(c, at, pos)
-			}
+		g.drawWater(c, at, waterFrame)
+		if !g.water[at] && g.inside(pos) && g.has("ground_decal") {
+			g.drawDecal(c, at, pos)
 		}
 	})
 	c.drawWaves(&g.assets.waves)
@@ -216,6 +211,15 @@ var shoreRules = [...]struct{ frame, with, without int }{
 	{12, ct | lc, rc | cb}, {13, ct | rc, lc | cb}, {15, lc | cb, ct | rc}, {16, rc | cb, ct | lc},
 	{14, ct | lc | rc, cb}, {17, lc | rc | cb, ct}, {18, ct | lc | cb, rc}, {19, ct | rc | cb, lc},
 	{20, ct | lc | rc | cb, 0},
+}
+
+func (g *game) drawWater(c *canvas, at [2]int, deep int) {
+	pos := middleOf(at)
+	if g.water[at] {
+		c.sprite("water", deep, opaque, pos, toRight)
+	} else if g.inside(pos) {
+		g.shore(at, func(frame int) { c.sprite("water", frame, opaque, pos, toRight) })
+	}
 }
 
 func (g *game) shore(at [2]int, visit func(frame int)) {

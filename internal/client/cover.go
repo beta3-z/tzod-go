@@ -105,7 +105,7 @@ func (g *game) hiddenThings(size image.Point, origin sim.Vec2) (blocks [][2]int,
 	covered := g.underLeaves(from, to)
 	for y := from[1]; y <= to[1]; y++ {
 		for x := from[0]; x <= to[0]; x++ {
-			if at := [2]int{x, y}; covered[at] && (len(g.grid[at]) > 0 || g.water[at]) {
+			if at := [2]int{x, y}; covered[at] && len(g.grid[at]) > 0 {
 				blocks = append(blocks, at)
 			}
 		}
@@ -131,6 +131,22 @@ func (g *game) hiddenThings(size image.Point, origin sim.Vec2) (blocks [][2]int,
 	return blocks, turrets, crates, mines, items
 }
 
+func (g *game) hiddenWater(size image.Point, origin sim.Vec2) (pools [][2]int) {
+	area, _ := g.seenWater(size, origin)
+	for y := area.Min.Y; y < area.Max.Y; y++ {
+		for x := area.Min.X; x < area.Max.X; x++ {
+			leaves := false
+			for _, d := range around {
+				leaves = leaves || g.wood[[2]int{x + d[0], y + d[1]}]
+			}
+			if at := [2]int{x, y}; leaves || g.wood[at] {
+				pools = append(pools, at)
+			}
+		}
+	}
+	return pools
+}
+
 func (g *game) prepareHints(size image.Point, origin sim.Vec2, detail int) {
 	h := &g.assets.hints
 	h.any = false
@@ -138,7 +154,8 @@ func (g *game) prepareHints(size image.Point, origin sim.Vec2, detail int) {
 		return
 	}
 	blocks, turrets, crates, mines, items := g.hiddenThings(size, origin)
-	if len(blocks)+len(turrets)+len(crates)+len(mines)+len(items) == 0 {
+	pools := g.hiddenWater(size, origin)
+	if len(pools)+len(blocks)+len(turrets)+len(crates)+len(mines)+len(items) == 0 {
 		return
 	}
 	h.any = true
@@ -154,10 +171,10 @@ func (g *game) prepareHints(size image.Point, origin sim.Vec2, detail int) {
 	if len(turrets)+len(mines) > 0 {
 		c.thin(dangerVeil())
 	}
+	for _, at := range pools {
+		g.drawWater(c, at, deepFrame)
+	}
 	for _, at := range blocks {
-		if g.water[at] {
-			c.sprite("water", 4, opaque, sim.Vec2{X: float32(at[0]*block + block/2), Y: float32(at[1]*block + block/2)}, toRight)
-		}
 		for _, id := range g.grid[at] {
 			g.drawWall(c, g.walls[id])
 		}

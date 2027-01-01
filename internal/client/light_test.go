@@ -139,8 +139,11 @@ func TestWoodGivesAwayEverythingButTanks(t *testing.T) {
 		3: {ID: 3, Kind: sim.KindHealth, Pos: cell(2, 4)}, 4: {ID: 4, Kind: sim.KindHealth, Pos: cell(9, 9), Visible: true},
 	}
 	blocks, turrets, crates, mines, items := g.hiddenThings(image.Pt(320, 320), sim.Vec2{})
-	if !slices.Equal(blocks, [][2]int{{2, 2}, {1, 3}}) {
+	if !slices.Equal(blocks, [][2]int{{2, 2}}) {
 		t.Errorf("blocks %v are shown", blocks)
+	}
+	if pools := g.hiddenWater(image.Pt(320, 320), sim.Vec2{}); !slices.Contains(pools, [2]int{1, 3}) {
+		t.Errorf("water %v is shown", pools)
 	}
 	if len(mines) != 1 || mines[0].ID != 2 {
 		t.Errorf("mines %v are shown", mines)
@@ -156,20 +159,44 @@ func TestWoodGivesAwayEverythingButTanks(t *testing.T) {
 	}
 }
 
-func TestEdgesOfWoodGiveAwayWallsAndWater(t *testing.T) {
+func TestEdgesOfWoodGiveAwayWalls(t *testing.T) {
 	g := walledGame(t, "....", ".###", ".###", ".###")
 	clear(g.wood)
 	g.right, g.bottom = 320, 320
 	g.wood[[2]int{2, 2}] = true
-	g.water = map[[2]int]bool{{2, 1}: true}
+	g.water = map[[2]int]bool{}
 	blocks, _, _, _, _ := g.hiddenThings(image.Pt(320, 320), sim.Vec2{})
 	for at := range g.underLeaves([2]int{}, [2]int{9, 9}) {
-		if hidden := len(g.grid[at]) > 0 || g.water[at]; hidden != slices.Contains(blocks, at) {
+		if hidden := len(g.grid[at]) > 0; hidden != slices.Contains(blocks, at) {
 			t.Errorf("%v is hidden: %v, shown in %v", at, hidden, blocks)
 		}
 	}
 	if len(blocks) != 9 {
 		t.Errorf("only %v are shown", blocks)
+	}
+}
+
+func TestWaterUnderLeavesHasItsShores(t *testing.T) {
+	g := walledGame(t)
+	clear(g.wood)
+	g.right, g.bottom = 320, 320
+	g.water = map[[2]int]bool{}
+	for x := 2; x < 8; x++ {
+		g.water[[2]int{x, 4}] = true
+		for y := 1; y < 8; y++ {
+			g.wood[[2]int{x, y}] = true
+		}
+	}
+	pools := g.hiddenWater(image.Pt(320, 320), sim.Vec2{})
+	for at := range g.underLeaves([2]int{}, [2]int{9, 9}) {
+		wet := g.water[at]
+		g.shore(at, func(int) { wet = true })
+		if wet && !slices.Contains(pools, at) {
+			t.Errorf("the water at %v is cut off", at)
+		}
+	}
+	if !slices.Contains(pools, [2]int{4, 3}) || !slices.Contains(pools, [2]int{4, 5}) {
+		t.Errorf("no shores in %v", pools)
 	}
 }
 
