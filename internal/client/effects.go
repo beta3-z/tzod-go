@@ -634,9 +634,6 @@ func (g *game) shoot(e sim.Event) {
 		if v.shots%2 == 1 {
 			v.shotOffset = -9
 		}
-		v.barrels.shot(v.shotOffset, g.clock)
-	case e.Kind == sim.KindAutoCannon:
-		v.barrels.shot(0, g.clock)
 	case e.Kind == sim.KindRockets && !e.Flag:
 		v.shotOffset = (0.5 - e.Value/5) * 15
 	case e.Kind == sim.KindCannon:
@@ -645,6 +642,7 @@ func (g *game) shoot(e sim.Event) {
 			f.smoke(v.drawn.Pos.Add(gun.Mul(26)), smokeSpeed.Add(gun.Mul(50+rnd(30))), 0.2+rnd(0.5))
 		}
 	}
+	v.barrels.shot(v.shotOffset, g.clock)
 	if e.Kind != sim.KindZippo {
 		tone, side := warmLight, v.shotOffset
 		switch e.Kind {

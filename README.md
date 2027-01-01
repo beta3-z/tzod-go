@@ -51,7 +51,7 @@ pivot is in pixels of the picture.
 - Pictures are PNG or TGA, at most 2048 pixels on a side. Tanks and weapons look to the right.
 - An animation keeps the number of its frames. A file `.lua` with the same name describes them, as in `data/sprites`:
   `xframes`, `yframes`, `xpivot`, `ypivot`, and `xscale = 0.5`, `yscale = 0.5` for a picture of double size. `barrels` in
-  `weap_ac.lua` is the distance from the left edge to the barrels, which go back after a shot.
+  `weap_ac.lua` and `weap_cannon.lua` is the distance from the left edge to the barrels, which go back after a shot.
 - `wear` (scratches, chips and soot, four of each) and `wear_dust` are the damage of tanks. Without them tanks stay clean.
   `crate_wear` is three stages of damage drawn over a crate. `rest` in `particle_brick.lua` and `particle_wood.lua` is
   how many seconds pieces lie on the floor.

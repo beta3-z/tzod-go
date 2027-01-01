@@ -460,6 +460,7 @@ def weapons(p):
     t.solid(t.disc(-5, -4, 4, False), STEEL)
     t.fill(t.box(-13, 3, -3, 5, False), "ff8a2a")
     t.save("weap_cannon")
+    describe("weap_cannon", barrels=33)
 
     t = Art(p, 48, 32)
     t.tube(-12, 22, -8, -4, STEEL)

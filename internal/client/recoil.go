@@ -10,15 +10,23 @@ import (
 )
 
 const (
-	recoilDepth   = 5
-	recoilKick    = 0.02
-	recoilTime    = 0.2
-	recoilBoosted = 0.11
-
 	upperBarrel = 0.4
 	lowerBarrel = 0.6
 	barrelLap   = 2
 )
+
+type recoil struct {
+	sprite                string
+	twin                  bool
+	depth, jolt           float32
+	kick, hold            float64
+	returned, whenBoosted float64
+}
+
+var recoils = map[sim.Kind]recoil{
+	sim.KindAutoCannon: {sprite: "weap_ac", twin: true, depth: 5, kick: 0.02, returned: 0.2, whenBoosted: 0.11},
+	sim.KindCannon:     {sprite: "weap_cannon", depth: 7, jolt: 1.5, kick: 0.03, hold: 0.06, returned: 0.55, whenBoosted: 0.55},
+}
 
 type barrels [2]float64
 
@@ -33,18 +41,20 @@ func (b *barrels) shot(side float32, now float64) {
 	}
 }
 
-func recoil(age float64, boosted bool) float32 {
-	length := recoilTime
+func (r recoil) at(age float64, boosted bool) float32 {
+	returned := r.returned
 	if boosted {
-		length = recoilBoosted
+		returned = r.whenBoosted
 	}
 	switch {
-	case age < 0 || age >= length:
+	case age < 0 || age >= returned:
 		return 0
-	case age < recoilKick:
-		return float32(age / recoilKick)
+	case age < r.kick:
+		return float32(age / r.kick)
+	case age < r.kick+r.hold:
+		return 1
 	}
-	back := (age - recoilKick) / (length - recoilKick)
+	back := (age - r.kick - r.hold) / (returned - r.kick - r.hold)
 	return float32((1 - back) * (1 - back) * (1 + 2*back))
 }
 
@@ -63,34 +73,39 @@ func (s *sprite) part(from, to sim.Vec2) *sprite {
 	return &p
 }
 
-func (g *game) drawAutoCannon(c *canvas, s sim.BodyState, dir sim.Vec2) {
-	const name = "weap_ac"
-	look := c.sprites.get(name)
-	under := s.Pos.Add(sim.Vec2{X: 2, Y: 2})
+func (g *game) drawRecoiling(c *canvas, s sim.BodyState, dir sim.Vec2, r recoil) {
+	look, pos := c.sprites.get(r.sprite), s.Pos
 	var back [2]float32
-	if v := g.tanks[s.ID]; v != nil && look.barrels > 0 {
+	if v := g.tanks[s.ID]; v != nil && v.shotBy == s.Weapon && look.barrels > 0 {
 		for i, at := range v.barrels {
-			back[i] = recoilDepth * recoil(g.clock-at, v.shotBoosted)
+			back[i] = r.at(g.clock-at, v.shotBoosted)
 		}
+		pos = pos.Sub(dir.Mul(r.jolt * max(back[0], back[1])))
+		back[0], back[1] = back[0]*r.depth, back[1]*r.depth
 	}
+	under := pos.Add(sim.Vec2{X: 2, Y: 2})
 	if back == [2]float32{} {
-		c.sprite(name, 0, shadowTint, under, dir)
-		c.sprite(name, 0, opaque, s.Pos, dir)
+		c.sprite(r.sprite, 0, shadowTint, under, dir)
+		c.sprite(r.sprite, 0, opaque, pos, dir)
 		return
 	}
-	drawRecoiled(c, look, shadowTint, under, dir, [2]float32{float32(int(back[0])), float32(int(back[1]))}, 0)
-	drawRecoiled(c, look, opaque, s.Pos, dir, back, barrelLap)
+	drawRecoiled(c, look, shadowTint, under, dir, r.twin, [2]float32{float32(int(back[0])), float32(int(back[1]))}, 0)
+	drawRecoiled(c, look, opaque, pos, dir, r.twin, back, barrelLap)
 }
 
-func drawRecoiled(c *canvas, look *sprite, tone tint, pos, dir sim.Vec2, back [2]float32, lap float32) {
+func drawRecoiled(c *canvas, look *sprite, tone tint, pos, dir sim.Vec2, twin bool, back [2]float32, lap float32) {
 	draw := func(x0, y0, x1, y1, shift float32) {
 		if p := look.part(sim.Vec2{X: x0, Y: y0 * look.height}, sim.Vec2{X: x1, Y: y1 * look.height}); p != nil {
 			c.sized(p, 0, tone, pos.Sub(dir.Mul(shift)), dir, p.width, p.height)
 		}
 	}
 	front := look.barrels
-	draw(front+back[0]-lap, 0, look.width, upperBarrel, back[0])
-	draw(front+back[1]-lap, lowerBarrel, look.width, 1, back[1])
-	draw(front-lap, upperBarrel, look.width, lowerBarrel, 0)
+	if twin {
+		draw(front+back[0]-lap, 0, look.width, upperBarrel, back[0])
+		draw(front+back[1]-lap, lowerBarrel, look.width, 1, back[1])
+		draw(front-lap, upperBarrel, look.width, lowerBarrel, 0)
+	} else {
+		draw(front+back[0]-lap, 0, look.width, 1, back[0])
+	}
 	draw(0, 0, front, 1, 0)
 }

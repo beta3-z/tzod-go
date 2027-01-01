@@ -1,6 +1,8 @@
 package client
 
 import (
+	"io/fs"
+	"strings"
 	"testing"
 
 	"tzod/internal/protocol"
@@ -40,18 +42,35 @@ func TestBarrelsRecoilInTurn(t *testing.T) {
 func TestRecoilEndsBeforeTheNextShot(t *testing.T) {
 	const period = 0.135
 	for _, c := range []struct {
+		gun     sim.Kind
 		boosted bool
 		next    float64
-	}{{false, 2 * period}, {true, period}} {
-		if recoil(recoilKick, c.boosted) != 1 || recoil(c.next-sim.Step, c.boosted) != 0 || recoil(-1, c.boosted) != 0 {
-			t.Errorf("boosted %v: the barrel does not go in and back", c.boosted)
+	}{{sim.KindAutoCannon, false, 2 * period}, {sim.KindAutoCannon, true, period}, {sim.KindCannon, false, 0.9}, {sim.KindCannon, true, 0.9}} {
+		gun := recoils[c.gun]
+		if gun.at(gun.kick, c.boosted) != 1 || gun.at(c.next-sim.Step, c.boosted) != 0 || gun.at(-1, c.boosted) != 0 {
+			t.Errorf("%s, boosted %v: the barrel does not go in and back", gun.sprite, c.boosted)
 		}
-		for age, last := recoilKick, float32(1); age < c.next; age += 0.005 {
-			now := recoil(age, c.boosted)
+		for age, last := gun.kick, float32(1); age < c.next; age += 0.005 {
+			now := gun.at(age, c.boosted)
 			if now > last || last-now > 0.15 {
-				t.Errorf("boosted %v: the barrel jumps from %v to %v", c.boosted, last, now)
+				t.Errorf("%s, boosted %v: the barrel jumps from %v to %v", gun.sprite, c.boosted, last, now)
 			}
 			last = now
+		}
+	}
+}
+
+func TestGunsWithRecoilKnowTheirBarrels(t *testing.T) {
+	for _, theme := range themes {
+		folder := "themes/" + theme.name + "/"
+		if theme.name == classicTheme {
+			folder = "sprites/"
+		}
+		for _, gun := range recoils {
+			meta := string(must(fs.ReadFile(testData, folder+gun.sprite+".lua")))
+			if !strings.Contains(meta, "barrels = ") {
+				t.Errorf("%s of %s does not say where its barrels begin", gun.sprite, theme.name)
+			}
 		}
 	}
 }
