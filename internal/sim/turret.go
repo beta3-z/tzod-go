@@ -20,6 +20,7 @@ const (
 	turretSight       = 500
 	rocketTurretDelay = 0.9
 	cannonTurretDelay = 0.4
+	gaussTurretRest   = 1.3
 )
 
 type turret struct {
@@ -32,6 +33,7 @@ type turret struct {
 	firing  bool
 	loading float32
 	shots   int
+	rested  float64
 
 	bunker   bool
 	accuracy float32
@@ -141,20 +143,28 @@ func (w *World) stepTurret(b *Body, dt float32) {
 			}
 		}
 	case KindTurretGauss:
-		if t.firing {
+		if t.firing && w.time >= t.rested {
 			if t.shots == 0 {
 				t.loading = 0
 			}
 			if t.loading >= float32(t.shots)*0.2 {
 				w.turretShoot(b)
 				if t.shots++; t.shots == 2 {
-					w.loseTarget(b)
-					w.closeTurret(b)
+					w.restTurret(b)
 				}
 			}
 		}
 		t.loading += dt
 	}
+}
+
+func (w *World) restTurret(b *Body) {
+	if w.likeOriginal {
+		w.loseTarget(b)
+		w.closeTurret(b)
+		return
+	}
+	b.turret.shots, b.turret.rested = 0, w.time+gaussTurretRest
 }
 
 func (w *World) turretShoot(b *Body) {
