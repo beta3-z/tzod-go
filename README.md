@@ -1,7 +1,8 @@
 # tzod-go
 
 A port of [Tank: Zone of Death](https://github.com/les-sosna/tzod) by Andrey Aristarkhov to Go, with network play.
-Rules for changes: [AGENTS.md](AGENTS.md). License: GPL v3.
+Rules for changes: [AGENTS.md](AGENTS.md). License: GPL v3. The letters of Military are made of the
+Go fonts by Bigelow & Holmes, see [their license](data/themes/military/LICENSE-Go-fonts.txt).
 
 ## Play
 
