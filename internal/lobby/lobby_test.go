@@ -3,6 +3,7 @@ package lobby
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -885,6 +886,23 @@ func TestTriesComeBack(t *testing.T) {
 	l.step(now.Add(2 * time.Hour))
 	if len(l.tries) != 0 {
 		t.Error("old tries are kept")
+	}
+}
+
+func TestTriesOfManyAddressesAreLimited(t *testing.T) {
+	t.Parallel()
+	l, r, now := New(Config{}), &room{password: "x"}, time.Now()
+	for range freeTries {
+		l.unlock(r, "guesser", "y", now)
+	}
+	for i := range 2 * maxTried {
+		l.unlock(r, fmt.Sprint(i), "y", now.Add(time.Duration(i)))
+	}
+	if len(l.tries) > maxTried {
+		t.Errorf("%d addresses are kept", len(l.tries))
+	}
+	if err := l.unlock(r, "guesser", "x", now); err == nil || err.Error() != protocol.TooManyTries {
+		t.Errorf("the guesser gets new tries: %v", err)
 	}
 }
 

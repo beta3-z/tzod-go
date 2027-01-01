@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 
 	"tzod/internal/mapfile"
+	"tzod/internal/netclient"
 	"tzod/internal/protocol"
 	"tzod/internal/script"
 	"tzod/internal/sim"
@@ -100,6 +101,35 @@ func TestFailureWhileJoining(t *testing.T) {
 	go m.Run(t.Context())
 	if _, err := m.Connect(testContext(t), protocol.Hello{}); !errors.Is(err, errEnded) {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestStalledMatchKeepsNobodyWaiting(t *testing.T) {
+	t.Parallel()
+	m, err := NewMatch(Config{Maps: []MapFile{loadMap(t, "dm1")}, MaxPlayers: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := NewEntrance(Access{SeatsPerAddress: 1})
+	url := serveOn(t, e, e.Handler(m), func(*http.Server) {})
+	began := time.Now()
+	_, err = netclient.Dial(testContext(t), "ws://"+url+"/ws", "", protocol.Hello{Nick: "a"})
+	if err == nil || !strings.Contains(err.Error(), errStalled.Error()) {
+		t.Errorf("got %v", err)
+	}
+	if waited := time.Since(began); waited > 2*joinTimeout {
+		t.Errorf("waited for %v", waited)
+	}
+	for ctx := testContext(t); ; time.Sleep(10 * time.Millisecond) {
+		e.seats.mu.Lock()
+		taken := e.seats.total
+		e.seats.mu.Unlock()
+		if taken == 0 {
+			return
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("%d seats are still taken", taken)
+		}
 	}
 }
 

@@ -37,7 +37,7 @@ func OpenStore(dir string, log *slog.Logger) (*Store, error) {
 		if err := s.write(pathFile, []byte(s.path+"\n")); err != nil {
 			return nil, err
 		}
-		log.Info("the admin page has a new address, keep it secret", "path", "/"+s.path+"/")
+		log.Info("the admin page has a new secret path", "file", file)
 		return s, nil
 	}
 	if err != nil {

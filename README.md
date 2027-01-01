@@ -160,7 +160,7 @@ go run ./cmd/tzod-server -addr localhost:8080 -proxy 127.0.0.1,::1 -health local
   With `-rooms` they return to the lobby.
 - `-per-address`: how many players may join from one address, 64 by default. Players on the computer of the server are not
   counted when there is no proxy. People behind one router, in a dormitory or at a mobile operator can share an address:
-  raise the number if they are refused, 0 is no limit.
+  raise the number if they are refused, 0 is no limit, a negative number is an error.
 - `-heavy=false`: forbids the heavy tank.
 
 If the only match fails, the server writes the reason to the log and ends with an error, so let a service manager start
@@ -177,10 +177,10 @@ tools/admin.sh
 go run ./cmd/tzod-server -addr localhost:8080 -rooms 10 -admin bin/admin -state state
 ```
 
-The server makes a random path for the page and writes it to the log once, for example
-`http://localhost:8080/7c0f…/`. **There is no password: whoever has this link rules the server and sees the addresses of
-players.** Open it only by HTTPS or on the same computer, and keep the path out of the logs of the proxy. To get a new
-path, delete `state/admin-path` and restart the server.
+The server makes a random path for the page and keeps it only in the file `state/admin-path`. With `7c0f…` in the file
+the page is at `http://localhost:8080/7c0f…/`. **There is no password: whoever has this link rules the server and sees the
+addresses of players.** With `-admin` the server starts only on a local address such as `localhost:8080`: open the page on
+the same computer or through a proxy with HTTPS, and keep the path out of the logs of the proxy. To get a new path, delete `state/admin-path` and restart the server.
 
 - `-state`: the directory for the path and the number of rooms set on the page, which is used instead of `-rooms` after
   a restart. "Accept nobody new" is switched off by a restart.

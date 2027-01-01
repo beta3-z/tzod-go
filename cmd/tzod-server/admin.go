@@ -47,7 +47,7 @@ func openStore(opt options, log *slog.Logger) (*admin.Store, error) {
 		return nil, err
 	}
 	if !local(opt.addr) {
-		slog.Warn("the address of the admin page can be read on its way without HTTPS, listen on localhost behind a proxy")
+		return nil, errors.New("the path of the admin page can be read on its way without HTTPS: listen on localhost behind a proxy")
 	}
 	return admin.OpenStore(opt.state, log)
 }

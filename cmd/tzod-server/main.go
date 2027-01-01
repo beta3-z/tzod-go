@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -39,7 +40,11 @@ func main() {
 		opt.access.Proxies, err = parseProxies(s)
 		return err
 	})
-	seats := flag.Int("per-address", 64, "maximum number of players from one address, 0 is no limit")
+	opt.access.SeatsPerAddress = 64
+	flag.Func("per-address", "maximum number of players from one address, 0 is no limit (default 64)", func(s string) (err error) {
+		opt.access.SeatsPerAddress, err = parseSeats(s)
+		return err
+	})
 	data := flag.String("data", "data", "directory with game data")
 	maps := flag.String("maps", "", "comma separated names of maps to play in turn, with -rooms for quick games")
 	flag.IntVar(&opt.rooms, "rooms", 0, "let players open so many rooms besides quick games, 0 is one game for everybody")
@@ -60,7 +65,6 @@ func main() {
 	flag.StringVar(&opt.web, "web", "", "directory with the browser version, see tools/web.sh")
 	flag.Parse()
 	cfg.Password = os.Getenv("TZOD_PASSWORD")
-	opt.access.SeatsPerAddress = cmp.Or(max(0, *seats), server.UnlimitedSeats)
 	cfg.NoHeavy = !*heavy
 	cfg.Difficulty = sim.Difficulty(*difficulty)
 
@@ -99,6 +103,17 @@ func addScripts(cfg *server.Config, data, mod, scenario string) error {
 		}
 	}
 	return nil
+}
+
+func parseSeats(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, err
+	}
+	if n < 0 {
+		return 0, errors.New("the number cannot be negative")
+	}
+	return cmp.Or(n, server.UnlimitedSeats), nil
 }
 
 func parseProxies(s string) ([]netip.Prefix, error) {

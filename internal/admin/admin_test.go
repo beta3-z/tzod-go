@@ -233,9 +233,10 @@ func TestPathIsKept(t *testing.T) {
 	if id, err := uuid.Parse(first); err != nil || id[6]>>4 != 4 {
 		t.Errorf("path %q, %v", first, err)
 	}
-	if !strings.Contains(log.String(), first) {
-		t.Error("the new path is not in the log")
+	if log.Len() == 0 || strings.Contains(log.String(), first) {
+		t.Errorf("log of a new path: %q", log)
 	}
+	log.Reset()
 	if again := open(); again != first || log.Len() != 0 {
 		t.Errorf("path %q after %q, log %q", again, first, log)
 	}

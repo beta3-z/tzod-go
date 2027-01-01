@@ -31,8 +31,9 @@ const (
 )
 
 var (
-	errFull  = errors.New("the server is full")
-	errEnded = errors.New("the match is over")
+	errFull    = errors.New("the server is full")
+	errEnded   = errors.New("the match is over")
+	errStalled = errors.New("the game does not answer")
 )
 
 type MapFile struct {

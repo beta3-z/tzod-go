@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math/big"
 	"runtime/debug"
 	"slices"
@@ -27,6 +28,7 @@ const (
 	fewRooms       = 3
 	freeTries      = 10
 	tryPause       = 10 * time.Second
+	maxTried       = 4096
 
 	minSeats, MaxSeats = 2, 16
 	maxBots            = 8
@@ -212,11 +214,7 @@ func (l *Lobby) step(now time.Time) {
 	for _, r := range slices.Clone(l.rooms) {
 		l.wake(r, now)
 	}
-	for address, t := range l.tries {
-		if now.Sub(t.at) >= freeTries*tryPause {
-			delete(l.tries, address)
-		}
-	}
+	l.dropOldTries(now)
 	if !l.changed {
 		return
 	}
@@ -635,6 +633,9 @@ func (l *Lobby) unlock(r *room, address, password string, now time.Time) error {
 	}
 	t := l.tries[address]
 	if t == nil {
+		if len(l.tries) >= maxTried {
+			l.forgetTries(now)
+		}
 		t = &tries{freeTries, now}
 		l.tries[address] = t
 	}
@@ -649,6 +650,25 @@ func (l *Lobby) unlock(r *room, address, password string, now time.Time) error {
 	}
 	t.left--
 	return errors.New(protocol.RoomLocked)
+}
+
+func (l *Lobby) dropOldTries(now time.Time) {
+	maps.DeleteFunc(l.tries, func(_ string, t *tries) bool { return now.Sub(t.at) >= freeTries*tryPause })
+}
+
+func (l *Lobby) forgetTries(now time.Time) {
+	l.dropOldTries(now)
+	if len(l.tries) < maxTried {
+		return
+	}
+	var quietest string
+	var most *tries
+	for address, t := range l.tries {
+		if most == nil || t.left > most.left || t.left == most.left && t.at.Before(most.at) {
+			quietest, most = address, t
+		}
+	}
+	delete(l.tries, quietest)
 }
 
 func (l *Lobby) settle(g *guest, r *room) {

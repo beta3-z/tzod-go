@@ -21,6 +21,7 @@ const (
 	idleTimeout      = 15 * time.Second
 	writeTimeout     = 5 * time.Second
 	guessDelay       = time.Second
+	joinTimeout      = 5 * time.Second
 )
 
 type Visit func(ctx context.Context, hello protocol.Hello, line *Line) error
@@ -86,7 +87,13 @@ func greet(ctx context.Context, ws *websocket.Conn, key protocol.Key, log *slog.
 func (m *Match) visit(ctx context.Context, hello protocol.Hello, line *Line) error {
 	c := newClient(hello)
 	c.mayTakeMap = line.MayTakeMap
-	if err := m.join(ctx, c); err != nil {
+	joining, stop := context.WithTimeout(ctx, joinTimeout)
+	err := m.join(joining, c)
+	stop()
+	if errors.Is(err, context.DeadlineExceeded) {
+		return errStalled
+	}
+	if err != nil {
 		return err
 	}
 	log := m.cfg.Log.With("remote", line.visitor.from.prefix.String())
