@@ -31,7 +31,6 @@ type tankView struct {
 	trackR       float32
 	smoke        float32
 	dust         float32
-	wake         float32
 	impacts      []impact
 	shotAt       float64
 	shotOffset   float32
@@ -39,8 +38,8 @@ type tankView struct {
 	shotBy       sim.Kind
 	shotBoosted  bool
 	barrels      barrels
-	pull         float32
 	minigun      minigun
+	pull         float32
 	health       float32
 	wear         wear
 	engine       *voice

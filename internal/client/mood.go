@@ -138,10 +138,8 @@ func (g *game) drawAir(c *canvas) {
 func (g *game) fury(kind sim.Kind, pos sim.Vec2) {
 	f, big := &g.effects, kind == sim.KindExplosionBig
 	if big {
-		g.splash(pos, 12, 0.9)
 		g.burstWater(pos, 115, 200)
 	} else {
-		g.splash(pos, 7, 0.6)
 		g.burstWater(pos, 60, 70)
 	}
 	soot, embers, ring, reach, decal := 5, 14, float32(150), float32(18), "ember_smallblast"

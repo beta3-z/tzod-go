@@ -21,7 +21,7 @@ func TestShotsLeaveWakesOnWater(t *testing.T) {
 	if p.energy() == 0 {
 		t.Fatal("a shell leaves no wake")
 	}
-	if !p.frothy.Empty() || len(shell.drops) != 0 {
+	if len(shell.drops) != 0 {
 		t.Error("a shell leaves more than a wave")
 	}
 	for i, h := range p.level {

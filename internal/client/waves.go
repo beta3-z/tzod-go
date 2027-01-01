@@ -1,8 +1,11 @@
 package client
 
 import (
+	"cmp"
+	_ "embed"
 	"image"
 	"math"
+	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
 
@@ -10,19 +13,26 @@ import (
 )
 
 const (
-	waveStep  = 16
-	deepFrame = 4
-
-	frothLight = 1.6
+	waveStep   = 16
+	deepFrame  = 4
+	mostGlints = 8
 )
 
 var (
-	waveLight = tint{0.46, 0.7, 0.62, 0}
+	waveLight = [3]float32{0.33, 0.52, 0.46}
+	skyLight  = [3]float32{0.5, 0.74, 0.7}
+	deepLight = [3]float32{0.11, 0.2, 0.19}
 	foamLight = tint{0.24, 0.28, 0.25, 0}
 )
 
+//go:embed water.kage
+var waterProgram []byte
+
 type waves struct {
 	light, foam *ebiten.Image
+	top, slopes *ebiten.Image
+	shader      *ebiten.Shader
+	lamps       []shiner
 	origin      sim.Vec2
 	any         bool
 	vertices    []ebiten.Vertex
@@ -41,8 +51,6 @@ var waveLayers = [3]waveLayer{
 	{frame: 1, turn: 1.1, scale: 0.72, drift: sim.Vec2{X: -1, Y: 1.2}, bend: 7, pace: -0.24},
 	{frame: 0, turn: 2.3, scale: 0.31, drift: sim.Vec2{X: 0.4, Y: -0.4}, bend: 9, pace: 0.16},
 }
-
-var lace = waveLayer{turn: 0.2, scale: 1, drift: sim.Vec2{X: 0.8, Y: 0.5}, bend: 3, pace: 0.5}
 
 var surf = waveLayer{frame: 1, turn: 0.4, scale: 1.6, drift: sim.Vec2{X: 1.6, Y: -1.2}, bend: 6, pace: 0.3}
 
@@ -96,23 +104,44 @@ func (g *game) prepareWaves(size image.Point, origin sim.Vec2, detail int) {
 		w.cover(light, l, area, clock, 1, brighten)
 	}
 	g.effects.draw(light, layerWater)
-	g.pool.draw(light)
-	if g.has("foam_lace") && !g.pool.frothy.Empty() {
-		w.foam.Clear()
-		w.coverWith(foam, "foam_lace", lace, area, clock, 1, ebiten.BlendSourceOver)
-		if g.pool.drawVeil(foam) {
-			op := &ebiten.DrawImageOptions{Blend: ebiten.BlendLighter}
-			op.ColorScale.Scale(frothLight, frothLight, frothLight, 0)
-			w.light.DrawImage(w.foam, op)
-		}
-	}
 	w.foam.Clear()
 	g.waterCells(foam, "water_wet", area)
-	w.light.DrawImage(w.foam, &ebiten.DrawImageOptions{Blend: ebiten.BlendDestinationIn})
+	g.paintWater(w, clock, detail)
 
 	w.foam.Clear()
 	g.waterCells(foam, "water_foam", area)
 	w.cover(foam, surf, area, clock, 1, brighten)
+}
+
+func (g *game) paintWater(w *waves, clock float32, detail int) {
+	if w.shader == nil {
+		shader, err := ebiten.NewShader(waterProgram)
+		if err != nil {
+			panic(err)
+		}
+		w.shader = shader
+	}
+	size := w.light.Bounds().Size()
+	w.top = resized(w.top, size)
+	grid := g.pool.paintSlopes(w, size.Div(detail))
+	w.lamps = slices.DeleteFunc(g.findLamps(w.lamps[:0]), func(l shiner) bool { return l.power <= 0 || l.radius <= 0 })
+	slices.SortStableFunc(w.lamps, func(a, b shiner) int { return cmp.Compare(b.power*b.radius, a.power*a.radius) })
+	w.lamps = w.lamps[:min(len(w.lamps), mostGlints)]
+	var at, tone [mostGlints * 4]float32
+	for i, l := range w.lamps {
+		copy(at[i*4:], []float32{l.pos.X, l.pos.Y, l.radius * 1.5, l.power})
+		copy(tone[i*4:], []float32{l.tone.r, l.tone.g, l.tone.b, 0})
+	}
+	wide, high := float32(size.X), float32(size.Y)
+	corners := []ebiten.Vertex{{}, {DstX: wide, SrcX: wide}, {DstY: high, SrcY: high}, {DstX: wide, DstY: high, SrcX: wide, SrcY: high}}
+	w.top.DrawTrianglesShader(corners, []uint16{0, 1, 2, 1, 2, 3}, w.shader, &ebiten.DrawTrianglesShaderOptions{
+		Blend:  ebiten.BlendCopy,
+		Images: [4]*ebiten.Image{w.light, w.slopes, w.foam},
+		Uniforms: map[string]any{
+			"Origin": []float32{w.origin.X, w.origin.Y}, "Grid": []float32{grid.X, grid.Y}, "Detail": float32(detail), "Time": clock,
+			"Tone": waveLight[:], "Sky": skyLight[:], "Deep": deepLight[:], "Lamps": float32(len(w.lamps)), "LampAt": at[:], "LampTone": tone[:],
+		},
+	})
 }
 
 func resized(img *ebiten.Image, size image.Point) *ebiten.Image {
@@ -173,14 +202,10 @@ func (c *canvas) drawWaves(w *waves) {
 	if !w.any {
 		return
 	}
-	for _, layer := range []struct {
-		img  *ebiten.Image
-		tone tint
-	}{{w.light, waveLight}, {w.foam, foamLight}} {
-		op := &ebiten.DrawImageOptions{}
-		op.ColorScale.Scale(layer.tone.r, layer.tone.g, layer.tone.b, layer.tone.a)
-		c.dst.DrawImage(layer.img, op)
-	}
+	c.dst.DrawImage(w.top, nil)
+	op := &ebiten.DrawImageOptions{}
+	op.ColorScale.Scale(foamLight.r, foamLight.g, foamLight.b, foamLight.a)
+	c.dst.DrawImage(w.foam, op)
 }
 
 func (g *game) inWater(p sim.Vec2) bool {
@@ -201,7 +226,7 @@ func (g *game) inWater(p sim.Vec2) bool {
 }
 
 func (g *game) stirWater(v *tankView, s sim.BodyState, was sim.Vec2) {
-	const most, foamStep = 40, 9
+	const most = 40
 	if !g.has("water_wet") || len(g.water) == 0 || v.lastDir == (sim.Vec2{}) {
 		return
 	}
@@ -215,7 +240,6 @@ func (g *game) stirWater(v *tankView, s sim.BodyState, was sim.Vec2) {
 		heading = s.Dir
 	}
 	heading = heading.Norm()
-	v.wake += moved
 	for _, side := range [2]float32{-15, 15} {
 		for _, along := range [2]float32{-15, 15} {
 			from := s.Pos.Add(s.Dir.Perp().Mul(side)).Add(s.Dir.Mul(along))
@@ -225,13 +249,7 @@ func (g *game) stirWater(v *tankView, s sim.BodyState, was sim.Vec2) {
 			wide, push := 3+3*weight, wakePower(weight)*min(1, moved/3)
 			g.pool.lift(from.Add(heading.Mul(wide)), wide, push)
 			g.pool.lift(from.Sub(heading.Mul(wide)), wide, -push)
-			if v.wake > foamStep {
-				g.pool.whip(from, 0, 2+4*weight, 0.45+0.5*weight)
-			}
 		}
-	}
-	if v.wake > foamStep {
-		v.wake = 0
 	}
 }
 

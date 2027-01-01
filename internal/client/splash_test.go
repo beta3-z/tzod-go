@@ -8,9 +8,7 @@ import (
 
 func TestExplosionNearWaterThrowsDrops(t *testing.T) {
 	g := wetGame(t)
-	for _, name := range []string{"foam_lace", "water_drop"} {
-		g.assets.sprites[name] = &sprite{}
-	}
+	g.assets.sprites["water_drop"] = &sprite{}
 	g.assets.sprites["water_wet"] = &sprite{}
 	g.burstWater(cell(14, 14), 60, 60)
 	if len(g.drops) != 0 || len(g.effects.particles) != 0 {
@@ -55,5 +53,45 @@ func TestExplosionNearWaterThrowsDrops(t *testing.T) {
 	}
 	if len(g.drops) > mostDrops {
 		t.Errorf("%d drops at once", len(g.drops))
+	}
+}
+
+func TestExplosionPushesTheWater(t *testing.T) {
+	g := wetGame(t)
+	g.assets.sprites["water_drop"], g.assets.sprites["water_wet"] = &sprite{}, &sprite{}
+	g.burstWater(sim.Vec2{X: 80, Y: 150}, 78, 0)
+	deepest, highest := float32(0), float32(0)
+	for tick := range 40 {
+		g.pool.step()
+		if near := (sim.Vec2{X: 150, Y: 150}); tick == 8 && !g.pool.stirred(near) {
+			t.Error("the water lags behind the explosion")
+		}
+		for _, h := range g.pool.level {
+			deepest, highest = min(deepest, h), max(highest, h)
+		}
+	}
+	if deepest > -0.05 || highest < 0.05 {
+		t.Errorf("the water goes from %v to %v", deepest, highest)
+	}
+	for range 600 {
+		g.pool.step()
+	}
+	if !g.pool.awake.Empty() || len(g.pool.blasts) != 0 {
+		t.Error("the water does not calm down")
+	}
+}
+
+func (p *pool) stirred(at sim.Vec2) bool {
+	x, y := int(at.X/poolCell)-p.left, int(at.Y/poolCell)-p.top
+	h := p.level[y*p.width+x]
+	return h > 0.02 || h < -0.02
+}
+
+func TestSlopesKeepTheirSide(t *testing.T) {
+	if slopeByte(0) != 128 || slopeByte(steepest) != 255 || slopeByte(-steepest) != 1 || slopeByte(5) != 255 {
+		t.Errorf("slopes are stored as %d, %d, %d", slopeByte(0), slopeByte(steepest), slopeByte(-steepest))
+	}
+	if slopeByte(0.002) <= slopeByte(0) || slopeByte(-0.002) >= slopeByte(0) {
+		t.Error("a gentle slope is lost")
 	}
 }

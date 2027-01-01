@@ -5,25 +5,20 @@ import (
 	"math"
 	"slices"
 
-	"github.com/hajimehoshi/ebiten/v2"
-
 	"tzod/internal/sim"
 )
 
 const (
 	poolCell      = 2
-	rippleStretch = 0.24
+	rippleStretch = 0.4
 	rippleDamp    = 0.976
 	rippleEnd     = 0.006
-	rippleLight   = 1.6
-	crestLight    = 4.5
-	crestFloor    = 0.035
-	swingTicks    = 11
-	swingCount    = 3
+	steepest      = 0.9
 	largestPool   = 1 << 21
-	blastPace     = 5.5
-	frothFade     = 0.972
-	frothEnd      = 0.03
+	blastPace     = 9.6
+	blastPower    = 0.34
+	blastStart    = 26
+	blastWave     = 30
 )
 
 type pool struct {
@@ -32,25 +27,14 @@ type pool struct {
 	width, height int
 	wet           []bool
 	level, speed  []float32
-	froth         []float32
-	frothy        image.Rectangle
 	blasts        []blast
-	veil          *ebiten.Image
 	awake         image.Rectangle
-	img           *ebiten.Image
 	pixels        []byte
-	swings        []swing
 }
 
 type blast struct {
 	at           sim.Vec2
 	reach, front float32
-}
-
-type swing struct {
-	at            sim.Vec2
-	radius, power float32
-	age           int
 }
 
 func (g *game) fillPool() {
@@ -65,14 +49,14 @@ func (g *game) fillPool() {
 	}
 	*p = pool{
 		blocks: len(g.water), left: area.Min.X * perBlock, top: area.Min.Y * perBlock,
-		width: area.Dx() * perBlock, height: area.Dy() * perBlock, img: p.img, veil: p.veil, pixels: p.pixels,
+		width: area.Dx() * perBlock, height: area.Dy() * perBlock, pixels: p.pixels,
 	}
 	if p.width*p.height > largestPool {
 		p.width, p.height = 0, 0
 		return
 	}
 	p.wet = make([]bool, p.width*p.height)
-	p.level, p.speed, p.froth = make([]float32, len(p.wet)), make([]float32, len(p.wet)), make([]float32, len(p.wet))
+	p.level, p.speed = make([]float32, len(p.wet)), make([]float32, len(p.wet))
 	for y := range p.height {
 		for x := range p.width {
 			center := sim.Vec2{X: (float32(p.left+x) + 0.5) * poolCell, Y: (float32(p.top+y) + 0.5) * poolCell}
@@ -87,12 +71,6 @@ func (g *game) ready() bool {
 	}
 	g.fillPool()
 	return g.pool.width > 0
-}
-
-func (g *game) splash(at sim.Vec2, radius, power float32) {
-	if g.ready() {
-		g.pool.swings = append(g.pool.swings, swing{at: at, radius: radius, power: power})
-	}
 }
 
 func (p *pool) lift(at sim.Vec2, radius, height float32) {
@@ -114,23 +92,52 @@ func (p *pool) lift(at sim.Vec2, radius, height float32) {
 	}
 }
 
-func (s swing) height() float32 {
-	part := float64(s.age) / (swingTicks * swingCount)
-	return s.power * float32(math.Sin(float64(s.age)*2*math.Pi/swingTicks)*(1-0.6*part))
+func rough(x, y int) float32 {
+	h := uint32(x)*374761393 + uint32(y)*668265263
+	h = (h ^ h>>13) * 1274126177
+	return float32((h^h>>16)&0xffff)/0x8000 - 1
 }
 
-func (p *pool) swingAll() {
-	for i := range p.swings {
-		s := &p.swings[i]
-		p.lift(s.at, s.radius, s.height())
-		s.age++
+func chop(x, y, size float32) float32 {
+	x, y = x/size, y/size
+	left, top := int(math.Floor(float64(x))), int(math.Floor(float64(y)))
+	kx, ky := x-float32(left), y-float32(top)
+	upper := rough(left, top)*(1-kx) + rough(left+1, top)*kx
+	lower := rough(left, top+1)*(1-kx) + rough(left+1, top+1)*kx
+	return upper*(1-ky) + lower*ky
+}
+
+func (b blast) heave(way sim.Vec2, far float32) float32 {
+	weaker := max(0, 1-far/b.reach)
+	broken := chop(way.X+b.at.X, way.Y+b.at.Y, 19)
+	shiver := chop(way.X+b.at.X, way.Y+b.at.Y, 7) * 0.5 * weaker
+	rings := float32(math.Cos(float64(far*2*math.Pi/blastWave+broken*1.4))) * (0.7 + 0.5*broken) * float32(math.Pow(float64(weaker), 1.3))
+	return blastPower * (shiver - rings)
+}
+
+func (p *pool) pushAll() {
+	for i := range p.blasts {
+		b := &p.blasts[i]
+		before := b.front
+		b.front = min(b.reach, max(blastStart, b.front+blastPace))
+		box, x0, y0 := p.around(b.at, b.front)
+		for y := box.Min.Y; y < box.Max.Y; y++ {
+			for x := box.Min.X; x < box.Max.X; x++ {
+				if i := y*p.width + x; p.wet[i] {
+					way := sim.Vec2{X: (float32(x) - x0) * poolCell, Y: (float32(y) - y0) * poolCell}
+					if far := way.Sqr(); far >= before*before && far < b.front*b.front {
+						p.level[i] += b.heave(way, way.Len())
+					}
+				}
+			}
+		}
+		p.awake = p.awake.Union(box)
 	}
-	p.swings = slices.DeleteFunc(p.swings, func(s swing) bool { return s.age >= swingTicks*swingCount })
+	p.blasts = slices.DeleteFunc(p.blasts, func(b blast) bool { return b.front >= b.reach })
 }
 
 func (p *pool) step() {
-	p.stepFroth()
-	p.swingAll()
+	p.pushAll()
 	if p.awake.Empty() {
 		return
 	}
@@ -182,45 +189,53 @@ func (p *pool) step() {
 	}
 }
 
-func (p *pool) draw(c *canvas) {
-	size := c.size()
-	corner := image.Pt(int(math.Floor(float64(c.origin.X/poolCell)))-1, int(math.Floor(float64(c.origin.Y/poolCell)))-1)
+func (p *pool) paintSlopes(v *waves, size image.Point) (corner sim.Vec2) {
 	view := image.Rect(0, 0, size.X/poolCell+3, size.Y/poolCell+3)
-	seen := p.awake.Inset(-2).Intersect(view.Add(corner).Sub(image.Pt(p.left, p.top))).Intersect(image.Rect(1, 1, p.width-1, p.height-1))
+	v.slopes = resized(v.slopes, view.Size())
+	left, top := int(math.Floor(float64(v.origin.X/poolCell)))-1, int(math.Floor(float64(v.origin.Y/poolCell)))-1
+	corner = sim.Vec2{X: float32(left * poolCell), Y: float32(top * poolCell)}
+	shift := image.Pt(p.left-left, p.top-top)
+	seen := p.awake.Inset(-2).Intersect(view.Sub(shift)).Intersect(image.Rect(1, 1, p.width-1, p.height-1))
+	v.slopes.Clear()
 	if p.awake.Empty() || seen.Empty() {
-		return
+		return corner
 	}
-	p.img = resized(p.img, view.Size())
 	if need := view.Dx() * view.Dy() * 4; len(p.pixels) != need {
 		p.pixels = make([]byte, need)
 	}
 	clear(p.pixels)
-	shift := image.Pt(p.left, p.top).Sub(corner)
 	for y := seen.Min.Y; y < seen.Max.Y; y++ {
 		for x := seen.Min.X; x < seen.Max.X; x++ {
 			i := y*p.width + x
 			if !p.wet[i] {
 				continue
 			}
-			slope := func(near int) float32 {
+			height := func(near int) float32 {
 				if p.wet[near] {
 					return p.level[near]
 				}
 				return p.level[i]
 			}
-			tilt := slope(i+1) - slope(i-1) + slope(i+p.width) - slope(i-p.width)
-			shine := max(0, tilt*rippleLight+p.level[i]*crestLight-crestFloor)
-			bright := byte(255 * (1 - math.Exp(-float64(shine))))
+			w := p.width
+			nw, ne, sw, se := height(i-w-1), height(i-w+1), height(i+w-1), height(i+w+1)
+			right := (ne + se - nw - sw + 2*(height(i+1)-height(i-1))) / 4
+			down := (sw + se - nw - ne + 2*(height(i+w)-height(i-w))) / 4
 			at := ((y+shift.Y)*view.Dx() + x + shift.X) * 4
-			p.pixels[at], p.pixels[at+1], p.pixels[at+2], p.pixels[at+3] = bright, bright, bright, bright
+			p.pixels[at], p.pixels[at+1] = slopeByte(right), slopeByte(down)
+			p.pixels[at+2] = byte(255 * min(1, abs(right)+abs(down)+abs(p.level[i])*0.5))
+			p.pixels[at+3] = 255
 		}
 	}
-	p.img.WritePixels(p.pixels)
-	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear, Blend: ebiten.BlendLighter}
-	op.GeoM.Scale(poolCell, poolCell)
-	op.GeoM.Translate(float64(corner.X*poolCell)-float64(c.origin.X), float64(corner.Y*poolCell)-float64(c.origin.Y))
-	op.GeoM.Scale(c.scale(), c.scale())
-	c.dst.DrawImage(p.img, op)
+	v.slopes.WritePixels(p.pixels)
+	return corner
+}
+
+func slopeByte(tilt float32) byte {
+	part := float32(math.Sqrt(float64(min(1, abs(tilt)/steepest))))
+	if tilt < 0 {
+		part = -part
+	}
+	return byte(128 + 127*part)
 }
 
 func (p *pool) around(at sim.Vec2, radius float32) (box image.Rectangle, x, y float32) {
@@ -228,88 +243,4 @@ func (p *pool) around(at sim.Vec2, radius float32) (box image.Rectangle, x, y fl
 	wide := radius/poolCell + 1
 	box = image.Rect(int(x-wide), int(y-wide), int(x+wide)+2, int(y+wide)+2)
 	return box.Intersect(image.Rect(1, 1, p.width-1, p.height-1)), x, y
-}
-
-func (p *pool) whip(at sim.Vec2, from, to, amount float32) {
-	const soft = 9
-	box, x0, y0 := p.around(at, to+soft)
-	for y := box.Min.Y; y < box.Max.Y; y++ {
-		for x := box.Min.X; x < box.Max.X; x++ {
-			i := y*p.width + x
-			if !p.wet[i] {
-				continue
-			}
-			far := poolCell * float32(math.Hypot(float64(float32(x)-x0), float64(float32(y)-y0)))
-			if far < from-soft {
-				continue
-			}
-			edge := min(1, max(0, (to+soft-far)/soft))
-			p.froth[i] = max(p.froth[i], amount*edge)
-		}
-	}
-	p.frothy = p.frothy.Union(box)
-}
-
-func (p *pool) stepFroth() {
-	for i := range p.blasts {
-		b := &p.blasts[i]
-		next := min(b.reach, b.front+blastPace)
-		part := next / b.reach
-		p.whip(b.at, b.front, next, 1.25*(1-part*part)+0.18*(1-part))
-		b.front = next
-	}
-	p.blasts = slices.DeleteFunc(p.blasts, func(b blast) bool { return b.front >= b.reach })
-	box := p.frothy
-	p.frothy = image.Rectangle{}
-	for y := box.Min.Y; y < box.Max.Y; y++ {
-		from, to := -1, 0
-		for x := box.Min.X; x < box.Max.X; x++ {
-			i := y*p.width + x
-			if p.froth[i] *= frothFade; p.froth[i] < frothEnd {
-				p.froth[i] = 0
-				continue
-			}
-			if from < 0 {
-				from = x
-			}
-			to = x + 1
-		}
-		if from >= 0 {
-			p.frothy = p.frothy.Union(image.Rect(from, y, to, y+1))
-		}
-	}
-}
-
-func (p *pool) drawVeil(c *canvas) bool {
-	size := c.size()
-	corner := image.Pt(int(math.Floor(float64(c.origin.X/poolCell)))-1, int(math.Floor(float64(c.origin.Y/poolCell)))-1)
-	view := image.Rect(0, 0, size.X/poolCell+3, size.Y/poolCell+3)
-	shift := image.Pt(p.left, p.top).Sub(corner)
-	seen := p.frothy.Intersect(view.Sub(shift))
-	if seen.Empty() {
-		return false
-	}
-	p.veil = resized(p.veil, view.Size())
-	pixels := make([]byte, view.Dx()*view.Dy()*4)
-	for i := range pixels {
-		pixels[i] = 255
-	}
-	for y := seen.Min.Y; y < seen.Max.Y; y++ {
-		for x := seen.Min.X; x < seen.Max.X; x++ {
-			missing := byte(255 * (1 - min(1, p.froth[y*p.width+x])))
-			at := ((y+shift.Y)*view.Dx() + x + shift.X) * 4
-			pixels[at], pixels[at+1], pixels[at+2] = missing, missing, missing
-		}
-	}
-	p.veil.WritePixels(pixels)
-	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear, Blend: ebiten.Blend{
-		BlendFactorSourceRGB: ebiten.BlendFactorOne, BlendFactorSourceAlpha: ebiten.BlendFactorZero,
-		BlendFactorDestinationRGB: ebiten.BlendFactorOne, BlendFactorDestinationAlpha: ebiten.BlendFactorOne,
-		BlendOperationRGB: ebiten.BlendOperationReverseSubtract, BlendOperationAlpha: ebiten.BlendOperationAdd,
-	}}
-	op.GeoM.Scale(poolCell, poolCell)
-	op.GeoM.Translate(float64(corner.X*poolCell)-float64(c.origin.X), float64(corner.Y*poolCell)-float64(c.origin.Y))
-	op.GeoM.Scale(c.scale(), c.scale())
-	c.dst.DrawImage(p.veil, op)
-	return true
 }

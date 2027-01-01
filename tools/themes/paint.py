@@ -1454,24 +1454,6 @@ def smoke(p):
 
 def splashes(p):
     water_codes = ["1f4644", "4c8a85", "9fd2ca", "eefcf9"]
-    side = 256 * DENSE
-    bend = [(cloudy(side, side, 64, 5) - .5) * 34 for _ in range(2)]
-    y, x = np.mgrid[0:side, 0:side] + .5
-    x, y = x + bend[0], y + bend[1]
-
-    def lace(cell, thin):
-        count = side // cell
-        spots = random.uniform(.05, .95, (count, count, 2))
-        column, row = np.floor(x / cell).astype(int), np.floor(y / cell).astype(int)
-        near = np.stack([np.hypot(x - (column + i + spots[(row + j) % count, (column + i) % count, 0]) * cell,
-                                  y - (row + j + spots[(row + j) % count, (column + i) % count, 1]) * cell)
-                         for i in (-1, 0, 1) for j in (-1, 0, 1)])
-        near.sort(0)
-        return 1 - smooth((near[1] - near[0]) / cell, .02, thin)
-
-    field = lace(32, .34) * .5 + lace(16, .5) * .28 + lace(8, .7) * .12 + cloudy(side, side, 64, 6) * .55 - .12
-    write("foam_lace", np.full((side, side, 3), 255.), np.clip(field, 0, 1), 1)
-    describe("foam_lace", xscale=1 / DENSE, yscale=1 / DENSE)
     x, y = (v / DENSE for v in grid(5 * DENSE, 5 * DENSE))
     far = np.hypot(x, y)
     ball = np.sqrt(np.clip(1 - (far / 2.3) ** 2, 0, 1))

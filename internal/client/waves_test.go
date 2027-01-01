@@ -70,8 +70,9 @@ func TestShoreOfWaterIsKnown(t *testing.T) {
 
 func TestRipplesSpreadAndRest(t *testing.T) {
 	g := wetGame(t)
-	g.splash(cell(4, 4), 10, 0.3)
+	g.ready()
 	p := &g.pool
+	p.lift(cell(4, 4), 10, 0.3)
 	p.step()
 	start := p.awake
 	for range 40 {
@@ -122,7 +123,7 @@ func TestHeavyTanksStirMore(t *testing.T) {
 func TestHugeLakeHasNoRipples(t *testing.T) {
 	g := wetGame(t)
 	g.water[[2]int{400, 400}] = true
-	g.splash(cell(4, 4), 10, 0.3)
+	g.burstWater(cell(4, 4), 60, 10)
 	g.pool.step()
 	if g.ready() || len(g.pool.level) != 0 {
 		t.Errorf("%d cells for a huge lake", len(g.pool.level))

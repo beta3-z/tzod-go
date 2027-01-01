@@ -1,0 +1,93 @@
+//kage:unit pixels
+
+package main
+
+var Origin vec2
+var Grid vec2
+var Detail float
+var Time float
+var Tone vec3
+var Sky vec3
+var Deep vec3
+var Lamps float
+var LampAt [8]vec4
+var LampTone [8]vec4
+
+const (
+	cell  = 2.0
+	steep = 0.9
+	cover = 0.6
+)
+
+func pattern(at vec2) float {
+	from := floor(at - 0.5)
+	part := at - 0.5 - from
+	base := imageSrc0Origin() + from + 0.5
+	top := mix(imageSrc0At(base).r, imageSrc0At(base+vec2(1, 0)).r, part.x)
+	bottom := mix(imageSrc0At(base+vec2(0, 1)).r, imageSrc0At(base+vec2(1, 1)).r, part.x)
+	return mix(top, bottom, part.y)
+}
+
+func stored(at vec2) vec3 {
+	v := imageSrc1At(at)
+	if v.a == 0 {
+		return vec3(0)
+	}
+	tilt := v.rg*2 - 256.0/255.0
+	return vec3(tilt*abs(tilt)*steep, v.b)
+}
+
+func ripple(world vec2) vec3 {
+	at := (world - Grid) / cell
+	from := floor(at - 0.5)
+	part := at - 0.5 - from
+	part = part * part * (3 - 2*part)
+	base := imageSrc0Origin() + from + 0.5
+	top := mix(stored(base), stored(base+vec2(1, 0)), part.x)
+	bottom := mix(stored(base+vec2(0, 1)), stored(base+vec2(1, 1)), part.x)
+	return mix(top, bottom, part.y)
+}
+
+func swell(p vec2) vec2 {
+	bend := p + 9*sin(p.yx*0.021+vec2(Time*0.3, 2-Time*0.25))
+	slope := vec2(0.8, 0.6) * cos(dot(bend, vec2(0.8, 0.6))*0.11+Time*0.9)
+	slope += vec2(-0.5, 0.87) * cos(dot(bend, vec2(-0.5, 0.87))*0.15+Time*1.1+1)
+	slope += vec2(0.2, -0.98) * cos(dot(bend, vec2(0.2, -0.98))*0.23+Time*1.3+4) * 0.7
+	slope += vec2(-0.95, -0.3) * cos(dot(bend, vec2(-0.95, -0.3))*0.31+Time*1.6+2) * 0.5
+	return slope * 0.035
+}
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	at := dstPos.xy - imageDstOrigin()
+	wet := imageSrc2At(imageSrc0Origin() + at).a
+	if wet == 0 {
+		return vec4(0)
+	}
+	world := Origin + at/Detail
+	r := ripple(world)
+	busy := clamp(r.z*2.2, 0, 1)
+	slope := r.xy*3.4 + swell(world)*(1-0.7*busy)
+	n := normalize(vec3(-slope, 1))
+
+	sun := normalize(vec3(-0.5, -0.62, 0.6))
+	half := normalize(sun + vec3(0, 0, 1))
+	shade := dot(n, sun) - sun.z
+	lit := Tone * pattern(at-n.xy*Detail*20) * (1 - 0.8*busy)
+	lit += Sky * (max(shade, 0)*0.9 + min(1-n.z, 0.3)*1.1)
+	lit += vec3(0.9, 1, 0.97) * pow(max(dot(n, half), 0), 110) * 0.85
+
+	for i := 0; i < 8; i++ {
+		if float(i) >= Lamps {
+			break
+		}
+		way := LampAt[i].xy - world
+		near := clamp(1-length(way)/LampAt[i].z, 0, 1)
+		look := normalize(normalize(vec3(way, 30)) + vec3(0, 0, 1))
+		flat := pow(look.z, 24)
+		glint := max(pow(max(dot(n, look), 0), 24)-flat, 0)
+		lit += LampTone[i].rgb * glint * near * LampAt[i].w * 1.15
+	}
+	dark := clamp(max(-shade, 0)*1.1+busy*0.12, 0, 0.75)
+	lit += Deep * (1 - dark) * cover
+	return vec4(lit, 1-(1-dark)*(1-cover)) * wet
+}

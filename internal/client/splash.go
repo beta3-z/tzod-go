@@ -26,10 +26,10 @@ func awayFrom(center, p sim.Vec2) sim.Vec2 {
 }
 
 func (g *game) burstWater(pos sim.Vec2, reach float32, drops int) {
-	if !g.has("foam_lace") || !g.has("water_drop") || !g.ready() {
+	if !g.has("water_drop") || !g.ready() {
 		return
 	}
-	g.pool.blasts = append(g.pool.blasts, blast{at: pos, reach: reach})
+	g.pool.blasts = append(g.pool.blasts, blast{at: pos, reach: 1.7 * reach})
 	const spread = blastPace * sim.TickRate
 	for range drops {
 		far := float32(math.Sqrt(float64(rnd(1))))
@@ -41,7 +41,7 @@ func (g *game) burstWater(pos sim.Vec2, reach float32, drops int) {
 		way := awayFrom(pos, p).Rotate(sim.Direction((rnd(1) - rnd(1)) * 0.5))
 		g.drops = append(g.drops, drop{
 			pos: p, vel: way.Mul((30 + rnd(150)) * near), rise: (60 + rnd(160)) * near,
-			size: 0.22 + 0.7*rnd(1)*rnd(1), wait: reach*far/spread + rnd(0.05),
+			size: 0.22 + 0.7*rnd(1)*rnd(1), wait: max(0, reach*far-blastStart)/spread + rnd(0.03),
 		})
 	}
 }
