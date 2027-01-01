@@ -743,7 +743,8 @@ func (e *editor) drawIcon(dst *ebiten.Image, o mapfile.Object, r rect, alpha flo
 	put := func(name string, frame int, dir sim.Vec2, part float32) {
 		s := e.sprites.get(name)
 		k := r.w * part / max(s.width, s.height)
-		c.sized(s, frame, fade(alpha), center, dir, s.width*k, s.height*k)
+		aside := s.pivot.Sub(sim.Vec2{X: s.width / 2, Y: s.height / 2}).Mul(k).Rotate(dir)
+		c.sized(s, frame, fade(alpha), center.Add(aside), dir, s.width*k, s.height*k)
 	}
 	right := sim.Vec2{X: 1}
 	kind := sim.KindByClass(o.Class())

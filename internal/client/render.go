@@ -396,7 +396,11 @@ func (g *game) drawGun(c *canvas, s sim.BodyState) {
 		c.sprite("shield", g.frameOf("shield", animationRate), opaque, s.Pos, s.Dir)
 	}
 	if s.Flags&sim.FlagShock != 0 {
-		c.sprite("pu_shock", g.frameOf("pu_shock", animationRate), opaque, s.Pos, sim.Vec2{X: 1})
+		charge := "pu_shock"
+		if g.has("shock_ball") {
+			charge = "shock_ball"
+		}
+		c.sprite(charge, g.frameOf(charge, animationRate), opaque, s.Pos, toRight)
 	}
 }
 

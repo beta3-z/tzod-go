@@ -228,18 +228,16 @@ func TestPauseBetweenAnimations(t *testing.T) {
 	}
 }
 
-func TestRepairPulsesInAllThemes(t *testing.T) {
+func TestRepairPulses(t *testing.T) {
 	classic := must(loadSprites(testData))
-	for _, theme := range themes {
-		s := must(loadTheme(testData, classic, theme.name)).get("pu_health")
-		least, most := float32(1), float32(1)
-		for i := range 120 {
-			k := s.scaleAt(float64(i) / 60)
-			least, most = min(least, k), max(most, k)
-		}
-		if least < 0.8 || least > 0.95 || most < 1.05 || most > 1.2 {
-			t.Errorf("%s: size from %v to %v", theme.name, least, most)
-		}
+	s := classic.get("pu_health")
+	least, most := float32(1), float32(1)
+	for i := range 120 {
+		k := s.scaleAt(float64(i) / 60)
+		least, most = min(least, k), max(most, k)
+	}
+	if least < 0.8 || least > 0.95 || most < 1.05 || most > 1.2 {
+		t.Errorf("size from %v to %v", least, most)
 	}
 	if k := classic.get("crate01").scaleAt(0.3); k != 1 {
 		t.Errorf("a crate has size %v", k)
@@ -352,13 +350,26 @@ func TestDenseThemeKeepsTheSizes(t *testing.T) {
 	if s := classic["particle_wood"]; s.width != 16 {
 		t.Errorf("a splinter of Classic has width %v", s.width)
 	}
-	for _, name := range []string{"skin/blue", "weap_cannon", "projectile_rocket", "brick_wall", "concrete_wall", "wood", "water", "background", "pu_booster"} {
+	for _, name := range []string{"skin/blue", "weap_cannon", "projectile_rocket", "brick_wall", "concrete_wall", "wood", "water", "background"} {
 		s, old := own[name], classic[name]
 		if s.frames[0].Bounds().Dx() != 2*int(s.width) {
 			t.Errorf("%s is not dense", name)
 		}
 		if name != "background" && (s.width != old.width || s.height != old.height || s.pivot != old.pivot) {
 			t.Errorf("%s: %v x %v around %v, want %v x %v around %v", name, s.width, s.height, s.pivot, old.width, old.height, old.pivot)
+		}
+	}
+}
+
+func TestHologramsStandOnTheirBase(t *testing.T) {
+	own := must(loadPictures(testData, "themes/"+usualTheme))
+	for _, name := range []string{"pu_health", "pu_inv", "pu_shock", "pu_booster"} {
+		s := own[name]
+		if s.pivot.X != s.width/2 || s.pivot.Y <= s.height/2 {
+			t.Errorf("%s of %v x %v stands on %v", name, s.width, s.height, s.pivot)
+		}
+		if turn := float32(len(s.frames)) / s.rate; turn < 1.5 || turn > 4 {
+			t.Errorf("%s repeats in %v seconds", name, turn)
 		}
 	}
 }

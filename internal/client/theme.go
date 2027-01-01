@@ -22,7 +22,7 @@ var themeExtras = map[string]int{
 	"wear": int(markKinds) * markLooks, "wear_dust": 1, "crate_wear": crateDamages,
 	"ground_decal": groundDecals, "wall_stain": wallStains, "water_light": 1, "wood_light": 1, "cloud_shadow": 1, "vignette": 1,
 	"glow": 1, "shock_ring": 1, "mote": 1, "ember_bigblast": 1, "ember_smallblast": 1, "particle_soot": 16, "particle_dust": 8,
-	"booster_ring": 1, "launcher": 1, "track_rut": (rutDepths + 1) * rutLooks,
+	"booster_ring": 1, "launcher": 1, "shock_ball": 8, "track_rut": (rutDepths + 1) * rutLooks,
 }
 
 func knownTheme(name string) bool {

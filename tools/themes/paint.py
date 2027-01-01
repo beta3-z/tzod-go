@@ -967,63 +967,153 @@ def ruts(depths=11, looks=4):
     describe("track_rut", xframes=depths + 1, yframes=looks, xscale=.5, yscale=.5)
 
 
-def wrench(t, size):
-    def turned(points):
-        return t.poly([((x + y) * .71 * size, (y - x) * .71 * size) for x, y in points], False)
+LIGHTS = dict(
+    green=((16, 120, 50), (70, 255, 140), (235, 255, 240)), blue=((20, 60, 190), (70, 170, 255), (240, 250, 255)),
+    yellow=((150, 90, 0), (255, 214, 40), (255, 255, 235)), orange=((150, 30, 0), (255, 120, 16), (255, 240, 180)))
 
-    handle = turned([(-4, -1.4), (4, -1.4), (4, 1.4), (-4, 1.4)])
-    ends = t.disc(4.2 * size, -4.2 * size, 3.7 * size, False) | t.disc(-4.2 * size, 4.2 * size, 3.7 * size, False)
-    gaps = turned([(5.6, -1.4), (12, -1.4), (12, 1.4), (5.6, 1.4)]) | turned(
-        [(-5.6, -1.4), (-12, -1.4), (-12, 1.4), (-5.6, 1.4)])
-    return (handle | ends) & ~gaps
+
+class Glow:
+    def __init__(self, units, code):
+        self.units, self.size, self.code = units, units * FINE, LIGHTS[code]
+        self.x, self.y = (v / FINE for v in grid(self.size, self.size))
+        self.c, self.a = np.zeros((self.size, self.size, 3)), np.zeros((self.size, self.size))
+
+    def shine(self, heat, solid=0.):
+        heat = np.clip(heat, 0, 1)
+        low, middle, high = (np.array(c) / 255 for c in self.code)
+        h = heat[..., None]
+        tone = np.where(h < .5, low + (middle - low) * h * 2, middle + (high - middle) * (h - .5) * 2)
+        self.c = self.c * (1 - h * solid) + tone * h
+        self.a = self.a * (1 - heat * solid) + heat * solid
+
+    def cover(self, color, alpha):
+        self.c = self.c * (1 - alpha[..., None]) + color * alpha[..., None]
+        self.a = self.a * (1 - alpha) + alpha
+
+    def stroke(self, points, width):
+        im = Image.new("L", (self.size, self.size))
+        ImageDraw.Draw(im).line([((x + self.units / 2) * FINE, (y + self.units / 2) * FINE) for x, y in points],
+                                fill=255, width=max(1, int(width * FINE)), joint="curve")
+        return np.asarray(im) / 255.
+
+    def frame(self):
+        c, a = np.clip(reduced(self.c), 0, 1), np.clip(reduced(self.a), 0, 1)
+        whole = np.maximum(a, c.max(2))
+        return c / np.maximum(whole, .004)[..., None] * 255, whole, 1 - a / np.maximum(whole, .004)
+
+
+def signs_of_items():
+    def wrench(t):
+        def turned(points):
+            return t.poly([((x + y) * .71 + 1.6, (y - x) * .71) for x, y in points], False)
+
+        def around(x, count, size):
+            return [(x + size * np.cos(i * 2 * np.pi / count), size * np.sin(i * 2 * np.pi / count)) for i in range(count)]
+
+        body = turned([(-8, -2.3), (8, -2.3), (8, 2.3), (-8, 2.3)]) | turned(around(9.5, 24, 5.3)) | turned(around(-9.5, 24, 4.9))
+        return body & ~turned([(9, -2), (18, -2), (18, 2), (9, 2)]) & ~turned(around(-9.5, 6, 2.5))
+
+    def shield(t):
+        return t.poly([(-9.6, -9), (0, -11.6), (9.6, -9), (9.6, .8), (6.4, 6.9), (0, 11.6), (-6.4, 6.9), (-9.6, .8)], False)
+
+    def bolt(t):
+        return t.poly([(-3.6, -12.6), (6.4, -12.6), (2.6, -3.4), (8.6, -3.4), (-4.6, 12.6), (-1.2, 1.6), (-7.6, 1.6)], False)
+
+    def shells(t):
+        mask = np.zeros_like(t.a)
+        for x, y, k in ((-8.4, 2, .72), (8.4, 2, .72), (0, -.5, .98)):
+            for part in ([(-4, 2), (4, 2), (4, 10), (-4, 10)], [(-4.6, 11), (4.6, 11), (4.6, 13), (-4.6, 13)],
+                         [(-4, .8), (-3.6, -4), (-1.8, -9), (0, -12), (1.8, -9), (3.6, -4), (4, .8)]):
+                mask |= t.poly([(px * k + x, py * k + y) for px, py in part], False)
+        return mask
+
+    return wrench, shield, bolt, shells
+
+
+def holograms(p):
+    units, foot, lift = 48, 17, 5
+    t = Art(p, units, units)
+    t.solid(t.disc(0, foot, 6.6, False), DARK, bevel=1.4)
+    t.solid(t.disc(0, foot, 4.4, False) & ~t.disc(0, foot, 3, False), STEEL, bevel=.7)
+    for i in range(4):
+        a = np.pi / 4 + i * np.pi / 2
+        u, v = np.array([np.cos(a), np.sin(a)]), np.array([-np.sin(a), np.cos(a)]) * 1.3
+        t.solid(t.poly([(x, y + foot) for x, y in (u * 5 - v, u * 8.2 - v, u * 8.2 + v, u * 5 + v)], False), STEEL, bevel=.7)
+    lamp = [np.repeat(np.repeat(part, FINE // DENSE, 0), FINE // DENSE, 1) for part in t.render()]
+
+    def hologram(sign, code, count, pattern=None):
+        body = np.roll(sign.astype(float), -lift * FINE, 0)
+        edge = body * (1 - np.clip((blur(body, FINE) - .55) * 2.4, 0, 1))
+
+        def draw(i, _):
+            t = i / count
+            g = Glow(units, code)
+            x, y, far = g.x, g.y, np.hypot(g.x, g.y - foot)
+            g.cover(np.zeros(3), np.clip(1 - np.hypot(x - 1, (y - foot - 1) * 1.5) / 10, 0, 1) * .45)
+            g.cover(lamp[0] / 255, lamp[1])
+            g.shine(np.clip(1 - far / 4, 0, 1) * 1.2, .4)
+            cone = np.clip(1 - np.abs(x) / np.maximum(2.2 + (foot - y) * .42, .1), 0, 1) * np.clip((y + 20) / 37, 0, 1)
+            above = (y < foot - 1) & (y > -20)
+            g.shine(cone * above * .42)
+            turned, away = np.arctan2(x, np.maximum(foot - y, .01)), np.hypot(x, y - foot)
+            rays = np.zeros_like(x)
+            for n, side in enumerate(np.linspace(-1, 1, 7)):
+                strong = .8 if abs(side) == 1 else .5
+                flicker = .75 + .25 * np.sin(2 * np.pi * (t * (1 + n % 2) + n * .37))
+                rays += np.exp(-((turned - side * .42) * np.maximum(away, 3) / .32) ** 2) * strong * flicker
+            g.shine(rays * above * np.clip(1.3 - away / 24, 0, 1))
+            g.shine(np.clip(1 - away / 7, 0, 1) ** 2 * (y < foot) * .6)
+            shift = int(round(1.1 * np.sin(2 * np.pi * t) * FINE))
+            mask, rim = np.roll(body, shift, 0), np.roll(edge, shift, 0)
+            lines = .72 + .28 * np.sin(y * 2 * np.pi / 1.5 + 4 * np.pi * t)
+            fill = mask * .42 * lines
+            if pattern is not None:
+                fill = fill * .7 + np.roll(pattern, shift - lift * FINE, 0) * mask * .5
+            g.shine(blur(mask, FINE * 1.7) * .55)
+            g.shine(fill + rim * .75 + mask * np.exp(-((y + 23 - 42 * t) / 1.6) ** 2) * .5, .45)
+            return g.frame()
+
+        return draw
+
+    def combs():
+        x, y = (v / FINE for v in grid(units * FINE, units * FINE))
+        q, r = 2 / 3 * x / 3.1, (-x / 3 + np.sqrt(3) / 3 * y) / 3.1
+        cell = np.stack([np.round(q), np.round(r), np.round(-q - r)])
+        miss = np.abs(cell - np.stack([q, r, -q - r]))
+        u = q - np.where((miss[0] > miss[1]) & (miss[0] > miss[2]), -cell[1] - cell[2], cell[0])
+        v = r - np.where((miss[1] >= miss[0]) & (miss[1] > miss[2]), -cell[0] - cell[2], cell[1])
+        return smooth(np.maximum.reduce([np.abs(u - v), np.abs(u + 2 * v), np.abs(2 * u + v)]), .62, .86)
+
+    wrench, shield, bolt, shells = (sign(Art(p, units, units)) for sign in signs_of_items())
+    for name, sign, code, cols, rows, pattern in (
+            ("pu_health", wrench, "green", 4, 4, None), ("pu_inv", shield, "blue", 6, 4, combs()),
+            ("pu_shock", bolt, "yellow", 8, 4, None), ("pu_booster", shells, "orange", 4, 4, None)):
+        cells(name, cols, rows, units, units, hologram(sign, code, cols * rows, pattern))
+        describe(name, xframes=cols, yframes=rows, rate=cols * rows / 2.2, ypivot=units / 2 + foot)
+
+    def ball(i, _):
+        g = Glow(40, "yellow")
+        r = np.hypot(g.x, g.y)
+        g.shine(np.clip(1 - r / 20, 0, 1) ** 2 * .4)
+        g.shine(np.exp(-((r - 16) / .5) ** 2) * .35 + np.clip(r / 16, 0, 1) ** 7 * (r < 16) * .4, .15)
+        arcs, turn = np.zeros_like(r), random.uniform(0, 6.28)
+        for n in range(6):
+            a = turn + n * np.pi / 3 + random.uniform(-.35, .35)
+            end = np.array([np.cos(a), np.sin(a)]) * 15.8
+            side = np.array([-end[1], end[0]])
+            points = [end * k / 6 + side * (random.uniform(-.2, .2) if 0 < k < 6 else 0) for k in range(7)]
+            arcs = np.maximum(arcs, g.stroke(points, .75))
+            fork = points[3] + np.array([np.cos(a + .9), np.sin(a + .9)]) * 6
+            arcs = np.maximum(arcs, g.stroke([points[3], (points[3] + fork) / 2 + side * .05, fork], .4) * .8)
+        g.shine(blur(arcs, FINE * .5) * 2.2 + arcs, .3)
+        g.shine(np.clip(1 - r / 6, 0, 1) ** 1.2, .3)
+        return g.frame()
+
+    cells("shock_ball", 4, 2, 40, 40, ball)
+    describe("shock_ball", xframes=4, yframes=2, rate=14)
 
 
 def items(p):
-    def health(t, phase):
-        body = t.box(-9, -8, 9, 8)
-        t.solid(body, "35b45a", lo=.7, hi=1)
-        t.fill(wrench(t, .82), "ffffff")
-        return body
-
-    def shield(t, phase):
-        body = t.disc(0, 0, 10)
-        t.solid(body, "3a56e8")
-        t.solid(t.poly([(-5, -5), (0, -7), (5, -5), (5, 1), (0, 7), (-5, 1)], False), "dfe8ff", bevel=1, lo=.8)
-        return body
-
-    def shock(t, phase):
-        bolt = t.poly([(1, -7), (-5, 1), (-1, 1), (-2, 7), (5, -2), (1, -2), (4, -7)], False)
-        t.fill(bolt, "fff6b0" if int(phase * 16) % 3 == 0 else "ffd52e")
-
-    def booster(t, phase):
-        t.solid(t.disc(0, 0, 13), "2c303a")
-        for i in range(3):
-            y = 8 - i * 5
-            lit = int(phase * 12) % 3 == i
-            t.fill(t.poly([(-7, y), (0, y - 6), (7, y), (7, y + 3), (0, y - 3), (-7, y + 3)], False),
-                   "fff0a8" if lit else "ff8a1e")
-
-    def spin(size, draw):
-        def frame(i, phase, state=random.bit_generator.state):
-            random.bit_generator.state = state
-            t = Art(p, size, size)
-            body = draw(t, phase)
-            c, a = t.render(.45)
-            if body is not None:
-                yy, xx = np.mgrid[0:size * DENSE, 0:size * DENSE] / DENSE
-                line = np.clip(1 - np.abs(xx + yy - (phase * 2.6 - .3) * size) / 2.6, 0, 1) * reduced(body.astype(float))
-                c = c + line[..., None] * 110
-            return c, a
-        return frame
-
-    slow = dict(yframes=4, rate=24, pause=3)
-    describe("pu_health", xframes=4, **slow, magfilter=True, pulse=.12)
-    describe("pu_inv", xframes=6, **slow)
-    cells("pu_health", 4, 4, 24, 24, spin(24, health))
-    cells("pu_inv", 6, 4, 24, 24, spin(24, shield))
-    cells("pu_shock", 8, 4, 16, 16, spin(16, shock))
-    cells("pu_booster", 4, 4, 32, 32, spin(32, booster))
-
     t = Art(p, 32, 32)
     for i in range(8):
         a = i * np.pi / 4
@@ -1402,7 +1492,7 @@ def debris(p):
 
 def main():
     global random
-    for draw in (tanks, weapons, turrets, items, ground, concrete, bricks, crates, water, leaves, scenery, explosions, smoke,
+    for draw in (tanks, weapons, turrets, holograms, items, ground, concrete, bricks, crates, water, leaves, scenery, explosions, smoke,
                  scorch, lights, sparks, flashes, shots, fields, signs, wear, debris):
         random = np.random.default_rng(7)
         draw(None)
