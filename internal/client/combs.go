@@ -11,7 +11,7 @@ import (
 
 const (
 	impactTime  = 0.237
-	mostImpacts = 10
+	mostImpacts = 16
 	impactDepth = 0.4
 	waveSpeed   = 17.5
 )
@@ -103,7 +103,7 @@ func (h impact) heat(far float32, now float64) float32 {
 }
 
 func (v *tankView) strikeShield(s sim.BodyState, from sim.Vec2, damage float32, now float64) {
-	v.impacts = slices.DeleteFunc(v.impacts, func(h impact) bool { return now-h.at > impactTime })
+	v.impacts = slices.DeleteFunc(v.impacts, func(h impact) bool { return now-h.at > trailTime })
 	if len(v.impacts) == mostImpacts {
 		v.impacts = v.impacts[1:]
 	}
@@ -169,18 +169,27 @@ func (c *canvas) drawImpacts(d *dome, impacts []impact, pos, dir sim.Vec2, now f
 }
 
 func (g *game) drawShield(c *canvas, s sim.BodyState) {
-	if s.Flags&sim.FlagShieldEnding == 0 || math.Mod(g.clock, 0.16) > 0.08 {
-		c.sprite("shield", g.frameOf("shield", animationRate), opaque, s.Pos, s.Dir)
-	}
-	v, look := g.tanks[s.ID], c.sprites.get("shield")
-	if v == nil || look.dome == nil {
+	look, v := c.sprites.get("shield"), g.tanks[s.ID]
+	ending := s.Flags&sim.FlagShieldEnding != 0
+	blinked := ending && math.Mod(g.clock, 0.16) > 0.08
+	if look.dome == nil {
+		if !blinked {
+			c.sprite("shield", g.frameOf("shield", animationRate), opaque, s.Pos, s.Dir)
+		}
 		return
 	}
-	for _, h := range v.impacts {
-		if g.clock-h.at < impactTime {
-			c.drawImpacts(look.dome, v.impacts, s.Pos, s.Dir, g.clock)
-			return
-		}
+	var sparks []spark
+	var impacts []impact
+	if !blinked {
+		all := sparksOf(s.ID, g.clock, ending)
+		sparks = all[:]
+	}
+	if v != nil {
+		impacts = v.impacts
+	}
+	c.drawCombs(look.dome, sparks, impacts, s.Pos, s.Dir, g.clock)
+	if slices.ContainsFunc(impacts, func(h impact) bool { return g.clock-h.at < impactTime }) {
+		c.drawImpacts(look.dome, impacts, s.Pos, s.Dir, g.clock)
 	}
 }
 

@@ -44,8 +44,8 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
   Leaves, also their edges on the cells around the wood, show the own tank, walls, water, crates, items and, fainter, turrets and mines: the wood must hide other tanks.
 - Draw the things of a map with `inOrder`: Go gives them in a random order, and things that overlap would flicker.
 - Ripples (`ripples.go`) are a grid of heights that only the client steps. It lies only around the screen (`game.sight`) and follows the camera. Never draw a wave as a light shape: lift or push the grid, and
-  `water.kage` shades it and reflects lamps by its slopes. The calm swell is made there too: no moving texture lies on the water. All `imageSrcNAt` of Kage take positions of the image 0. The combs that answer a hit (`combs.go`) lie on those of the
-  picture of the shield: `dome` and `comb` in its `.lua` are the numbers that `paint.py` draws it with.
+  `water.kage` shades it and reflects lamps by its slopes. The calm swell is made there too: no moving texture lies on the water. All `imageSrcNAt` of Kage take positions of the image 0. A shield with `dome` and `comb` in its `.lua` is not drawn
+  from its picture: `sparkle.go` lights some of its combs, never all at once and never none, and `combs.go` answers a hit.
 - `barrels` in the `.lua` of a gun is where its barrels leave the body: `recoil.go` slides what is in front of it under the rest.
 - `relief/` of a theme holds the slopes of its pictures (red to the right, green down), `paint.py` writes them from the same heights.
   `relief.go` draws the slopes of everything in sight and `shine.kage` lights the sides that look at a lamp. A new wall or body needs both.

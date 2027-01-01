@@ -1600,32 +1600,8 @@ def shots(p):
 
 
 def fields(p):
-    def shield(i, _):
-        t, reach = i / 16, 29
-        x, y = (v / DENSE for v in grid(68 * DENSE, 68 * DENSE))
-        r = np.hypot(x, y)
-        far = np.clip(r / reach, 0, 1)
-        high = np.sqrt(1 - far ** 2)
-        inside = np.clip((reach - r) * DENSE + .5, 0, 1)
-        stretch = 1 / np.maximum(.35 + .65 * high, .1) / 5.2
-        q, p = 2 / 3 * x * stretch, (-x / 3 + np.sqrt(3) / 3 * y) * stretch
-        cell = np.stack([np.round(q), np.round(p), np.round(-q - p)])
-        miss = np.abs(cell - np.stack([q, p, -q - p]))
-        column = np.where((miss[0] > miss[1]) & (miss[0] > miss[2]), -cell[1] - cell[2], cell[0])
-        row = np.where((miss[1] >= miss[0]) & (miss[1] > miss[2]), -cell[0] - cell[2], cell[1])
-        u, v = q - column, p - row
-        edge = smooth(np.maximum.reduce([np.abs(u - v), np.abs(u + 2 * v), np.abs(2 * u + v)]), .72, .98) * (1 - smooth(far, .86, .96))
-        late = np.mod(np.sin(column * 12.9 + row * 78.2) * 43758.5, 1)
-        blink = np.clip(np.sin(2 * np.pi * (t + late)), 0, 1) ** 4
-        line = np.clip(1.15 - np.abs(r - reach + .6) / .9, 0, 1)
-        aura = np.clip(1 - (r - reach) / 5, 0, 1) * (r >= reach)
-        line = np.maximum(line, far ** 9 * inside * .75)
-        heat = np.clip((edge * (.22 + .55 * far ** 2) + blink * .3 * (1 - edge)) * inside + line * .6 + aura * .17, 0, 1)
-        color = np.array([40, 90, 235]) + (heat ** 1.2)[..., None] * np.array([175, 150, 20])
-        return color, np.clip(heat + .05 * inside, 0, 1), .65
-
-    cells("shield", 4, 4, 68, 68, shield)
-    describe("shield", xframes=4, yframes=4, rate=12, dome=29, comb=5.2)
+    write("shield", np.zeros((64, 64, 3)), np.zeros((64, 64)))
+    describe("shield", xframes=4, yframes=4, xscale=3.5, yscale=3.5, dome=29, comb=5.2)
     x, y = grid(64, 64)
     r = np.hypot(x, y)
     rings = sum(np.exp(-((r - ring) / 1.5) ** 2) * power for ring, power in ((14, .3), (20, .34), (26, .5)))
