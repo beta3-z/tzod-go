@@ -22,7 +22,7 @@ var themeExtras = map[string]int{
 	"wear": int(markKinds) * markLooks, "wear_dust": 1, "crate_wear": crateDamages,
 	"ground_decal": groundDecals, "wall_stain": wallStains, "water_light": 2, "water_wet": 21, "water_foam": 21, "foam_lace": 1, "water_drop": 1, "wet_spot": 1, "wood_light": 1, "cloud_shadow": 1, "vignette": 1,
 	"glow": 1, "shock_ring": 1, "mote": 1, "ember_bigblast": 1, "ember_smallblast": 1, "particle_soot": 16, "particle_dust": 8,
-	"booster_ring": 1, "launcher": 1, "plasma_parts": plasmaParts + 1, "minigun_spin": minigunFrames + 1, "gauss_glow": gaussCoils + gaussCells, "shock_ball": 8, "track_rut": (rutDepths + 1) * rutLooks,
+	"booster_ring": 1, "launcher": 1, "bfg_glow": bfgParts + 1, "plasma_parts": plasmaParts + 1, "minigun_spin": minigunFrames + 1, "gauss_glow": gaussCoils + gaussCells, "shock_ball": 8, "track_rut": (rutDepths + 1) * rutLooks,
 }
 
 func knownTheme(name string) bool {
@@ -52,7 +52,7 @@ func loadTheme(data fs.FS, classic sprites, name string) (sprites, error) {
 }
 
 func (s sprites) forgetParts(own sprites) {
-	for gun, part := range map[string]string{"weap_ak47": "launcher", "weap_gauss": "gauss_glow", "weap_mg2": "minigun_spin", "weap_plazma": "plasma_parts"} {
+	for gun, part := range map[string]string{"weap_ak47": "launcher", "weap_gauss": "gauss_glow", "weap_mg2": "minigun_spin", "weap_plazma": "plasma_parts", "weap_bfg": "bfg_glow"} {
 		if own[gun] != nil && own[part] == nil {
 			delete(s, part)
 		}

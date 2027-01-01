@@ -39,6 +39,7 @@ type tankView struct {
 	shotBy       sim.Kind
 	shotBoosted  bool
 	barrels      barrels
+	pull         float32
 	minigun      minigun
 	health       float32
 	wear         wear

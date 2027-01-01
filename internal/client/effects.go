@@ -374,6 +374,9 @@ func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 	} else {
 		v.minigun = minigun{}
 	}
+	if s.Weapon == sim.KindBFG {
+		g.animateBFG(v, s, dt)
+	}
 	if s.Weapon == sim.KindRam && firing {
 		g.ramJets(s)
 	}
@@ -626,6 +629,9 @@ func (g *game) shoot(e sim.Event) {
 	}
 	v.shotAt, v.shots, v.shotOffset = g.clock, int(e.Value), 0
 	v.shotBy, v.shotBoosted = e.Kind, e.Flag
+	if v.bfg(g.clock).pumping {
+		return
+	}
 	if e.Kind == sim.KindRockets {
 		slot := v.shots
 		if e.Flag {

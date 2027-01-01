@@ -292,6 +292,7 @@ func (g *game) findLamps(list []shiner) []shiner {
 			add(p.Pos, 260, greenLight, 0.9)
 		}
 	})
+	g.eachPumped(func(nose sim.Vec2, pumped float32) { add(nose, 80+180*pumped, greenLight, 0.9*pumped) })
 	return list
 }
 

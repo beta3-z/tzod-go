@@ -389,6 +389,7 @@ func (g *game) drawGun(c *canvas, s sim.BodyState) {
 		switch {
 		case s.Weapon == sim.KindMinigun && g.drawMinigun(c, s, dir):
 		case s.Weapon == sim.KindPlasma && g.drawPlasma(c, s, dir, moving):
+		case s.Weapon == sim.KindBFG && g.drawBFG(c, s, dir, moving):
 		case s.Weapon == sim.KindRockets && g.has("launcher"):
 			g.drawLauncher(c, s.Pos, dir, g.tanks[s.ID], 2)
 		case recoiling:
@@ -597,6 +598,7 @@ func (g *game) drawNight(c *canvas, bodies []sim.BodyState) {
 			}
 		}
 	})
+	g.eachPumped(func(nose sim.Vec2, pumped float32) { l.point(nose, 100+300*pumped, pumped) })
 	for _, e := range g.effects.glows {
 		if e.colorOnly {
 			continue

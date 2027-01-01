@@ -61,6 +61,8 @@ pivot is in pixels of the picture.
   the white glow of hot ones. A theme with its own `weap_mg2` and without it changes `weap_mg1` and `weap_mg2` in turn.
 - `plasma_parts` (3 x 2, of the size of `weap_plazma`): the plasma gun without its prongs, the upper prong, the lower one, the
   empty window and the white ball that grows between them. A theme with its own `weap_plazma` and without it does not move them.
+- `bfg_glow` (3 x 2, of the size of `weap_bfg`) lies over the BFG: white light of the rear ribs, the front ribs, the collar and the
+  window, then the empty window. A theme with its own `weap_bfg` and without it does not show how the gun is pumped.
 - More pictures that Classic does not have, each can be left out: `ground_decal` (4 x 2 things on the floor),
   `wall_stain` (4), `water_light`, `wood_light`, `cloud_shadow`, `vignette`, `mote`, `shock_ring`, `ember_bigblast`,
   `ember_smallblast`, `particle_soot` (16 frames), `particle_dust` (8).

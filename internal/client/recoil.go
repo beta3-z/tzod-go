@@ -27,6 +27,7 @@ var recoils = map[sim.Kind]recoil{
 	sim.KindAutoCannon: {sprite: "weap_ac", twin: true, depth: 5, kick: 0.02, returned: 0.2, whenBoosted: 0.11},
 	sim.KindCannon:     {sprite: "weap_cannon", depth: 7, jolt: 1.5, kick: 0.03, hold: 0.06, returned: 0.55, whenBoosted: 0.55},
 	sim.KindPlasma:     {sprite: "weap_plazma", jolt: 1, kick: 0.03, hold: 0.09, returned: 0.28, whenBoosted: 0.28},
+	sim.KindBFG:        {sprite: "weap_bfg", jolt: 5, kick: 0.03, hold: 0.08, returned: 0.7, whenBoosted: 0.7},
 	sim.KindGauss:      {sprite: "weap_gauss", jolt: 2.5, kick: 0.03, hold: 0.04, returned: 0.5, whenBoosted: 0.5},
 }
 

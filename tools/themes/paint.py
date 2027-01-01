@@ -525,6 +525,7 @@ def weapons(p):
     t.solid(t.box(-13, -12, -10, 12) | t.box(-3, -12, 0, 12), "d7a53a", bevel=1)
     t.save("weap_zippo")
     plasma_parts()
+    bfg_glow()
 
 
 def sheet(name, folder, frames, dense):
@@ -626,6 +627,31 @@ def plasma_parts():
     window = (old[..., 2] > old[..., 0] + 20) & (x >= 24) & (x <= 34) & (y >= 10) & (y <= 14)
     frames += [(old[..., :3] * .25, window.astype(float)), ball(24, 48, 1, 21.5, 3), (0, np.zeros((24, 48)))]
     sheet("plasma_parts", CLASSIC, frames, False)
+
+
+def bfg_glow():
+    x, y = (v / FINE for v in grid(32 * FINE, 48 * FINE))
+
+    def box(x0, y0, x1, y1):
+        return (x > x0) & (x < x1) & (np.abs(y) > y0) & (np.abs(y) < y1)
+
+    def shine(mask, soft=1.2):
+        mask = mask.astype(float)
+        return 255, reduced(np.maximum(mask * .8, np.clip(blur(mask, FINE * soft) * 1.4, 0, 1) * .5))
+
+    window = box(-12, 0, 6, 2)
+    frames = [shine(box(-3, 7.5, 2, 13)), shine(box(4, 7.5, 9, 13)), shine(box(12, 0, 19, 9)), shine(window, 2),
+              (paint("2b2f52") * .4, reduced(window.astype(float))), (0, np.zeros((32 * DENSE, 48 * DENSE)))]
+    sheet("bfg_glow", FOLDER, frames, True)
+
+    old = classic("weap_bfg")
+    x, y = np.arange(48), np.arange(32)[:, None]
+    solid, light = old[..., 3] > 0, np.clip(.3 + lum(old) / 255, 0, 1)
+    fins = solid & ((y < 8) | (y > 23))
+    blue = old[..., 2] > old[..., 0] + 30
+    frames = [(255, light * mask) for mask in (fins & (x < 26), fins & (x > 26) & (x < 32), solid & (x > 32), blue & (x < 24))]
+    frames += [(old[..., :3] * .3, (blue & (x < 24)).astype(float)), (0, np.zeros((32, 48)))]
+    sheet("bfg_glow", CLASSIC, frames, False)
 
 
 def gauss_glow():
