@@ -38,7 +38,7 @@ func TestExplosionNearWaterThrowsDrops(t *testing.T) {
 		t.Errorf("%d drops never land, the highest was at %.0f", len(g.drops), highest)
 	}
 	dry := 0
-	for _, p := range g.effects.particles {
+	for _, p := range g.effects.marks {
 		if p.sprite == "wet_spot" {
 			if dry++; g.inWater(p.pos) {
 				t.Error("a wet spot on the water")

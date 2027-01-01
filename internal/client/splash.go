@@ -26,7 +26,7 @@ func awayFrom(center, p sim.Vec2) sim.Vec2 {
 }
 
 func (g *game) burstWater(pos sim.Vec2, reach float32, drops int) {
-	if !g.has("water_drop") || !g.ready() {
+	if !g.has("water_drop") || !g.effects.near(pos, attention) || !g.ready() {
 		return
 	}
 	g.pool.blasts = append(g.pool.blasts, blast{at: pos, reach: 1.7 * reach})

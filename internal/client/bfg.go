@@ -64,7 +64,7 @@ func (b bfg) empty() float32 {
 
 func (g *game) animateBFG(v *tankView, s sim.BodyState, dt float32) {
 	pumped := v.bfg(g.clock).pumped()
-	if pumped == 0 || pumped == 1 {
+	if pumped == 0 || pumped == 1 || !g.effects.near(s.Pos, attention) {
 		v.pull = 0
 		return
 	}

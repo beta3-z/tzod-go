@@ -36,11 +36,14 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
 - On large screens the world is drawn with `worldDetail` pixels for a unit of the map (`canvas.detail`), texts and menus over it with
   one. Code that draws to `canvas.dst` itself multiplies by `canvas.scale()`. Military has two pixels for a unit (`DENSE`).
 - Themes of players (`own_theme.go`) may come from strangers: check size, frames and numbers before use, a mistake costs one picture.
+- Effects go through `effects.add` (`marks.go`): a short one further than `attention` from the screen is not made, a mark on the ground stays
+  and is not stepped. What makes many particles asks `effects.near` before its loop, but leaves its marks first. Lights go through
+  `effects.shine`, which adds their reach. Sounds and messages are never cut.
 - Marks of damage (`wear.go`) are only a picture, each client makes its own from events and health.
 - Waves (`waves.go`), light behind walls (`light.go`) and the own tank under leaves (`cover.go`) are drawn to their pictures before the frame starts.
   Leaves, also their edges on the cells around the wood, show the own tank, walls, water, crates, items and, fainter, turrets and mines: the wood must hide other tanks.
 - Draw the things of a map with `inOrder`: Go gives them in a random order, and things that overlap would flicker.
-- Ripples (`ripples.go`) are a grid of heights that only the client steps. Never draw a wave as a light shape: lift or push the grid, and
+- Ripples (`ripples.go`) are a grid of heights that only the client steps. It lies only around the screen (`game.sight`) and follows the camera. Never draw a wave as a light shape: lift or push the grid, and
   `water.kage` shades it and reflects lamps by its slopes. The calm swell is made there too: no moving texture lies on the water. All `imageSrcNAt` of Kage take positions of the image 0. The combs that answer a hit (`combs.go`) lie on those of the
   picture of the shield: `dome` and `comb` in its `.lua` are the numbers that `paint.py` draws it with.
 - `barrels` in the `.lua` of a gun is where its barrels leave the body: `recoil.go` slides what is in front of it under the rest.

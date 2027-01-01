@@ -2,6 +2,7 @@ package client
 
 import (
 	"fmt"
+	"image"
 	"maps"
 	"math"
 	"math/rand/v2"
@@ -47,22 +48,29 @@ type glow struct {
 
 type effects struct {
 	particles []particle
+	marks     []trace
 	glows     []glow
+	sight     image.Rectangle
+	batch     batch
+	clock     float64
+	tidyAt    float64
 }
 
 const maxParticles = 12000
 
 func (f *effects) add(p particle) {
-	if len(f.particles) >= maxParticles {
-		return
-	}
 	if p.dir == (sim.Vec2{}) {
 		p.dir = sim.Vec2{X: 1}
 	}
 	if p.frame == 0 {
 		p.frame = -1
 	}
-	f.particles = append(f.particles, p)
+	switch {
+	case p.stays():
+		f.leave(p)
+	case len(f.particles) < maxParticles && (p.rest > 0 || f.near(p.pos, attention)):
+		f.particles = append(f.particles, p)
+	}
 }
 
 var (
@@ -77,22 +85,38 @@ func (f *effects) light(pos sim.Vec2, radius, intensity, life float32) {
 }
 
 func (f *effects) lightOf(tone tint, pos sim.Vec2, radius, intensity, life float32) {
-	f.glows = append(f.glows, glow{pos: pos, radius: radius, intensity: intensity, life: life, tone: tone})
+	f.shine(glow{pos: pos, radius: radius, intensity: intensity, life: life, tone: tone})
+}
+
+func (f *effects) shine(g glow) {
+	reach := attention + g.radius
+	if g.beam {
+		reach += g.to.Sub(g.pos).Len()
+	}
+	if f.near(g.pos, reach) {
+		f.glows = append(f.glows, g)
+	}
 }
 
 func (f *effects) step(dt float32) {
+	f.stepMarks(dt)
 	for i := range f.particles {
 		p := &f.particles[i]
 		p.age += dt
 		v := p.vel
 		if part, landed := p.flight(); landed {
+			p.layer = layerGround
+			f.leave(*p)
 			continue
 		} else if p.slowing {
 			v = v.Mul(float32(math.Cos(float64(part * math.Pi / 2))))
 		}
 		p.pos = p.pos.Add(v.Mul(dt))
 	}
-	f.particles = slices.DeleteFunc(f.particles, func(p particle) bool { return p.age >= p.life })
+	f.particles = slices.DeleteFunc(f.particles, func(p particle) bool {
+		_, landed := p.flight()
+		return landed || p.age >= p.life
+	})
 	for i := range f.glows {
 		f.glows[i].age += dt
 	}
@@ -110,6 +134,9 @@ func (f *effects) smoke(pos, vel sim.Vec2, life float32) {
 }
 
 func (f *effects) spray(pos, normal sim.Vec2, sprite string, count int, angle, speed, spread, life, lifeSpread float32) {
+	if !f.near(pos, attention) {
+		return
+	}
 	from := normal.Angle() - angle
 	for range count {
 		dir := sim.Direction(from + rnd(2*angle))
@@ -120,12 +147,25 @@ func (f *effects) spray(pos, normal sim.Vec2, sprite string, count int, angle, s
 	}
 }
 
+func (f *effects) ring(pos sim.Vec2) {
+	if !f.near(pos, attention) {
+		return
+	}
+	for i := range 50 {
+		a := sim.Direction(2 * math.Pi * float32(i) / 50).Mul(25)
+		f.add(particle{pos: pos.Add(a), vel: a, sprite: "particle_1", life: 0.1 + rnd(0.5), layer: layerAir})
+	}
+}
+
 const shardLooks = 32
 
 func (g *game) shards(sprite string, pos sim.Vec2, count int, spread float32) {
 	rest := float32(0)
 	if s := g.assets.sprites[sprite]; s != nil {
 		rest = s.rest
+	}
+	if rest == 0 && !g.effects.near(pos, attention) {
+		return
 	}
 	for range count {
 		vel := sim.Vec2{X: rnd(100) - 50, Y: -rnd(100)}
@@ -150,9 +190,19 @@ func (p *particle) flight() (part float32, landed bool) {
 }
 
 func (f *effects) explosion(kind sim.Kind, pos sim.Vec2) {
-	if kind == sim.KindExplosionBig {
-		f.add(particle{pos: pos, dir: rndVec(1), sprite: "explosion_big", life: 0.72, layer: layerBlast})
+	big := kind == sim.KindExplosionBig
+	if big {
+		f.add(particle{pos: pos, dir: rndVec(1), sprite: "bigblast", life: 20, fade: true, layer: layerGround})
 		f.light(pos, 640, 1, 1.08)
+	} else {
+		f.add(particle{pos: pos, dir: rndVec(1), sprite: "smallblast", life: 8, fade: true, layer: layerGround})
+		f.light(pos, 350, 1, 0.48)
+	}
+	if !f.near(pos, attention) {
+		return
+	}
+	if big {
+		f.add(particle{pos: pos, dir: rndVec(1), sprite: "explosion_big", life: 0.72, layer: layerBlast})
 		for range 80 {
 			for range 2 {
 				f.add(particle{pos: pos.Add(rndVec(rnd(20))), vel: rndVec(180 + rnd(27)), sprite: "particle_1", life: 0.1 + rnd(0.6), layer: layerAir})
@@ -164,16 +214,13 @@ func (f *effects) explosion(kind sim.Kind, pos sim.Vec2) {
 			a = rndVec(rnd(48))
 			f.smoke(pos.Add(a), smokeSpeed.Add(a.Mul(0.5)), 0.5+rnd(1))
 		}
-		f.add(particle{pos: pos, dir: rndVec(1), sprite: "bigblast", life: 20, fade: true, layer: layerGround})
 		return
 	}
 	f.add(particle{pos: pos, dir: rndVec(1), sprite: "explosion_o", life: 0.32, layer: layerBlast})
-	f.light(pos, 350, 1, 0.48)
 	for range 28 {
 		f.add(particle{pos: pos, vel: rndVec(100), sprite: "particle_1", life: 0.1 + rnd(0.5), layer: layerAir})
 		f.smoke(pos.Add(rndVec(rnd(32))), smokeSpeed, 0.5+rnd(1))
 	}
-	f.add(particle{pos: pos, dir: rndVec(1), sprite: "smallblast", life: 8, fade: true, layer: layerGround})
 }
 
 var trailStep = map[sim.Kind]float32{
@@ -182,6 +229,9 @@ var trailStep = map[sim.Kind]float32{
 }
 
 func (f *effects) trail(v *shot, pos, dir sim.Vec2, speed float32) {
+	if !f.near(pos, attention) {
+		return
+	}
 	p := particle{pos: pos, dir: dir, layer: layerAir}
 	switch v.kind {
 	case sim.KindRocket:
@@ -252,7 +302,7 @@ func (g *game) lightRay(from, way sim.Vec2, boosted bool) {
 	parts := float32(math.Ceil(float64(way.Len() / apart)))
 	for i := range int(parts) {
 		at := from.Add(way.Mul((float32(i) + 0.5) / parts))
-		g.effects.glows = append(g.effects.glows, glow{pos: at, radius: 120, intensity: 0.45, life: 0.25, tone: tone, colorOnly: true})
+		g.effects.shine(glow{pos: at, radius: 120, intensity: 0.45, life: 0.25, tone: tone, colorOnly: true})
 	}
 }
 
@@ -356,7 +406,7 @@ func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 	g.stirWater(v, s, was)
 	v.last, v.lastDir = s.Pos, s.Dir
 
-	if hurt := max(0, s.Health/s.HealthMax); hurt < 0.4 {
+	if hurt := max(0, s.Health/s.HealthMax); hurt < 0.4 && g.effects.near(s.Pos, attention) {
 		for v.smoke += dt; v.smoke > 0; v.smoke -= 1 / (60 * (1 - hurt*2)) {
 			g.effects.smoke(s.Pos.Add(rndVec(rnd(24))), smokeSpeed, 0.5+rnd(1))
 		}
@@ -450,6 +500,9 @@ func (g *game) track(from, to sim.Vec2, left, depth float32) float32 {
 }
 
 func (g *game) ramJets(s sim.BodyState) {
+	if !g.effects.near(s.Pos, attention) {
+		return
+	}
 	gun := s.Dir.Rotate(sim.Direction(s.Aim))
 	jet := func(dir, from sim.Vec2, count int, width, speed float32, near, far string) {
 		for range count {
@@ -528,10 +581,7 @@ func (g *game) event(e sim.Event) {
 			sounds.play("pickup/b_start", e.Pos)
 		}
 	case sim.EventItemBack:
-		for i := range 50 {
-			a := sim.Direction(2 * math.Pi * float32(i) / 50).Mul(25)
-			f.add(particle{pos: e.Pos.Add(a), vel: a, sprite: "particle_1", life: 0.1 + rnd(0.5), layer: layerAir})
-		}
+		f.ring(e.Pos)
 		sounds.play("pickup/puRespawn", e.Pos)
 	case sim.EventItemGone:
 		if e.Kind == sim.KindBooster {
@@ -558,7 +608,7 @@ func (g *game) event(e sim.Event) {
 			g.say(g.assets.trf("%s destroyed %s", killer, victim))
 		}
 	case sim.EventShock:
-		f.glows = append(f.glows, glow{pos: e.Pos, to: e.Dir, radius: 100, intensity: 1, life: 0.2, beam: true, tone: blueLight})
+		f.shine(glow{pos: e.Pos, to: e.Dir, radius: 100, intensity: 1, life: 0.2, beam: true, tone: blueLight})
 	case sim.EventImpact:
 		if e.Value/60 > 10 {
 			sounds.play("vehicle/impact2", e.Pos)

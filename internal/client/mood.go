@@ -146,11 +146,14 @@ func (g *game) fury(kind sim.Kind, pos sim.Vec2) {
 	if big {
 		soot, embers, ring, reach, decal = 13, 46, 330, 40, "ember_bigblast"
 	}
-	if g.has("shock_ring") {
-		f.add(particle{pos: pos, sprite: "shock_ring", life: 0.34, size: 24, grow: ring, fade: true, layer: layerBlast})
-	}
 	if g.has(decal) {
 		f.add(particle{pos: pos, dir: rndVec(1), sprite: decal, life: 5, fade: true, layer: layerGround})
+	}
+	if !f.near(pos, attention) {
+		return
+	}
+	if g.has("shock_ring") {
+		f.add(particle{pos: pos, sprite: "shock_ring", life: 0.34, size: 24, grow: ring, fade: true, layer: layerBlast})
 	}
 	if g.has("particle_soot") {
 		for range soot {
@@ -170,7 +173,7 @@ func (g *game) fury(kind sim.Kind, pos sim.Vec2) {
 
 func (g *game) raiseDust(v *tankView, s sim.BodyState, moved float32) {
 	const step = 11
-	if !g.has("particle_dust") {
+	if !g.has("particle_dust") || !g.effects.near(s.Pos, attention) {
 		return
 	}
 	for v.dust += min(moved, 40); v.dust > step; v.dust -= step {

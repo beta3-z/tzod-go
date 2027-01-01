@@ -156,16 +156,18 @@ func (c *canvas) drawWaves(w *waves) {
 	c.dst.DrawImage(w.top, nil)
 }
 
+const shoreReach = 7
+
+func shoreDistance(water [2]int, p sim.Vec2) float32 {
+	left, top := float32(water[0]*block), float32(water[1]*block)
+	return sim.Vec2{X: fit(p.X, 0, left, left+block), Y: fit(p.Y, 0, top, top+block)}.Sub(p).Len()
+}
+
 func (g *game) inWater(p sim.Vec2) bool {
-	const shoreReach = 7
 	at := blockAt(p)
 	for y := at[1] - 1; y <= at[1]+1; y++ {
 		for x := at[0] - 1; x <= at[0]+1; x++ {
-			if !g.water[[2]int{x, y}] {
-				continue
-			}
-			near := sim.Vec2{X: fit(p.X, 0, float32(x*block), float32((x+1)*block)), Y: fit(p.Y, 0, float32(y*block), float32((y+1)*block))}
-			if near.Sub(p).Len() < shoreReach {
+			if water := [2]int{x, y}; g.water[water] && shoreDistance(water, p) < shoreReach {
 				return true
 			}
 		}
@@ -175,7 +177,7 @@ func (g *game) inWater(p sim.Vec2) bool {
 
 func (g *game) stirWater(v *tankView, s sim.BodyState, was sim.Vec2) {
 	const most = 40
-	if !g.has("water_wet") || len(g.water) == 0 || v.lastDir == (sim.Vec2{}) {
+	if !g.has("water_wet") || len(g.water) == 0 || !g.effects.near(s.Pos, attention) || v.lastDir == (sim.Vec2{}) {
 		return
 	}
 	weight := trackDepth(sim.GroundLoad(g.players[s.PlayerID].Class, s.Weapon))

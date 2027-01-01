@@ -507,7 +507,7 @@ func (g *game) step() {
 	g.animateShots()
 	g.animatePredictedShots()
 	g.effects.step(dt)
-	g.pool.step()
+	g.stepPool()
 	g.stepDrops(dt)
 	g.shake = max(0, g.shake-dt)
 

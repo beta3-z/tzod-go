@@ -16,7 +16,9 @@ const (
 	rippleStretch = 0.4
 	rippleDamp    = 0.976
 	rippleEnd     = 0.006
-	largestPool   = 1 << 21
+	cellsInBlock  = block / poolCell
+	poolMargin    = 8
+	poolSpare     = 4
 	blastPace     = 9.6
 	blastPower    = 0.34
 	blastStart    = 26
@@ -25,6 +27,7 @@ const (
 
 type pool struct {
 	blocks        int
+	lake, window  image.Rectangle
 	left, top     int
 	width, height int
 	wet           []bool
@@ -41,30 +44,79 @@ type blast struct {
 
 func (g *game) fillPool() {
 	p := &g.pool
-	if p.blocks == len(g.water) {
+	if p.blocks != len(g.water) {
+		p.lake = image.Rectangle{}
+		for at := range g.water {
+			p.lake = p.lake.Union(image.Rect(at[0]-1, at[1]-1, at[0]+2, at[1]+2))
+		}
+	} else if g.blocksAround(poolSpare).Intersect(p.lake).In(p.window) {
 		return
 	}
-	const perBlock = block / poolCell
-	area := image.Rectangle{}
-	for at := range g.water {
-		area = area.Union(image.Rect(at[0]-1, at[1]-1, at[0]+2, at[1]+2))
-	}
-	*p = pool{
-		blocks: len(g.water), left: area.Min.X * perBlock, top: area.Min.Y * perBlock,
-		width: area.Dx() * perBlock, height: area.Dy() * perBlock, pixels: p.pixels,
-	}
-	if p.width*p.height > largestPool {
-		p.width, p.height = 0, 0
-		return
-	}
+	old := *p
+	p.blocks, p.window = len(g.water), g.blocksAround(poolMargin).Intersect(p.lake)
+	p.left, p.top = p.window.Min.X*cellsInBlock, p.window.Min.Y*cellsInBlock
+	p.width, p.height = p.window.Dx()*cellsInBlock, p.window.Dy()*cellsInBlock
 	p.wet = make([]bool, p.width*p.height)
 	p.level, p.speed = make([]float32, len(p.wet)), make([]float32, len(p.wet))
-	for y := range p.height {
-		for x := range p.width {
-			center := sim.Vec2{X: (float32(p.left+x) + 0.5) * poolCell, Y: (float32(p.top+y) + 0.5) * poolCell}
-			p.wet[y*p.width+x] = g.inWater(center)
+	p.awake = image.Rectangle{}
+	if p.window.Empty() {
+		p.blasts = nil
+		return
+	}
+	g.flood()
+	p.keepWaves(&old)
+}
+
+func (g *game) blocksAround(margin int) image.Rectangle {
+	sight := g.effects.sight
+	if sight.Empty() {
+		corner := image.Pt(int(g.camera.X)-viewHeight, int(g.camera.Y)-viewHeight/2)
+		sight = image.Rectangle{Min: corner, Max: corner.Add(image.Pt(2*viewHeight, viewHeight))}
+	}
+	from := blockAt(sim.Vec2{X: float32(sight.Min.X), Y: float32(sight.Min.Y)})
+	to := blockAt(sim.Vec2{X: float32(sight.Max.X), Y: float32(sight.Max.Y)})
+	return image.Rect(from[0], from[1], to[0]+1, to[1]+1).Inset(-margin)
+}
+
+func (g *game) flood() {
+	const beach = (shoreReach + poolCell) / poolCell
+	p := &g.pool
+	inner := image.Rect(1, 1, p.width-1, p.height-1)
+	var stamp []image.Point
+	for y := -beach; y < cellsInBlock+beach; y++ {
+		for x := -beach; x < cellsInBlock+beach; x++ {
+			if shoreDistance([2]int{}, sim.Vec2{X: (float32(x) + 0.5) * poolCell, Y: (float32(y) + 0.5) * poolCell}) < shoreReach {
+				stamp = append(stamp, image.Pt(x, y))
+			}
 		}
 	}
+	around := p.window.Inset(-1)
+	for y := around.Min.Y; y < around.Max.Y; y++ {
+		for x := around.Min.X; x < around.Max.X; x++ {
+			if !g.water[[2]int{x, y}] {
+				continue
+			}
+			corner := image.Pt(x*cellsInBlock-p.left, y*cellsInBlock-p.top)
+			for _, cell := range stamp {
+				if at := corner.Add(cell); at.In(inner) {
+					p.wet[at.Y*p.width+at.X] = true
+				}
+			}
+		}
+	}
+}
+
+func (p *pool) keepWaves(old *pool) {
+	shift := image.Pt(old.left-p.left, old.top-p.top)
+	kept := old.awake.Add(shift).Intersect(image.Rect(1, 1, p.width-1, p.height-1))
+	for y := kept.Min.Y; y < kept.Max.Y; y++ {
+		for x := kept.Min.X; x < kept.Max.X; x++ {
+			if i, was := y*p.width+x, (y-shift.Y)*old.width+x-shift.X; p.wet[i] {
+				p.level[i], p.speed[i] = old.level[was], old.speed[was]
+			}
+		}
+	}
+	p.awake = kept
 }
 
 func (g *game) ready() bool {
@@ -74,6 +126,14 @@ func (g *game) ready() bool {
 	g.fillPool()
 	return g.pool.width > 0
 }
+
+func (g *game) stepPool() {
+	if g.pool.busy() && g.ready() {
+		g.pool.step()
+	}
+}
+
+func (p *pool) busy() bool { return !p.awake.Empty() || len(p.blasts) > 0 }
 
 func (p *pool) lift(at sim.Vec2, radius, height float32) {
 	x0, y0 := at.X/poolCell-float32(p.left)-0.5, at.Y/poolCell-float32(p.top)-0.5

@@ -185,8 +185,11 @@ func (g *game) drawShield(c *canvas, s sim.BodyState) {
 }
 
 func (g *game) shieldHit(e sim.Event) {
-	look, v := g.assets.sprites["shield"], g.tanks[e.ID]
+	look, v, near := g.assets.sprites["shield"], g.tanks[e.ID], g.effects.near(e.Pos, attention)
 	if look == nil || look.dome == nil || v == nil {
+		if !near {
+			return
+		}
 		side := e.Dir.Perp()
 		for i := range 7 {
 			for _, k := range [2]float32{-2, 2} {
@@ -196,6 +199,9 @@ func (g *game) shieldHit(e sim.Event) {
 		return
 	}
 	v.strikeShield(v.drawn, e.Dir, e.Value, g.clock)
+	if !near {
+		return
+	}
 	at := v.drawn.Pos.Add(e.Dir.Mul(look.dome.reach))
 	for range 5 + int(min(9, e.Value/6)) {
 		way := e.Dir.Rotate(sim.Direction(rnd(2.6) - 1.3))

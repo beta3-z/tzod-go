@@ -121,13 +121,80 @@ func TestHeavyTanksStirMore(t *testing.T) {
 	}
 }
 
-func TestHugeLakeHasNoRipples(t *testing.T) {
+func TestWavesWorkOnAMapOfAnySize(t *testing.T) {
 	g := wetGame(t)
-	g.water[[2]int{400, 400}] = true
-	g.burstWater(cell(4, 4), 60, 10)
-	g.pool.step()
-	if g.ready() || len(g.pool.level) != 0 {
-		t.Errorf("%d cells for a huge lake", len(g.pool.level))
+	for at := range g.water {
+		g.water[[2]int{at[0] + 400, at[1] + 400}] = true
+	}
+	for _, at := range []int{4, 404} {
+		g.camera = cell(at, at)
+		if g.ready(); len(g.pool.level) > 1<<20 {
+			t.Errorf("%d cells", len(g.pool.level))
+		}
+		g.pool.lift(cell(at, at), 10, 0.3)
+		if !g.pool.stirred(cell(at, at)) {
+			t.Errorf("no waves at %d", at)
+		}
+	}
+	for i, wet := range g.pool.wet {
+		x, y := i%g.pool.width, i/g.pool.width
+		p := sim.Vec2{X: (float32(g.pool.left+x) + 0.5) * poolCell, Y: (float32(g.pool.top+y) + 0.5) * poolCell}
+		if wet != g.inWater(p) {
+			t.Fatalf("%v is wet: %v", p, wet)
+		}
+	}
+}
+
+func TestWavesStayWhenTheCameraMoves(t *testing.T) {
+	g := walledGame(t)
+	g.water, g.assets.sprites = map[[2]int]bool{}, sprites{"water_wet": {}}
+	for y := range 60 {
+		for x := range 200 {
+			g.water[[2]int{x, y}] = true
+		}
+	}
+	g.camera = cell(50, 30)
+	g.ready()
+	g.pool.lift(cell(60, 30), 10, 0.3)
+	g.stepPool()
+	before, energy := g.pool.left, g.pool.energy()
+	g.camera = cell(70, 30)
+	g.ready()
+	if g.pool.left == before {
+		t.Fatal("the grid does not follow the camera")
+	}
+	if !g.pool.stirred(cell(60, 30)) || abs(float32(g.pool.energy()/energy-1)) > 0.01 {
+		t.Errorf("energy %v after %v", g.pool.energy(), energy)
+	}
+	at := &g.pool.level[0]
+	g.camera = cell(71, 30)
+	if g.ready(); at != &g.pool.level[0] {
+		t.Error("a small move makes the grid again")
+	}
+	g.water = map[[2]int]bool{{900, 900}: true}
+	g.pool.blasts = []blast{{at: cell(60, 30), reach: 100}}
+	g.stepPool()
+	if g.ready() || g.pool.busy() {
+		t.Error("waves without water in sight are not forgotten")
+	}
+	g.camera = cell(900, 900)
+	if !g.ready() {
+		t.Error("no waves after the camera comes to the water")
+	}
+}
+
+func BenchmarkPoolFollowsTheCamera(b *testing.B) {
+	g := walledGame(b)
+	g.assets.sprites = sprites{"water_wet": {}}
+	g.water = map[[2]int]bool{}
+	for y := range 130 {
+		for x := range 194 {
+			g.water[[2]int{x, y}] = true
+		}
+	}
+	for i := 0; b.Loop(); i++ {
+		g.camera = cell(60+i%2*60, 60)
+		g.fillPool()
 	}
 }
 
@@ -140,11 +207,48 @@ func BenchmarkRipples(b *testing.B) {
 			g.water[[2]int{x, y}] = true
 		}
 	}
+	g.camera = cell(21, 12)
 	g.fillPool()
 	p := &g.pool
 	for b.Loop() {
 		p.lift(cell(3, 3), 10, 0.2)
 		p.lift(cell(40, 21), 10, 0.2)
 		p.step()
+	}
+}
+
+func TestABlastGoesOnWhenTheCameraMoves(t *testing.T) {
+	reach := func(moves bool) (front float32, energy float64) {
+		g := walledGame(t)
+		g.water, g.assets.sprites = map[[2]int]bool{}, sprites{"water_wet": {}, "water_drop": {}}
+		for y := range 60 {
+			for x := range 200 {
+				g.water[[2]int{x, y}] = true
+			}
+		}
+		g.camera = cell(60, 30)
+		g.burstWater(cell(66, 30), 115, 0)
+		for range 3 {
+			g.stepPool()
+		}
+		left := g.pool.left
+		if moves {
+			g.camera = cell(72, 30)
+		}
+		for range 9 {
+			g.stepPool()
+		}
+		if moved := g.pool.left != left; moved != moves {
+			t.Fatalf("the grid has moved: %v", moved)
+		}
+		if len(g.pool.blasts) != 1 {
+			t.Fatalf("%d blasts", len(g.pool.blasts))
+		}
+		return g.pool.blasts[0].front, g.pool.energy()
+	}
+	front, energy := reach(false)
+	movedFront, movedEnergy := reach(true)
+	if front != movedFront || movedEnergy < energy*0.99 || movedEnergy > energy*1.01 {
+		t.Errorf("the wave is at %v with energy %v, without the camera at %v with %v", movedFront, movedEnergy, front, energy)
 	}
 }

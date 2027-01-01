@@ -336,13 +336,13 @@ func TestBrokenCrateGivesSplinters(t *testing.T) {
 	for range 30 {
 		g.effects.step(1. / 60)
 	}
-	i := slices.IndexFunc(g.effects.particles, func(p particle) bool { return p.sprite == "particle_wood" })
+	i := slices.IndexFunc(g.effects.marks, func(t trace) bool { return t.sprite == "particle_wood" })
 	if i < 0 {
 		t.Fatal("splinters do not stay on the floor")
 	}
-	before := g.effects.particles[i].pos
+	before := g.effects.marks[i].pos
 	g.effects.step(1. / 60)
-	if _, landed := g.effects.particles[i].flight(); !landed || g.effects.particles[i].pos != before {
+	if _, landed := g.effects.marks[i].flight(); !landed || g.effects.marks[i].pos != before || count("particle_wood") != 0 {
 		t.Error("a splinter still moves")
 	}
 }

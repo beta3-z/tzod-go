@@ -62,6 +62,8 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 	c := &canvas{dst: screen, sprites: g.assets.sprites, detail: detail}
 	size := c.size()
 	c.origin = g.detailedView(size.X, size.Y, detail)
+	corner := image.Pt(int(c.origin.X), int(c.origin.Y))
+	g.effects.sight = image.Rectangle{Min: corner, Max: corner.Add(size)}
 	g.prepareLight(size.X, size.Y, c.origin)
 	g.prepareRelief(size, c.origin, detail)
 	g.prepareWear(c)
@@ -525,46 +527,6 @@ func (g *game) drawProjectile(c *canvas, p protocol.Projectile) {
 		return
 	}
 	c.sprite(name, frame, opaque, p.Pos, dir)
-}
-
-func (f *effects) draw(c *canvas, l layer) {
-	for i := range f.particles {
-		p := &f.particles[i]
-		_, landed := p.flight()
-		at := p.layer
-		if landed {
-			at = layerGround
-		}
-		if at != l || p.age < 0 || !c.visible(p.pos, 128) {
-			continue
-		}
-		s := c.sprites.get(p.sprite)
-		state := p.age / p.life
-		tone := opaque
-		if p.fade {
-			tone = fade((1 - state) * (1 - p.faint))
-		}
-		turned := p.age
-		if landed {
-			turned = p.life - p.rest
-			tone = fade(min(1, (p.life-p.age)/p.rest*3))
-		}
-		frame := p.frame
-		if frame < 0 {
-			frame = int(float32(len(s.frames)) * state)
-		}
-		dir := p.dir
-		if p.spin != 0 {
-			dir = dir.Rotate(sim.Direction(p.spin * turned))
-		}
-		w, h := s.width, s.height
-		if p.size > 0 {
-			side := p.size + p.grow*(1-(1-state)*(1-state))
-			w, h = side, side
-		}
-		h *= 1 + p.widen
-		c.sized(s, frame, tone, p.pos, dir, w, h)
-	}
 }
 
 func (g *game) drawLabels(c *canvas, s sim.BodyState) {

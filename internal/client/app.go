@@ -818,7 +818,7 @@ func savePicture(img *ebiten.Image, file string) error {
 func (a *app) drawDebug(screen *ebiten.Image) {
 	g := a.game
 	text := fmt.Sprintf("fps %.0f  tps %.0f  delay %.1f ticks  unconfirmed %d  particles %d  correction %.1f",
-		ebiten.ActualFPS(), ebiten.ActualTPS(), float64(g.latest)-g.tick, len(g.pending), len(g.effects.particles), g.slip.Len())
+		ebiten.ActualFPS(), ebiten.ActualTPS(), float64(g.latest)-g.tick, len(g.pending), len(g.effects.particles)+len(g.effects.marks), g.slip.Len())
 	drawText(screen, a.assets.sprites.get("font_small"), text, 8, float32(screen.Bounds().Dy())-20, alignLeft, tint{1, 1, 0.4, 1})
 }
 
