@@ -740,30 +740,79 @@ def crates(p):
     crate_art(False).save("crate01", .8)
     crate_art(True).save("crate02")
 
-    def broken(i, stage):
-        t = Art(None, 32, 32)
-        gaps = (((-5.4, -.4, 4, 11.4),), ((-5.4, -.4, -11.4, 11.4), (5.2, 10.4, 1, 11.4)),
-                ((-5.4, -.4, -11.4, 11.4), (5.2, 10.4, -11.4, 5), (-11, -5.8, 0, 11.4), (0, 5, -11.4, -5)))[i]
-        for y0, y1, x0, x1 in gaps:
-            mask = t.box(x0, y0, x1, y1, False)
-            xx, yy = grid(*t.a.shape)
-            teeth = np.interp(yy[:, 0] / FINE, np.linspace(y0, y1, 7), random.uniform(0, 3.4, 7))[:, None]
-            if x0 > -11:
-                mask &= xx / FINE > x0 + teeth
-            if x1 < 11:
-                mask &= xx / FINE < x1 - teeth
-            t.fill(mask, "15100b")
-        whole = t.a.astype(float)
-        deep = np.clip(blur(1 - whole, FINE * 1.2) * 1.5, 0, 1)
-        c = np.array([16, 12, 8]) + (deep * whole)[..., None] * np.array([46, 32, 18])
-        rim = np.clip(blur(whole, FINE * .3) * 2, 0, 1) * (1 - whole)
-        c = np.where(whole[..., None] > 0, c, np.array([188, 150, 96.]))
-        a = np.maximum(whole, rim * .8)
+    cells("crate_wear", 3, 1, 32, 32, broken_crate())
+    describe("crate_wear", xframes=3)
+
+
+def crate_floor():
+    t = Art(None, 32, 32)
+    for i in range(5):
+        t.solid(t.box(-12 + i * 4.8, -12, -12 + (i + 1) * 4.8 - .35, 12, False), paint("crate") * random.uniform(.8, 1.05), bevel=.5)
+    for _ in range(9):
+        x, y, turn, long = *random.uniform(-10, 10, 2), random.uniform(-.7, .7), random.uniform(1.6, 3.6)
+        ux, uy = np.cos(turn) * long, np.sin(turn) * long
+        t.solid(t.poly([(x - ux, y - uy), (x - uy * .25, y + .7), (x + ux, y + uy), (x + uy * .25, y - .6)], False),
+                paint("crate") * random.uniform(1.25, 1.6), bevel=.4)
+    bright, _ = lit(blur(t.up, 1.4), FINE * .42)
+    return t.c * (.3 + .7 * bright)[..., None]
+
+
+def broken_crate():
+    t = Art(None, 32, 32)
+    x, y = (v / FINE for v in grid(*t.a.shape))
+    along, across = (x + y) / 2 ** .5, (y - x) / 2 ** .5
+    beam = np.abs(across) < 4.9
+    inside = t.box(-11.4, -11.4, 11.4, 11.4, False)
+    floor = crate_floor()
+
+    def torn(where, teeth=9, reach=3.4):
+        at = np.linspace(-16, 16, 32 * teeth // 5)
+        long = random.uniform(0, 1, len(at)) ** 1.6 * reach
+        long[::2] *= .25
+        return np.interp(where, at, long)
+
+    row = 32 / 6
+    planks_ends = [(torn(y), torn(y)) for _ in range(6)]
+    beam_ends = torn(across, 5, 7), torn(across, 5, 7)
+
+    def hole(gaps, snapped):
+        mask = np.zeros_like(beam)
+        for i, x0, x1 in gaps:
+            left, right = planks_ends[i]
+            mask |= (y > -16 + i * row) & (y < -16 + (i + 1) * row) & (x > x0 + left) & (x < x1 - right)
+        if snapped:
+            return mask & (~beam | (along > snapped[0] + beam_ends[0]) & (along < snapped[1] - beam_ends[1])) & inside
+        return mask & ~beam & inside
+
+    stages = [([(1, 4, 13), (2, 1, 13)], None),
+              ([(1, -2, 13), (2, -1, 13), (4, -13, 1)], None),
+              ([(1, -4, 13), (2, -9, 13), (3, -13, 9), (4, -13, 3)], (-7.5, 6.5))]
+    splits = [(1.6, 4.5, 1.3), (-9, -4, 7.6), (-7.5, -2.5, 4.2), (3, 8, -8.8), (-6, 0, 9)]
+
+    def frame(i, _):
+        gone = hole(*stages[i])
+        open_sky = gone.astype(float)
+        step = int(FINE * 2.2)
+        lit_floor = blur(np.pad(open_sky, step)[:-2 * step, :-2 * step], FINE * .5)
+        depth = np.clip(blur(open_sky, FINE * .9) * 1.5 - .45, 0, 1)
+        c = floor * (.26 + .5 * lit_floor + .12 * depth)[..., None]
+        near = np.clip(blur(open_sky, FINE * .22) * 2.4, 0, 1) * ~gone * inside
+        ends = np.clip(blur(np.abs(np.gradient(open_sky, axis=1)), FINE * .3) * FINE * 1.6, 0, 1)
+        rim = near * np.maximum(ends, .25)
+        c = np.where(gone[..., None], c, rgb("d2aa70"))
+        a = np.maximum(open_sky, rim * .85)
+        for x0, x1, y0 in splits[:1 + 2 * i]:
+            part = np.clip((x - x0) / (x1 - x0), 0, 1)
+            thin = .34 * np.sin(part * np.pi) ** .6
+            crack = (np.abs(y - y0 - .35 * np.sin(x * 1.9 + y0)) < thin) & ~gone & ~beam & inside
+            c[crack], a[crack] = (30, 21, 13), .85
+        if i == 1:
+            crack = (np.abs(along - 1 - 1.3 * np.sin(across * 2.3) - .5 * np.sin(across * 5.1)) < .3) & beam & inside
+            c[crack], a[crack] = (30, 21, 13), .85
         small = reduced(a)
         return reduced(c * a[..., None]) / np.maximum(small, 1e-4)[..., None], small
 
-    cells("crate_wear", 3, 1, 32, 32, broken)
-    describe("crate_wear", xframes=3)
+    return frame
 
 
 def water(p):
