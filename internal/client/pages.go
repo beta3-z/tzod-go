@@ -643,6 +643,7 @@ func (s *shell) screenTab(r rect) {
 		y += 44
 	}
 	yes(s.tr("Full screen"), ebiten.IsFullscreen(), func() { s.a.stepFullScreen(true) })
+	yes(s.tr("High detail"), set.Detail, func() { set.Detail = !set.Detail })
 	yes(s.tr("Names over tanks"), set.Names, func() {
 		set.Names = !set.Names
 		s.a.applySettings()

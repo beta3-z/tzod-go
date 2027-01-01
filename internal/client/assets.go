@@ -23,6 +23,7 @@ type sprite struct {
 	rate, pause   float32
 	rest          float32
 	pulse         float32
+	seated        float32
 	smooth        bool
 	shadow        bool
 }
@@ -126,6 +127,7 @@ func cutSprite(img *ebiten.Image, meta map[string]string) *sprite {
 		pivot:    sim.Vec2{X: number("xpivot", w/2) * scaleX, Y: number("ypivot", h/2) * scaleY},
 		leadChar: ' ', smooth: meta["magfilter"] == "true", shadow: meta["shadow"] == "true",
 		rest: max(0, min(10, number("rest", 0))), rate: number("rate", 0), pause: max(0, number("pause", 0)), pulse: max(0, min(0.5, number("pulse", 0))),
+		seated: max(0.2, min(2, number("seated", 1))),
 	}
 	if c := meta["leadchar"]; c != "" {
 		s.leadChar = int(c[0])

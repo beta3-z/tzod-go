@@ -34,6 +34,8 @@ type tankView struct {
 	shotAt       float64
 	shotOffset   float32
 	shots        int
+	shotBy       sim.Kind
+	shotBoosted  bool
 	health       float32
 	wear         wear
 	engine       *voice

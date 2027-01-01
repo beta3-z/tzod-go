@@ -622,6 +622,14 @@ func (g *game) shoot(e sim.Event) {
 		return
 	}
 	v.shotAt, v.shots, v.shotOffset = g.clock, int(e.Value), 0
+	v.shotBy, v.shotBoosted = e.Kind, e.Flag
+	if e.Kind == sim.KindRockets {
+		slot := v.shots
+		if e.Flag {
+			slot = rand.IntN(launcherSlots)
+		}
+		g.backBlast(v, slot)
+	}
 	switch {
 	case e.Kind == sim.KindAutoCannon && !e.Flag:
 		v.shotOffset = 9

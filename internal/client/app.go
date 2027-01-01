@@ -48,6 +48,7 @@ type assets struct {
 	light         int
 	lightMap      lightMap
 	cover         cover
+	hints         hints
 	maps          []string
 	ownMaps       []string
 	draft         *server.MapFile
@@ -99,41 +100,44 @@ type Options struct {
 }
 
 type app struct {
-	opt       Options
-	set       settings
-	full      fullScreen
-	screenKey screenKey
-	assets    *assets
-	link      *link
-	game      *game
-	menu      page
-	shell     shell
-	home      page
-	tiers     []tier
-	mission   *campaignGame
-	won       bool
-	editor    *editor
-	notice    string
-	size      [2]int
-	chat      *string
-	lightsOff bool
-	mouseSeen bool
-	aim       aim
-	final     *ebiten.Image
-	demo      sim.Control
-	ticks     int
-	shot      bool
-	quit      bool
-	debug     bool
-	server    string
-	retries   int
-	lostAt    time.Time
-	wanted    *protocol.Welcome
-	waiting   bool
-	passwords map[string]string
-	lock      string
-	lobby     *lobbyState
-	pass      pass
+	opt         Options
+	set         settings
+	full        fullScreen
+	screenKey   screenKey
+	assets      *assets
+	link        *link
+	game        *game
+	menu        page
+	shell       shell
+	home        page
+	tiers       []tier
+	mission     *campaignGame
+	won         bool
+	editor      *editor
+	notice      string
+	size        [2]int
+	chat        *string
+	lightsOff   bool
+	mouseSeen   bool
+	aim         aim
+	final       *ebiten.Image
+	world       *ebiten.Image
+	sharp       bool
+	finalHeight int
+	demo        sim.Control
+	ticks       int
+	shot        bool
+	quit        bool
+	debug       bool
+	server      string
+	retries     int
+	lostAt      time.Time
+	wanted      *protocol.Welcome
+	waiting     bool
+	passwords   map[string]string
+	lock        string
+	lobby       *lobbyState
+	pass        pass
 }
 
 func Run(opt Options) error {
@@ -696,11 +700,16 @@ func (a *app) demoControls() sim.Control {
 
 func (a *app) Draw(screen *ebiten.Image) {
 	size := screen.Bounds().Size()
+	a.sharp = false
 	switch {
 	case a.editing():
 		a.editor.drawTo(screen)
 	case a.game != nil:
-		a.game.draw(screen)
+		if a.sharp = a.wantsDetail(); a.sharp {
+			a.drawWorld(size.X*worldDetail, size.Y*worldDetail)
+		} else {
+			a.game.draw(screen)
+		}
 		a.game.drawHUD(screen, a.menu == nil && a.keys().held(actScores))
 		if a.debug {
 			a.drawDebug(screen)
@@ -733,14 +742,43 @@ func (a *app) Draw(screen *ebiten.Image) {
 	}
 	if a.opt.Shot != "" && !a.shot && a.ticks >= int(a.opt.ShotAt.Seconds()*sim.TickRate) {
 		a.shot = true
-		if err := savePicture(screen, a.opt.Shot); err != nil {
+		if err := savePicture(a.wholePicture(screen), a.opt.Shot); err != nil {
 			slog.Error("picture is not saved", "err", err)
 		}
 	}
 }
 
+const worldDetail = 2
+
+func (a *app) wantsDetail() bool {
+	const enough = 1.15
+	return a.set.Detail && float64(a.finalHeight) > viewHeight*enough
+}
+
+func (a *app) drawWorld(width, height int) {
+	if a.world == nil || a.world.Bounds().Dx() != width || a.world.Bounds().Dy() != height {
+		if a.world != nil {
+			a.world.Deallocate()
+		}
+		a.world = ebiten.NewImage(width, height)
+	}
+	a.game.drawDetailed(a.world, worldDetail)
+}
+
+func (a *app) wholePicture(screen *ebiten.Image) *ebiten.Image {
+	if a.game == nil || !a.sharp {
+		return screen
+	}
+	img := ebiten.NewImageFromImage(a.world)
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Scale(worldDetail, worldDetail)
+	img.DrawImage(screen, op)
+	return img
+}
+
 func (a *app) DrawFinalScreen(screen ebiten.FinalScreen, picture *ebiten.Image, place ebiten.GeoM) {
-	if !a.aiming() {
+	a.finalHeight = screen.Bounds().Dy()
+	if !a.aiming() && !a.sharp {
 		ebiten.DefaultDrawFinalScreen(screen, picture, place)
 		return
 	}
@@ -749,9 +787,17 @@ func (a *app) DrawFinalScreen(screen ebiten.FinalScreen, picture *ebiten.Image, 
 		a.final = ebiten.NewImage(size.X, size.Y)
 	}
 	a.final.Clear()
+	if a.sharp {
+		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+		op.GeoM.Scale(1./worldDetail, 1./worldDetail)
+		op.GeoM.Concat(place)
+		a.final.DrawImage(a.world, op)
+	}
 	ebiten.DefaultDrawFinalScreen(a.final, picture, place)
 	x, y := place.Apply(a.aimPoint())
-	a.aim.draw(a.final, float32(x), float32(y), float32(place.Element(0, 0)), a.game.alive && a.game.own.Weapon != 0)
+	if a.aiming() {
+		a.aim.draw(a.final, float32(x), float32(y), float32(place.Element(0, 0)), a.game.alive && a.game.own.Weapon != 0)
+	}
 	screen.DrawImage(a.final, &ebiten.DrawImageOptions{Blend: ebiten.BlendCopy})
 }
 

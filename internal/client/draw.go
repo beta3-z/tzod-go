@@ -29,10 +29,15 @@ type canvas struct {
 	dst     *ebiten.Image
 	sprites sprites
 	origin  sim.Vec2
+	detail  int
 }
 
+func (c *canvas) scale() float64 { return float64(max(1, c.detail)) }
+
+func (c *canvas) size() image.Point { return c.dst.Bounds().Size().Div(max(1, c.detail)) }
+
 func (c *canvas) visible(p sim.Vec2, margin float32) bool {
-	size := c.dst.Bounds().Size()
+	size := c.size()
 	p = p.Sub(c.origin)
 	return p.X > -margin && p.Y > -margin && p.X < float32(size.X)+margin && p.Y < float32(size.Y)+margin
 }
@@ -59,11 +64,21 @@ func (c *canvas) sized(s *sprite, frame int, tone tint, pos, dir sim.Vec2, width
 	op.GeoM.SetElement(1, 1, float64(sy*dir.X))
 	op.GeoM.SetElement(0, 2, float64(pos.X-px*dir.X+py*dir.Y))
 	op.GeoM.SetElement(1, 2, float64(pos.Y-px*dir.Y-py*dir.X))
+	op.GeoM.Scale(c.scale(), c.scale())
 	op.ColorScale.Scale(tone.r, tone.g, tone.b, tone.a)
-	if s.smooth || dir.X*dir.Y != 0 {
-		op.Filter = ebiten.FilterLinear
-	}
+	op.Filter = filterFor(s, float64(sx)*c.scale(), dir.X*dir.Y != 0)
 	c.dst.DrawImage(img, op)
+}
+
+func filterFor(s *sprite, enlarged float64, turned bool) ebiten.Filter {
+	whole := enlarged >= 1 && enlarged == math.Trunc(enlarged)
+	switch {
+	case s.smooth || enlarged < 1 || turned && enlarged == 1:
+		return ebiten.FilterLinear
+	case turned || !whole:
+		return ebiten.FilterPixelated
+	}
+	return ebiten.FilterNearest
 }
 
 func (c *canvas) indicator(name string, pos sim.Vec2, value float32) {
@@ -76,6 +91,7 @@ func (c *canvas) indicator(name string, pos sim.Vec2, value float32) {
 	op := &ebiten.DrawImageOptions{}
 	p := pos.Sub(c.origin).Sub(s.pivot)
 	op.GeoM.Translate(math.Round(float64(p.X)), math.Round(float64(p.Y)))
+	op.GeoM.Scale(c.scale(), c.scale())
 	c.dst.DrawImage(img, op)
 }
 
@@ -90,6 +106,7 @@ func (c *canvas) magazine(name string, pos sim.Vec2, left float32) {
 	for i := range rounds {
 		op := &ebiten.DrawImageOptions{}
 		op.GeoM.Translate(math.Round(float64(corner.X))+float64(i/barrels*step), math.Round(float64(corner.Y))+float64(i%barrels*step))
+		op.GeoM.Scale(c.scale(), c.scale())
 		if i >= full {
 			op.ColorScale.ScaleAlpha(0.25)
 		}
@@ -107,22 +124,24 @@ func subImageLeft(img *ebiten.Image, part float32) *ebiten.Image {
 }
 
 func (c *canvas) tile(name string, left, top, right, bottom float32) {
-	img := c.sprites.get(name).frames[0]
-	size := img.Bounds().Size()
-	view := c.dst.Bounds().Size()
+	s, k := c.sprites.get(name), c.scale()
+	img := s.frames[0]
+	view := c.size()
 	x0, y0 := max(left, c.origin.X), max(top, c.origin.Y)
 	x1, y1 := min(right, c.origin.X+float32(view.X)), min(bottom, c.origin.Y+float32(view.Y))
 	if x0 >= x1 || y0 >= y1 {
 		return
 	}
 	area := c.dst.SubImage(image.Rect(
-		int(math.Ceil(float64(x0-c.origin.X))), int(math.Ceil(float64(y0-c.origin.Y))),
-		int(math.Ceil(float64(x1-c.origin.X))), int(math.Ceil(float64(y1-c.origin.Y))))).(*ebiten.Image)
-	w, h := float64(size.X), float64(size.Y)
+		int(math.Ceil(float64(x0-c.origin.X)*k)), int(math.Ceil(float64(y0-c.origin.Y)*k)),
+		int(math.Ceil(float64(x1-c.origin.X)*k)), int(math.Ceil(float64(y1-c.origin.Y)*k)))).(*ebiten.Image)
+	w, h := float64(s.width), float64(s.height)
+	enlarged := w / float64(img.Bounds().Dx()) * k
 	for y := math.Floor(float64(y0)/h) * h; y < float64(y1); y += h {
 		for x := math.Floor(float64(x0)/w) * w; x < float64(x1); x += w {
-			op := &ebiten.DrawImageOptions{}
-			op.GeoM.Translate(x-float64(c.origin.X), y-float64(c.origin.Y))
+			op := &ebiten.DrawImageOptions{Filter: filterFor(s, enlarged, false)}
+			op.GeoM.Scale(enlarged, enlarged)
+			op.GeoM.Translate((x-float64(c.origin.X))*k, (y-float64(c.origin.Y))*k)
 			area.DrawImage(img, op)
 		}
 	}
@@ -147,6 +166,7 @@ func (c *canvas) line(name string, tone tint, from, to sim.Vec2, phase float32) 
 		op.GeoM.Rotate(float64(dir.Angle()))
 		p := from.Add(dir.Mul(at + x0)).Sub(c.origin)
 		op.GeoM.Translate(float64(p.X), float64(p.Y))
+		op.GeoM.Scale(c.scale(), c.scale())
 		op.ColorScale.Scale(tone.r, tone.g, tone.b, tone.a)
 		c.dst.DrawImage(part, op)
 	}
@@ -161,20 +181,25 @@ const (
 )
 
 func drawText(dst *ebiten.Image, font *sprite, text string, x, y float32, a align, tone tint) {
+	drawTextAt(dst, 1, font, text, x, y, a, tone)
+}
+
+func drawTextAt(dst *ebiten.Image, scale float64, font *sprite, text string, x, y float32, a align, tone tint) {
 	x -= textWidth(font, text) * float32(a) / 2
 	x, y = float32(math.Round(float64(x))), float32(math.Round(float64(y)))
 	if font.shadow {
-		drawLetters(dst, font, text, x+1, y+1, tint{0, 0, 0, tone.a})
+		drawLetters(dst, scale, font, text, x+1, y+1, tint{0, 0, 0, tone.a})
 	}
-	drawLetters(dst, font, text, x, y, tone)
+	drawLetters(dst, scale, font, text, x, y, tone)
 }
 
-func drawLetters(dst *ebiten.Image, font *sprite, text string, x, y float32, tone tint) {
+func drawLetters(dst *ebiten.Image, scale float64, font *sprite, text string, x, y float32, tone tint) {
 	for _, r := range text {
 		frame := cp1251(r) - font.leadChar
 		if frame >= 0 && frame < len(font.frames) {
 			op := &ebiten.DrawImageOptions{}
 			op.GeoM.Translate(float64(x), float64(y))
+			op.GeoM.Scale(scale, scale)
 			op.ColorScale.Scale(tone.r, tone.g, tone.b, tone.a)
 			dst.DrawImage(font.frames[frame], op)
 		}
@@ -188,7 +213,7 @@ func textWidth(font *sprite, text string) float32 {
 
 func (c *canvas) text(font, text string, pos sim.Vec2, a align, tone tint) {
 	p := pos.Sub(c.origin)
-	drawText(c.dst, c.sprites.get(font), text, p.X, p.Y, a, tone)
+	drawTextAt(c.dst, c.scale(), c.sprites.get(font), text, p.X, p.Y, a, tone)
 }
 
 func cp1251(r rune) int {
@@ -293,14 +318,16 @@ func (l *lights) beam(from, to sim.Vec2, radius, intensity float32) {
 	}
 }
 
-func (l *lights) apply(dst *ebiten.Image) {
+func (l *lights) apply(c *canvas) {
 	l.flush()
-	dst.DrawImage(l.img, &ebiten.DrawImageOptions{Blend: ebiten.Blend{
+	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear, Blend: ebiten.Blend{
 		BlendFactorSourceRGB:        ebiten.BlendFactorZero,
 		BlendFactorSourceAlpha:      ebiten.BlendFactorZero,
 		BlendFactorDestinationRGB:   ebiten.BlendFactorSourceColor,
 		BlendFactorDestinationAlpha: ebiten.BlendFactorOne,
 		BlendOperationRGB:           ebiten.BlendOperationAdd,
 		BlendOperationAlpha:         ebiten.BlendOperationAdd,
-	}})
+	}}
+	op.GeoM.Scale(c.scale(), c.scale())
+	c.dst.DrawImage(l.img, op)
 }

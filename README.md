@@ -34,6 +34,7 @@ A tank appears without a weapon: drive over one to take it.
 "Look of the game" in the settings of screen changes the pictures: Classic as in the original (only the first aid kit
 pulses, walls and tanks have softer shadows and shots light the floor) or Military. Everybody sees their own choice. In
 Military a tank wears out as it loses health, on the side where it was hit, and a repair makes it like new.
+"High detail" draws the world with twice as many lines on screens over about 880 lines, turn it off on a slow computer.
 "Light of shots" on the same page chooses whether walls stop the light of shots and explosions: simple is the fastest.
 
 In the campaign a victory gives from one to three stars, depending on the difficulty. The next tier opens when all maps
@@ -44,7 +45,8 @@ of the previous one are won.
 Make a folder in `tzod-go/themes` of the directory for settings (it is shown on the same page) and put pictures there, for
 example `themes/mine/crate01.png` or `themes/mine/skin/blue.png`. The names are those of `data/sprites`, what you do not
 draw is taken from Classic. The folder appears in the settings, one more click on its button reads the pictures again. The
-easiest start is a copy of `data/themes/military`.
+easiest start is a copy of `data/themes/military`. A picture with twice as many pixels needs `xscale = 0.5` and `yscale = 0.5` in its `.lua`, a
+pivot is in pixels of the picture.
 
 - Pictures are PNG or TGA, at most 2048 pixels on a side. Tanks and weapons look to the right.
 - An animation keeps the number of its frames. A file `.lua` with the same name describes them, as in `data/sprites`:

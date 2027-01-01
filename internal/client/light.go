@@ -277,6 +277,11 @@ func (g *game) findLamps(list []shiner) []shiner {
 			add(g.bodyNow(s).Pos, 100, yellowLight, 0.35)
 		}
 	}
+	for _, i := range g.items {
+		if i.Visible && i.Boosted {
+			add(i.Pos, 90, yellowLight, 0.3)
+		}
+	}
 	g.eachProjectile(func(p protocol.Projectile) {
 		switch p.Kind {
 		case sim.KindRocket:
@@ -354,6 +359,7 @@ func (c *canvas) shineOn(m *lightMap) {
 		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear, Blend: blend}
 		op.GeoM.Scale(lightScale, lightScale)
 		op.GeoM.Translate(float64(m.origin.X-c.origin.X), float64(m.origin.Y-c.origin.Y))
+		op.GeoM.Scale(c.scale(), c.scale())
 		op.ColorScale.Scale(power, power, power, 0)
 		c.dst.DrawImage(m.img, op)
 	}

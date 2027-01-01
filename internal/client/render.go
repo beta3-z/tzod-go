@@ -41,20 +41,27 @@ func (g *game) aroundTank(w, h float32) sim.Vec2 {
 	return g.fit(g.camera.Sub(sim.Vec2{X: w / 2, Y: h / 2}), w, h)
 }
 
-func (g *game) view(width, height int) sim.Vec2 {
+func (g *game) view(width, height int) sim.Vec2 { return g.detailedView(width, height, 1) }
+
+func (g *game) detailedView(width, height, detail int) sim.Vec2 {
 	w, h := float32(width), float32(height)
 	p := g.camera.Sub(sim.Vec2{X: w / 2, Y: h / 2})
 	if !g.still {
 		p = g.fit(g.aroundTank(w, h).Add(g.ahead.shift), w, h).Add(g.shakeOffset())
 	}
-	return sim.Vec2{X: float32(math.Floor(float64(p.X))), Y: float32(math.Floor(float64(p.Y)))}
+	step := func(x float32) float32 { return float32(math.Floor(float64(x)*float64(detail))) / float32(detail) }
+	return sim.Vec2{X: step(p.X), Y: step(p.Y)}
 }
 
-func (g *game) draw(screen *ebiten.Image) {
-	size := screen.Bounds().Size()
-	c := &canvas{dst: screen, sprites: g.assets.sprites, origin: g.view(size.X, size.Y)}
+func (g *game) draw(screen *ebiten.Image) { g.drawDetailed(screen, 1) }
+
+func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
+	c := &canvas{dst: screen, sprites: g.assets.sprites, detail: detail}
+	size := c.size()
+	c.origin = g.detailedView(size.X, size.Y, detail)
 	g.prepareLight(size.X, size.Y, c.origin)
-	g.prepareCover()
+	g.prepareCover(detail)
+	g.prepareHints(size, c.origin, detail)
 	screen.Fill(color.Black)
 	c.tile("background", g.left, g.top, g.right, g.bottom)
 
@@ -107,11 +114,7 @@ func (g *game) draw(screen *ebiten.Image) {
 	for _, s := range bodies {
 		switch {
 		case s.Kind == sim.KindCrate:
-			c.shadow(c.sprites.get(crateSprite(s.HealthMax)), s.Pos, s.Dir)
-			c.sprite(crateSprite(s.HealthMax), 0, opaque, s.Pos, s.Dir)
-			if frame := crateDamage(s); frame >= 0 && c.sprites["crate_wear"] != nil {
-				c.sprite("crate_wear", frame, opaque, s.Pos, s.Dir.Mul(float32(1-2*int(s.ID%2))))
-			}
+			g.drawCrate(c, s)
 		case s.Kind.IsTurret():
 			g.drawTurret(c, s)
 		}
@@ -159,6 +162,7 @@ func (g *game) draw(screen *ebiten.Image) {
 		})
 	}
 
+	c.drawHints(&g.assets.hints)
 	g.drawCovered(c, bodies)
 
 	switch {
@@ -292,6 +296,15 @@ func crateSprite(healthMax float32) string {
 	return "crate01"
 }
 
+func (g *game) drawCrate(c *canvas, s sim.BodyState) {
+	name := crateSprite(s.HealthMax)
+	c.shadow(c.sprites.get(name), s.Pos, s.Dir)
+	c.sprite(name, 0, opaque, s.Pos, s.Dir)
+	if frame := crateDamage(s); frame >= 0 && g.has("crate_wear") {
+		c.sprite("crate_wear", frame, opaque, s.Pos, s.Dir.Mul(float32(1-2*int(s.ID%2))))
+	}
+}
+
 func (g *game) drawTurret(c *canvas, s sim.BodyState) {
 	platform, gun := turretSprites(s.Kind)
 	last := len(g.assets.sprites.get(platform).frames) - 1
@@ -316,26 +329,36 @@ var itemSprites = map[sim.Kind]string{
 
 func (g *game) drawItems(c *canvas) {
 	for _, i := range g.items {
-		if !i.Visible {
-			continue
+		if i.Visible {
+			g.drawItem(c, i)
 		}
-		if gun := gunSprites[i.Kind]; gun != "" {
-			dir := i.Dir
-			if !i.Dropped {
-				dir = sim.Direction(float32(math.Mod(g.time, 2*math.Pi)))
-			}
+	}
+}
+
+func (g *game) drawItem(c *canvas, i sim.ItemState) {
+	if gun := gunSprites[i.Kind]; gun != "" {
+		dir := i.Dir
+		if !i.Dropped {
+			dir = sim.Direction(float32(math.Mod(g.time, 2*math.Pi)))
+		}
+		if i.Boosted {
+			g.drawEnergy(c, i.Pos, g.time, false)
+		}
+		if i.Kind == sim.KindRockets && g.has("launcher") {
+			g.drawLauncher(c, i.Pos, dir, nil, 4)
+		} else {
 			c.sprite(gun, 0, shadowTint, i.Pos.Add(sim.Vec2{X: 4, Y: 4}), dir)
 			c.sprite(gun, 0, opaque, i.Pos, dir)
-			if i.Boosted {
-				c.sprite("booster", 0, opaque, i.Pos, boosterTurn(g.time))
-			}
-			continue
 		}
-		name := itemSprites[i.Kind]
-		s := g.assets.sprites.get(name)
-		k := s.scaleAt(g.time + float64(i.ID%7)*0.4)
-		c.sized(s, g.frameOf(name, animationRate), opaque, i.Pos, sim.Vec2{X: 1}, s.width*k, s.height*k)
+		if i.Boosted {
+			g.drawEnergy(c, i.Pos, g.time, true)
+		}
+		return
 	}
+	name := itemSprites[i.Kind]
+	s := g.assets.sprites.get(name)
+	k := s.scaleAt(g.time + float64(i.ID%7)*0.4)
+	c.sized(s, g.frameOf(name, animationRate), opaque, i.Pos, sim.Vec2{X: 1}, s.width*k, s.height*k)
 }
 
 func (g *game) drawTank(c *canvas, s sim.BodyState) {
@@ -358,8 +381,12 @@ func (g *game) drawGun(c *canvas, s sim.BodyState) {
 		if s.Weapon == sim.KindMinigun && s.Flags&sim.FlagFiring != 0 && math.Mod(g.clock, 0.1) < 0.05 {
 			name = "weap_mg1"
 		}
-		c.sprite(name, 0, shadowTint, s.Pos.Add(sim.Vec2{X: 2, Y: 2}), dir)
-		c.sprite(name, 0, opaque, s.Pos, dir)
+		if s.Weapon == sim.KindRockets && g.has("launcher") {
+			g.drawLauncher(c, s.Pos, dir, g.tanks[s.ID], 2)
+		} else {
+			c.sprite(name, 0, shadowTint, s.Pos.Add(sim.Vec2{X: 2, Y: 2}), dir)
+			c.sprite(name, 0, opaque, s.Pos, dir)
+		}
 		if v := g.tanks[s.ID]; s.Weapon == sim.KindRipper && (v == nil || g.clock-v.shotAt > 0.5) {
 			c.sprite("projectile_disk", 0, opaque, s.Pos.Sub(dir.Mul(8)), sim.Direction(float32(math.Mod(g.clock*10, 2*math.Pi))))
 		}
@@ -388,6 +415,9 @@ func (g *game) drawFlash(c *canvas, s sim.BodyState) {
 	var f flash
 	switch s.Weapon {
 	case sim.KindRockets:
+		if g.has("launcher") {
+			return
+		}
 		f = flash{"particle_fire3", 0.1, 13}
 	case sim.KindAutoCannon:
 		f = flash{"particle_fire3", 0.135, 17}
@@ -424,7 +454,8 @@ func (g *game) drawProjectile(c *canvas, p protocol.Projectile) {
 	name, frame := "", 0
 	switch p.Kind {
 	case sim.KindRocket:
-		name = "projectile_rocket"
+		g.drawRocket(c, p, dir)
+		return
 	case sim.KindTankBullet:
 		name = "projectile_cannon"
 	case sim.KindPlasmaClod:
@@ -518,7 +549,7 @@ func (g *game) drawTexts(c *canvas) {
 
 func (g *game) drawNight(c *canvas, bodies []sim.BodyState) {
 	l := &g.assets.lights
-	l.begin(c.dst.Bounds().Size(), c.origin)
+	l.begin(c.size(), c.origin)
 	for _, s := range bodies {
 		if s.Kind != sim.KindTank || s.Flags&sim.FlagLight == 0 {
 			continue
@@ -558,7 +589,7 @@ func (g *game) drawNight(c *canvas, bodies []sim.BodyState) {
 			l.point(e.pos, e.radius, power)
 		}
 	}
-	l.apply(c.dst)
+	l.apply(c)
 	for _, s := range bodies {
 		if s.Flags&sim.FlagLight != 0 && s.Kind == sim.KindTank {
 			for _, side := range [2]float32{-0.6, 0.6} {

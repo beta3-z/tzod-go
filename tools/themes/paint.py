@@ -9,6 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CLASSIC = ROOT / "data" / "sprites"
 FOLDER = ROOT / "data" / "themes" / "military"
 FINE = 6
+DENSE = 2
 LIGHT = np.array([-.46, -.62, .64]) / np.linalg.norm([-.46, -.62, .64])
 
 PALETTE = dict(
@@ -111,7 +112,23 @@ def shade(value, codes):
     return np.stack([np.interp(np.clip(value, 0, 1), at, colors[:, i]) for i in range(3)], -1)
 
 
-def write(name, color, alpha, emission=0., folder=FOLDER):
+described, dense_ones = {}, set()
+
+
+def crisp(color, alpha, amount=.75):
+    def near(field):
+        field = np.pad(field, [(1, 1), (1, 1)] + [(0, 0)] * (field.ndim - 2), mode="edge")
+        field = field[:-2] + 2 * field[1:-1] + field[2:]
+        return field[:, :-2] + 2 * field[:, 1:-1] + field[:, 2:]
+
+    around = near(np.clip(color, 0, 255) * alpha[..., None]) / np.maximum(near(alpha), .01)[..., None]
+    return np.clip(color, 0, 255) + (np.clip(color, 0, 255) - around) * amount
+
+
+def write(name, color, alpha, emission=0., folder=FOLDER, dense=False):
+    if dense:
+        dense_ones.add((folder, name))
+        color = crisp(color, alpha.astype(float))
     h, w = alpha.shape
     a = np.clip(alpha.astype(float), 0, 1)
     pixels = np.zeros((h, w, 4), np.uint8)
@@ -124,8 +141,25 @@ def write(name, color, alpha, emission=0., folder=FOLDER):
 
 
 def describe(name, folder=FOLDER, **meta):
-    text = "".join(f"{key} = {str(value).lower() if isinstance(value, bool) else value}\n" for key, value in meta.items())
-    (folder / f"{name}.lua").write_text(text, newline="\n")
+    described[folder, name] = meta
+
+
+def classic_meta(name):
+    file = CLASSIC / f"{name}.lua"
+    lines = file.read_text().splitlines() if file.exists() else []
+    return dict([part.strip() for part in line.split("=", 1)] for line in lines if "=" in line)
+
+
+def save_descriptions():
+    for folder, name in described.keys() | dense_ones:
+        meta = dict(described.get((folder, name)) or classic_meta(name))
+        if (folder, name) in dense_ones:
+            for axis in "xy":
+                meta[f"{axis}scale"] = float(meta.get(f"{axis}scale", 1)) / DENSE
+                if f"{axis}pivot" in meta:
+                    meta[f"{axis}pivot"] = float(meta[f"{axis}pivot"]) * DENSE
+        text = "".join(f"{key} = {str(value).lower() if isinstance(value, bool) else value}\n" for key, value in meta.items())
+        (folder / f"{name}.lua").write_text(text, newline="\n")
 
 
 def classic(name):
@@ -137,7 +171,7 @@ def grid(h, w):
     return x + .5 - w / 2, y + .5 - h / 2
 
 
-def reduced(field, k=FINE):
+def reduced(field, k=FINE // DENSE):
     h, w = field.shape[0] // k, field.shape[1] // k
     return field.reshape(h, k, w, k, *field.shape[2:]).mean((1, 3))
 
@@ -233,23 +267,26 @@ class Art:
         halo = blur(glowing.astype(float), FINE * .8)
         c += halo[..., None] * blur(self.c * glowing[..., None], FINE * .8) * .4
         solid = self.a.astype(float)
-        rim = np.clip(blur(solid, FINE * .55) * 1.9, 0, 1) * (1 - solid)
+        rim = np.clip(blur(solid, FINE * .3) * 2.6, 0, 1) * (1 - solid)
         alpha = np.maximum(solid, rim * .82)
         color = c * solid[..., None] + paint("ink") * (1 - solid)[..., None]
         a = reduced(alpha)
         return np.clip(reduced(color * alpha[..., None]) / np.maximum(a, 1e-4)[..., None], 0, 255), a
 
     def save(self, name, wear=1.):
-        write(name, *self.render(wear))
+        write(name, *self.render(wear), dense=True)
 
 
 def cells(name, cols, rows, w, h, draw):
+    frames = [draw(i, i / max(1, cols * rows - 1)) for i in range(cols * rows)]
+    dense = frames[0][1].shape[0] == h * DENSE
+    if dense:
+        w, h = w * DENSE, h * DENSE
     color, alpha, glow = np.zeros((rows * h, cols * w, 3)), np.zeros((rows * h, cols * w)), np.zeros((rows * h, cols * w))
-    for i in range(cols * rows):
-        c, a, *e = draw(i, i / max(1, cols * rows - 1))
+    for i, (c, a, *e) in enumerate(frames):
         part = np.s_[i // cols * h:(i // cols + 1) * h, i % cols * w:(i % cols + 1) * w]
         color[part], alpha[part], glow[part] = c, a, e[0] if e else 0
-    write(name, color, alpha, glow)
+    write(name, color, alpha, glow, dense=dense)
 
 
 def track(t, x0, x1, y0, y1, step=2.4):
@@ -382,13 +419,26 @@ def weapons(p):
     t.solid(t.disc(0, 0, 3), "ffc52e", bevel=1)
     t.save("weap_ac")
 
-    t = Art(p, 32, 32)
-    t.solid(t.box(-14, -12, -7, 12), DARK)
-    for y in (-11, -6, -1, 4, 8):
-        t.tube(-8, 8, y, y + 3, WHITE)
-        t.fill(t.box(8, y, 11, y + 3, False), "e8412f")
-        t.fill(t.box(11, y + 1, 13, y + 2, False), "ff9a7a")
-    t.solid(t.box(-4, -12, -1, 12), "e8412f", bevel=1)
+    def launcher():
+        t = Art(p, 32, 32)
+        t.solid(t.box(-10, -13, 5, 13), "3a3f38", bevel=1)
+        for y in range(-10, 11, 4):
+            mask = t.box(-9, y - 1.5, 5, y + 1.5, False)
+            t.fill(mask, "1c1f1e")
+            t.up[mask] = .3
+        t.solid(t.box(-14, -13, -9, 13), DARK, bevel=1.4)
+        t.rivets([(-11.5, 4), (-11.5, 11)], .8)
+        t.solid(t.box(1, -13.4, 3.4, -11.6), "e8412f", bevel=.6)
+        return t
+
+    launcher().save("launcher")
+    describe("launcher", seated=.72)
+    classic_launcher()
+    t = launcher()
+    for y in range(-10, 11, 4):
+        t.fill(t.box(-10, y - 2, -7, y + 2, False), "e8412f")
+        t.tube(-9, 5, y - 1.4, y + 1.4, WHITE)
+        t.fill(t.poly([(5, y - 1.4), (9, y), (5, y + 1.4)], False), "e8412f")
     t.save("weap_ak47")
 
     t = Art(p, 48, 32)
@@ -468,6 +518,20 @@ def weapons(p):
     t.save("weap_zippo")
 
 
+def classic_launcher():
+    old = np.asarray(Image.open(CLASSIC / "weap_ak47.tga").convert("RGBA")).astype(float)
+    new = np.zeros((32, 32, 4))
+    plate = np.s_[:, :7]
+    new[3:16][plate], new[16:29][plate] = old[4:17][plate], old[14:27][plate]
+    rail = old[9, 7:27]
+    for y in range(3, 28, 4):
+        new[y, 7:27] = rail
+        if y < 27:
+            new[y + 1:y + 4, 7:25] = 26, 28, 26, 255
+    alpha = new[..., 3] / 255
+    write("launcher", new[..., :3] / np.maximum(alpha, .01)[..., None], alpha, folder=CLASSIC)
+
+
 def turrets(p):
     t = Art(p, 64, 64)
     t.solid(t.box(-31, -31, 31, 31), "rock")
@@ -534,26 +598,26 @@ def turrets(p):
 
 
 def ground(p):
-    size = 512
-    large, small, grain = cloudy(size, size, 128, 5), cloudy(size, size, 32, 4), random.random((size, size))
-    grass = smooth(cloudy(size, size, 128, 6), .57, .7)
-    wet = smooth(1 - cloudy(size, size, 128, 4), .56, .7) * (1 - grass)
-    height = large * 9 + small * 5 + grain * .55 + grass * noise(size, size, 2) * 2.2
+    size = 512 * DENSE
+    large, small, grain = cloudy(size, size, 256, 6), cloudy(size, size, 64, 5), random.random((size, size))
+    grass = smooth(cloudy(size, size, 256, 7), .57, .7)
+    wet = smooth(1 - cloudy(size, size, 256, 5), .56, .7) * (1 - grass)
+    height = large * 9 + small * 5 + grain * .55 + noise(size, size, 4) * .9 + grass * (noise(size, size, 4) + noise(size, size, 2) * .6) * 1.7
     height -= wet * 2.5
     x, y = grid(size, size)
     pebbles = np.zeros((size, size))
     for _ in range(420):
-        cx, cy, r = random.uniform(0, size), random.uniform(0, size), random.uniform(.8, 2.6) * random.uniform(.6, 1)
+        cx, cy, r = random.uniform(0, size), random.uniform(0, size), random.uniform(.8, 2.6) * random.uniform(.6, 1) * DENSE
         far = np.hypot((x - cx + size / 2 + size / 2) % size - size / 2, ((y - cy) % size - size / 2) * 1.2)
-        pebbles = np.maximum(pebbles, np.sqrt(np.clip(1 - (far / r) ** 2, 0, 1)) * min(r, 1.7))
+        pebbles = np.maximum(pebbles, np.sqrt(np.clip(1 - (far / r) ** 2, 0, 1)) * min(r / DENSE, 1.7))
     height += pebbles * 1.5
-    bright, shine = lit(blur(height, 1, True) * .45 + height * .55, .55, True)
+    bright, shine = lit(blur(height, 2, True) * .45 + height * .55, .55 * 1.7, True)
     c = shade(large * .55 + small * .55 - .08, ["3b3226", "4b4131", "5c503c", "6c5f48", "7a6d54"])
     c += (shade(small * .8 + noise(size, size, 2) * .3 - .05, ["2f3622", "3f472a", "515931", "64683d"]) - c) * (grass * .8)[..., None]
-    c *= (1 - wet * .3)[..., None]
+    c *= ((1 - wet * .3) * (.93 + .14 * noise(size, size, 2)))[..., None]
     c += (np.array([108, 101, 88]) - c) * (smooth(pebbles, .15, .5) * .75)[..., None]
     c = c * (.5 + .52 * bright)[..., None] + (shine * wet * 60)[..., None]
-    write("background", c, np.ones((size, size)))
+    write("background", c, np.ones((size, size)), dense=True)
 
 
 def near_edges(corner):
@@ -589,7 +653,18 @@ def concrete(p):
         c *= (.5 + .5 * smooth(near, 0, 1.1))[..., None]
         alpha = mask.astype(float)
         a = reduced(alpha)
-        write("concrete_" + corner, reduced(c * alpha[..., None]) / np.maximum(a, 1e-4)[..., None], a)
+        write("concrete_" + corner, reduced(c * alpha[..., None]) / np.maximum(a, 1e-4)[..., None], a, dense=True)
+
+
+def grown(field, cell=32):
+    h, w = field.shape[0] * DENSE, field.shape[1] * DENSE
+    out = np.zeros((h, w))
+    for y in range(0, field.shape[0], cell):
+        for x in range(0, field.shape[1], cell):
+            part = Image.fromarray((field[y:y + cell, x:x + cell] * 255.).astype(np.uint8))
+            out[y * DENSE:(y + cell) * DENSE, x * DENSE:(x + cell) * DENSE] = np.asarray(
+                part.resize((cell * DENSE, cell * DENSE), Image.BICUBIC)) / 255.
+    return out
 
 
 def masonry():
@@ -617,23 +692,26 @@ def bricks(p):
     for name in ("brick_wall", "brick_lt", "brick_rt", "brick_rb", "brick_lb"):
         old = classic(name)
         h, w = old.shape[:2]
-        c = np.tile(tile, (h // 32, w // 32, 1))
         mask = old[..., 3] > 128
         mask &= np.tile(mask[:32, :32], (h // 32, w // 32))
-        hollow = mask & (lum(old) < 56)
+        hollow = grown(mask & (lum(old) < 56)) > .5
+        mask = grown(mask) > .5
+        hollow &= mask
+        h, w, side = h * DENSE, w * DENSE, 32 * DENSE
+        c = np.tile(tile, (h // side, w // side, 1))
         c[hollow] = paint("crack") * random.uniform(.7, 1.5, (int(hollow.sum()), 1))
-        for y in range(0, h, 32):
-            for x in range(0, w, 32):
-                part = np.s_[y:y + 32, x:x + 32]
+        for y in range(0, h, side):
+            for x in range(0, w, side):
+                part = np.s_[y:y + side, x:x + side]
                 here, deep = mask[part], hollow[part]
-                under = np.roll(deep, 1, 0) | np.roll(deep, 1, 1)
+                under = np.roll(deep, DENSE, 0) | np.roll(deep, DENSE, 1)
                 c[part][under & here & ~deep] *= 1.3
-                over = np.roll(deep, -1, 0) | np.roll(deep, -1, 1)
+                over = np.roll(deep, -DENSE, 0) | np.roll(deep, -DENSE, 1)
                 c[part][over & here & ~deep] *= .7
                 c[part][torn_edge(here)] *= .45
                 if h > w:
                     c[part][here & ~shrink(np.pad(here, 1, mode="edge"))[1:-1, 1:-1]] *= .8
-        write(name, np.clip(c, 0, 255), mask)
+        write(name, np.clip(c, 0, 255), mask, dense=True)
 
 
 def planks(t, code, rows, x0=-16, x1=16):
@@ -692,22 +770,23 @@ def water(p):
     old = classic("water")
     mask = old[..., 3] > 128
     wet = mask & (old[..., 2] - old[..., 0] > 30)
-    h, w = mask.shape
-    waves = cloudy(32, 32, 16, 3)
-    c = np.tile(shade(waves, ["152424", "1c3130", "274240", "33524e"]), (h // 32, w // 32, 1))
-    shore = blur(wet.astype(float), 1.6)
+    wet, mask = grown(wet) > .5, grown(mask) > .5
+    (h, w), side = mask.shape, 32 * DENSE
+    waves = cloudy(side, side, 32, 4)
+    c = np.tile(shade(waves, ["152424", "1c3130", "274240", "33524e"]), (h // side, w // side, 1))
+    shore = blur(wet.astype(float), 3.2)
     dry = mask & ~wet
-    for y in range(0, h, 32):
-        for x in range(0, w, 32):
-            part = np.s_[y:y + 32, x:x + 32]
+    for y in range(0, h, side):
+        for x in range(0, w, side):
+            part = np.s_[y:y + side, x:x + side]
             sea, land = wet[part], dry[part]
             if land.any():
-                close = blur(np.pad(land.astype(float), 8, mode="edge"), 1.6)[8:-8, 8:-8]
-                foam = smooth(close + (random.random((32, 32)) - .5) * .16, .16, .4) * sea
+                close = blur(np.pad(land.astype(float), 16, mode="edge"), 3.2)[16:-16, 16:-16]
+                foam = smooth(close + (random.random((side, side)) - .5) * .16, .16, .4) * sea
                 c[part] += (np.array([112, 116, 98]) - c[part]) * (foam * .55)[..., None]
                 sand = close * land
-                c[part][land] = (np.array([66, 56, 39]) * (.62 + .5 * sand + .22 * (random.random((32, 32)) - .5))[..., None])[land]
-    write("water", c, mask * np.where(dry, np.clip(.35 + shore * 2.2, 0, 1), 1))
+                c[part][land] = (np.array([66, 56, 39]) * (.62 + .5 * sand + .22 * (random.random((side, side)) - .5))[..., None])[land]
+    write("water", c, mask * np.where(dry, np.clip(.35 + shore * 2.2, 0, 1), 1), dense=True)
 
     size = 256
     a, b = cloudy(size, size, 32, 4), cloudy(size, size, 32, 4)
@@ -748,19 +827,21 @@ def leaves(p):
                 color[box][leaf] = (tint * (.74 + .42 * fold + .2 * np.clip(-(dx + dy) / length, -1, 1))[..., None])[leaf]
                 height[box][leaf] = level * 5
                 alpha[box][leaf] = 1
-    a = reduced(alpha, k)
-    c = reduced(color * alpha[..., None], k) / np.maximum(a, 1e-4)[..., None]
-    middle = np.s_[32:64, 32:64]
+    a = reduced(alpha, k // DENSE)
+    c = reduced(color * alpha[..., None], k // DENSE) / np.maximum(a, 1e-4)[..., None]
+    middle = np.s_[32 * DENSE:64 * DENSE, 32 * DENSE:64 * DENSE]
     a[middle] = np.maximum(a[middle], .9)
-    write("wood", c, a)
+    write("wood", c, a, dense=True)
     patches = cloudy(256, 256, 64, 4)
     tone = np.where(patches[..., None] > .5, np.array([196, 190, 96.]), np.array([6, 12, 8.]))
     write("wood_light", tone, np.where(patches > .5, smooth(patches, .5, .78) * .2, smooth(1 - patches, .5, .78) * .5))
-    write("wood_shadow", np.zeros((size, size, 3)), np.clip(blur(a, 2) * 1.1, 0, 1))
+    write("wood_shadow", np.zeros((*a.shape, 3)), np.clip(blur(a, 2 * DENSE) * 1.1, 0, 1), dense=True)
     describe("wood_shadow", xframes=3, yframes=3)
 
 
 def scenery(p):
+    side = 64 * DENSE
+
     def blades(count, reach, codes):
         c, a = np.zeros((256, 256, 3)), np.zeros((256, 256))
         for i in range(count):
@@ -773,35 +854,35 @@ def scenery(p):
             c[on] = rgb(codes[random.integers(len(codes))]) * random.uniform(.75, 1.15)
             a[on] = 1
         a2 = np.maximum(a, np.clip(blur(a, 5) * .7, 0, .5))
-        s = reduced(a2, 4)
-        return reduced(c * a[..., None], 4) / np.maximum(s, 1e-4)[..., None], s
+        s = reduced(a2, 4 // DENSE)
+        return reduced(c * a[..., None], 4 // DENSE) / np.maximum(s, 1e-4)[..., None], s
 
     def stones(count):
-        x, y = grid(64, 64)
-        up = np.zeros((64, 64))
+        x, y = (v / DENSE for v in grid(side, side))
+        up = np.zeros((side, side))
         for _ in range(count):
             px, py = random.normal(0, 9, 2)
             r = random.uniform(1, 3.1)
             wob = 1 + .18 * np.cos(np.arctan2(y - py, x - px) * 3 + random.uniform(0, 6))
             up = np.maximum(up, np.sqrt(np.clip(1 - (np.hypot(x - px, (y - py) * 1.15) / (r * wob)) ** 2, 0, 1)) * r)
-        bright, _ = lit(up, .9)
+        bright, _ = lit(up, .9 * DENSE)
         solid = np.clip(up * 2, 0, 1)
-        shadow = np.clip(blur(np.roll(solid, (2, 2), (0, 1)), 1.2) * .6, 0, 1)
-        c = np.array([98, 91, 78]) * (.36 + .72 * bright * (.85 + .3 * noise(64, 64, 4)))[..., None]
+        shadow = np.clip(blur(np.roll(solid, (4, 4), (0, 1)), 2.4) * .6, 0, 1)
+        c = np.array([98, 91, 78]) * (.36 + .72 * bright * (.85 + .3 * noise(side, side, 4)))[..., None]
         a = np.maximum(solid, shadow)
         return c * (solid / np.maximum(a, 1e-4))[..., None], a
 
     def crater():
-        x, y = grid(64, 64)
-        r = np.hypot(x, y) + (cloudy(64, 64, 16) - .5) * 9
+        x, y = (v / DENSE for v in grid(side, side))
+        r = np.hypot(x, y) + (cloudy(side, side, 32, 5) - .5) * 9
         up = np.interp(r, [0, 9, 14, 19, 27], [-3.4, -2, 1.9, .8, 0])
-        bright, _ = lit(blur(up, 1), .55)
+        bright, _ = lit(blur(up, 1), .55 * DENSE)
         c = shade(np.interp(r, [0, 12, 26], [.3, .65, .95]), ["17120d", "44392a", "625540"]) * (.4 + .62 * bright)[..., None]
         return c, (1 - smooth(r, 15, 26)) * .8
 
     def stain():
-        r = np.hypot(*grid(64, 64)) + (cloudy(64, 64, 16) - .5) * 26
-        return np.broadcast_to(np.array([15, 12, 9.]), (64, 64, 3)), (1 - smooth(r, 8, 17)) * .55
+        r = np.hypot(*grid(side, side)) / DENSE + (cloudy(side, side, 32, 5) - .5) * 26
+        return np.broadcast_to(np.array([15, 12, 9.]), (side, side, 3)), (1 - smooth(r, 8, 17)) * .55
 
     def cases():
         t = Art(None, 64, 64)
@@ -823,7 +904,7 @@ def scenery(p):
                 pen.line([*at, *to], fill=255, width=max(1, 5 - step // 2))
                 at = to
         a = np.asarray(im) / 255.
-        return np.broadcast_to(np.array([18, 14, 10.]), (64, 64, 3)), reduced(a, 4) * .75
+        return np.broadcast_to(np.array([18, 14, 10.]), (side, side, 3)), reduced(a, 4 // DENSE) * .75
 
     dry, fresh = ("6d6338", "7d7143", "565029"), ("3b4722", "4a572a", "5a6632", "2d3819")
     frames = [lambda: blades(46, 10, fresh), lambda: blades(30, 8, dry), lambda: stones(7), lambda: stones(3),
@@ -833,14 +914,14 @@ def scenery(p):
 
     def spots(i, _):
         near, _ = near_edges("wall")
-        near = reduced(near)
+        near, side = reduced(near), 32 * DENSE
         if i < 2:
-            r = cloudy(32, 32, 16)
-            return np.broadcast_to(np.array([58, 62, 32.]), (32, 32, 3)), smooth(r, .55, .7) * .7
+            r = cloudy(side, side, 32, 5)
+            return np.broadcast_to(np.array([58, 62, 32.]), (side, side, 3)), smooth(r, .55, .7) * .7
         if i == 2:
-            x, y = grid(32, 32)
-            drip = smooth(noise(32, 32, 4)[:1] * (1 - (y + 16) / 40), .4, .62)
-            return np.broadcast_to(np.array([92, 52, 24.]), (32, 32, 3)), drip * .5 * (near > 2)
+            x, y = (v / DENSE for v in grid(side, side))
+            drip = smooth(noise(side, side, 8)[:1] * (1 - (y + 16) / 40), .4, .62)
+            return np.broadcast_to(np.array([92, 52, 24.]), (side, side, 3)), drip * .5 * (near > 2)
         im = Image.new("L", (128, 128))
         pen, at, turn = ImageDraw.Draw(im), np.array([random.uniform(20, 100), 6.]), 1.4
         for _ in range(12):
@@ -848,8 +929,8 @@ def scenery(p):
             to = at + np.array([np.cos(turn), np.sin(turn)]) * random.uniform(6, 13)
             pen.line([*at, *to], fill=255, width=3)
             at = to
-        a = reduced(np.asarray(im) / 255., 4)
-        return np.broadcast_to(np.array([24, 20, 16.]), (32, 32, 3)), a * .85
+        a = reduced(np.asarray(im) / 255., 4 // DENSE)
+        return np.broadcast_to(np.array([24, 20, 16.]), (side, side, 3)), a * .85
 
     cells("wall_stain", 4, 1, 32, 32, spots)
     describe("wall_stain", xframes=4)
@@ -929,7 +1010,7 @@ def items(p):
             body = draw(t, phase)
             c, a = t.render(.45)
             if body is not None:
-                yy, xx = np.mgrid[0:size, 0:size]
+                yy, xx = np.mgrid[0:size * DENSE, 0:size * DENSE] / DENSE
                 line = np.clip(1 - np.abs(xx + yy - (phase * 2.6 - .3) * size) / 2.6, 0, 1) * reduced(body.astype(float))
                 c = c + line[..., None] * 110
             return c, a
@@ -1177,7 +1258,7 @@ def shots(p):
 
 def fields(p):
     def shield(i, t):
-        x, y = grid(56, 56)
+        x, y = (v / DENSE for v in grid(56 * DENSE, 56 * DENSE))
         far = (np.abs(x) ** 5 + np.abs(y) ** 5) ** .2
         angle = np.arctan2(y, x) / (2 * np.pi)
         turn = np.mod(angle * 2 - i / 16, 1)
@@ -1304,6 +1385,7 @@ def debris(p):
     source = FOLDER / "particle_wood.tga"
     shutil.copyfile(source, CLASSIC / "particle_wood.tga")
     describe("particle_wood", CLASSIC, xframes=8, yframes=4)
+    dense_ones.add((CLASSIC, "particle_wood"))
 
 
 def main():
@@ -1312,6 +1394,7 @@ def main():
                  scorch, lights, sparks, flashes, shots, fields, signs, wear, debris):
         random = np.random.default_rng(7)
         draw(None)
+    save_descriptions()
 
 
 main()

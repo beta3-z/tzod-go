@@ -313,3 +313,52 @@ func TestBrokenCrateGivesSplinters(t *testing.T) {
 		t.Error("a splinter still moves")
 	}
 }
+
+func TestDetailIsDrawnOnlyWhenItIsSeen(t *testing.T) {
+	a := &app{set: defaultSettings()}
+	for height, want := range map[int]bool{0: false, 768: false, 1080: true, 1440: true} {
+		a.finalHeight = height
+		if got := a.wantsDetail(); got != want {
+			t.Errorf("a screen of %d lines: %v", height, got)
+		}
+	}
+	a.set.Detail = false
+	if a.wantsDetail() {
+		t.Error("the setting does not work")
+	}
+}
+
+func TestPicturesAreSharpAtTheirOwnSize(t *testing.T) {
+	plain, soft := &sprite{}, &sprite{smooth: true}
+	for _, x := range []struct {
+		s        *sprite
+		enlarged float64
+		turned   bool
+		want     ebiten.Filter
+	}{
+		{plain, 1, false, ebiten.FilterNearest}, {plain, 2, false, ebiten.FilterNearest}, {plain, 1.3, false, ebiten.FilterPixelated},
+		{plain, 2, true, ebiten.FilterPixelated}, {plain, 1, true, ebiten.FilterLinear}, {plain, 0.5, false, ebiten.FilterLinear},
+		{soft, 2, false, ebiten.FilterLinear},
+	} {
+		if got := filterFor(x.s, x.enlarged, x.turned); got != x.want {
+			t.Errorf("enlarged %v, turned %v: filter %v, want %v", x.enlarged, x.turned, got, x.want)
+		}
+	}
+}
+
+func TestDenseThemeKeepsTheSizes(t *testing.T) {
+	classic := must(loadSprites(testData))
+	own := must(loadPictures(testData, "themes/"+usualTheme))
+	if s := classic["particle_wood"]; s.width != 16 {
+		t.Errorf("a splinter of Classic has width %v", s.width)
+	}
+	for _, name := range []string{"skin/blue", "weap_cannon", "projectile_rocket", "brick_wall", "concrete_wall", "wood", "water", "background", "pu_booster"} {
+		s, old := own[name], classic[name]
+		if s.frames[0].Bounds().Dx() != 2*int(s.width) {
+			t.Errorf("%s is not dense", name)
+		}
+		if name != "background" && (s.width != old.width || s.height != old.height || s.pivot != old.pivot) {
+			t.Errorf("%s: %v x %v around %v, want %v x %v around %v", name, s.width, s.height, s.pivot, old.width, old.height, old.pivot)
+		}
+	}
+}

@@ -116,6 +116,7 @@ var russian = map[string]string{
 	"Simple":                                              "Простой",
 	"With shadows":                                        "С тенями",
 	"Soft shadows":                                        "Мягкие тени",
+	"High detail":                                         "Высокая чёткость",
 	"Names over tanks":                                    "Имена над танками",
 	"Forward":                                             "Вперёд",
 	"Backward":                                            "Задний ход",

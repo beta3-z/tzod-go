@@ -37,6 +37,7 @@ type settings struct {
 	Keys    bindings       `json:"keys"`
 	Names   bool           `json:"names"`
 	Light   int            `json:"light"`
+	Detail  bool           `json:"detail"`
 	Stars   map[string]int `json:"stars"`
 	Recent  []string       `json:"recent"`
 }
@@ -60,7 +61,7 @@ func (f *fullScreen) step(now, toggle bool) (chosen bool) {
 func defaultSettings() settings {
 	return settings{
 		Lang: "en", Theme: usualTheme, Nick: "Player", Skin: "blue", Class: "default", Volume: 80, Music: 40, Address: "localhost:8080",
-		Map: "dm2", Bots: 3, Difficulty: 1, Frags: 20, Minutes: 10, Look: usualLook, Light: softLight,
+		Map: "dm2", Bots: 3, Difficulty: 1, Frags: 20, Minutes: 10, Look: usualLook, Light: softLight, Detail: true,
 	}
 }
 

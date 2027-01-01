@@ -33,10 +33,12 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
 - `data/themes/<name>` holds only the pictures that differ from `data/sprites`, with the same names and frames: a missing one is
   taken from there. `tools/themes/paint.py` (Python with numpy and Pillow) draws them and also
   `particle_wood` and `glow` of Classic: change the script and not the files. A pixel of TGA brighter than its alpha adds light.
+- On large screens the world is drawn with `worldDetail` pixels for a unit of the map (`canvas.detail`), texts and menus over it with
+  one. Code that draws to `canvas.dst` itself multiplies by `canvas.scale()`. Military has two pixels for a unit (`DENSE`).
 - Themes of players (`own_theme.go`) may come from strangers: check size, frames and numbers before use, a mistake costs one picture.
 - Marks of damage (`wear.go`) are only a picture, each client makes its own from events and health.
 - Light behind walls (`light.go`) and the own tank under leaves (`cover.go`) are drawn to their pictures before the frame starts.
-  Only the own tank is shown through leaves: the wood must hide the others.
+  Leaves show the own tank, walls, water, crates, items and, fainter, turrets and mines: the wood must hide other tanks.
 - Never draw to another image between two draws to the final screen: Ebitengine then clears the screen on macOS.
 
 ## How to check

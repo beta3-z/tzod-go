@@ -2,6 +2,7 @@ package client
 
 import (
 	"cmp"
+	"image"
 	"slices"
 	"testing"
 
@@ -130,5 +131,38 @@ func BenchmarkLight(b *testing.B) {
 		for range 4 {
 			m.shine(l, whitePixel(), 0.25)
 		}
+	}
+}
+
+func TestWoodGivesAwayEverythingButTanks(t *testing.T) {
+	g := walledGame(t, "#...", "....", "..#.", "....")
+	g.water, g.bodies = map[[2]int]bool{{1, 3}: true}, map[uint32]sim.BodyState{}
+	for y := 1; y < 6; y++ {
+		for x := 1; x < 6; x++ {
+			g.wood[[2]int{x, y}] = true
+		}
+	}
+	for id, kind := range map[uint32]sim.Kind{100: sim.KindTank, 101: sim.KindTurretCannon, 102: sim.KindCrate} {
+		g.bodies[id] = sim.BodyState{ID: id, Kind: kind, Pos: cell(4, 4)}
+	}
+	g.items = map[uint32]sim.ItemState{
+		1: {ID: 1, Kind: sim.KindBooster, Pos: cell(3, 4), Visible: true}, 2: {ID: 2, Kind: sim.KindMine, Pos: cell(4, 3), Visible: true},
+		3: {ID: 3, Kind: sim.KindHealth, Pos: cell(2, 4)}, 4: {ID: 4, Kind: sim.KindHealth, Pos: cell(9, 9), Visible: true},
+	}
+	blocks, turrets, crates, mines, items := g.hiddenThings(image.Pt(320, 320), sim.Vec2{})
+	if !slices.Equal(blocks, [][2]int{{2, 2}, {1, 3}}) {
+		t.Errorf("blocks %v are shown", blocks)
+	}
+	if len(mines) != 1 || mines[0].ID != 2 {
+		t.Errorf("mines %v are shown", mines)
+	}
+	if len(items) != 1 || items[0].ID != 1 {
+		t.Errorf("items %v are shown", items)
+	}
+	if len(crates) != 1 || crates[0].ID != 102 {
+		t.Errorf("crates %v are shown", crates)
+	}
+	if len(turrets) != 1 || turrets[0].ID != 101 {
+		t.Errorf("bodies %v are shown", turrets)
 	}
 }

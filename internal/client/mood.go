@@ -29,7 +29,7 @@ func (g *game) has(sprite string) bool { return g.assets.sprites[sprite] != nil 
 
 func (c *canvas) pattern(name string, area rect, shift sim.Vec2, scale float32, tone tint) {
 	s := c.sprites.get(name)
-	size := c.dst.Bounds().Size()
+	size := c.size()
 	x0, y0 := max(0, area.x-c.origin.X), max(0, area.y-c.origin.Y)
 	x1, y1 := min(float32(size.X), area.x+area.w-c.origin.X), min(float32(size.Y), area.y+area.h-c.origin.Y)
 	if x0 >= x1 || y0 >= y1 {
@@ -44,7 +44,7 @@ func (c *canvas) pattern(name string, area rect, shift sim.Vec2, scale float32, 
 	top := wrap((y0+c.origin.Y-shift.Y)*ky, float32(pixels.Dy())) + float32(pixels.Min.Y)
 	corner := func(x, y float32) ebiten.Vertex {
 		return ebiten.Vertex{
-			DstX: x, DstY: y, SrcX: left + (x-x0)*kx, SrcY: top + (y-y0)*ky,
+			DstX: x * float32(c.scale()), DstY: y * float32(c.scale()), SrcX: left + (x-x0)*kx, SrcY: top + (y-y0)*ky,
 			ColorR: tone.r, ColorG: tone.g, ColorB: tone.b, ColorA: tone.a,
 		}
 	}
@@ -105,7 +105,7 @@ func (g *game) drawGlows(c *canvas) {
 }
 
 func (g *game) drawMotes(c *canvas) {
-	size := c.dst.Bounds().Size()
+	size := c.size()
 	w, h := float64(size.X)+32, float64(size.Y)+32
 	s := c.sprites.get("mote")
 	wrap := func(x, limit float64) float32 { return float32(math.Mod(math.Mod(x, limit)+limit, limit)) - 16 }
@@ -122,7 +122,7 @@ func (g *game) drawMotes(c *canvas) {
 }
 
 func (g *game) drawAir(c *canvas) {
-	size := c.dst.Bounds().Size()
+	size := c.size()
 	w, h := float32(size.X), float32(size.Y)
 	if g.has("cloud_shadow") {
 		c.pattern("cloud_shadow", rect{c.origin.X, c.origin.Y, w, h}, sim.Vec2{X: 14, Y: 6}.Mul(float32(math.Mod(g.clock, 6000))), 5, opaque)
