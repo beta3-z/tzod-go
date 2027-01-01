@@ -49,6 +49,7 @@ type assets struct {
 	lightMap      lightMap
 	cover         cover
 	hints         hints
+	waves         waves
 	maps          []string
 	ownMaps       []string
 	draft         *server.MapFile

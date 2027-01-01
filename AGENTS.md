@@ -37,8 +37,9 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
   one. Code that draws to `canvas.dst` itself multiplies by `canvas.scale()`. Military has two pixels for a unit (`DENSE`).
 - Themes of players (`own_theme.go`) may come from strangers: check size, frames and numbers before use, a mistake costs one picture.
 - Marks of damage (`wear.go`) are only a picture, each client makes its own from events and health.
-- Light behind walls (`light.go`) and the own tank under leaves (`cover.go`) are drawn to their pictures before the frame starts.
+- Waves (`waves.go`), light behind walls (`light.go`) and the own tank under leaves (`cover.go`) are drawn to their pictures before the frame starts.
   Leaves show the own tank, walls, water, crates, items and, fainter, turrets and mines: the wood must hide other tanks.
+- Draw the things of a map with `inOrder`: Go gives them in a random order, and things that overlap would flicker.
 - Never draw to another image between two draws to the final screen: Ebitengine then clears the screen on macOS.
 
 ## How to check

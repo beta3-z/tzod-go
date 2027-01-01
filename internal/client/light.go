@@ -272,12 +272,12 @@ func (g *game) findLamps(list []shiner) []shiner {
 			add(e.pos.Add(e.to.Sub(e.pos).Mul(at)), radius, tone, power*0.6)
 		}
 	}
-	for _, s := range g.bodies {
+	for s := range inOrder(g.bodies) {
 		if s.Kind == sim.KindTank && s.Flags&sim.FlagBooster != 0 {
 			add(g.bodyNow(s).Pos, 100, yellowLight, 0.35)
 		}
 	}
-	for _, i := range g.items {
+	for i := range inOrder(g.items) {
 		if i.Visible && i.Boosted {
 			add(i.Pos, 90, yellowLight, 0.3)
 		}

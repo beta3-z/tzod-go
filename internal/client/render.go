@@ -3,6 +3,8 @@ package client
 import (
 	"fmt"
 	"image/color"
+	"iter"
+	"maps"
 	"math"
 	"slices"
 
@@ -62,6 +64,7 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 	g.prepareLight(size.X, size.Y, c.origin)
 	g.prepareCover(detail)
 	g.prepareHints(size, c.origin, detail)
+	g.prepareWaves(size, c.origin, detail)
 	screen.Fill(color.Black)
 	c.tile("background", g.left, g.top, g.right, g.bottom)
 
@@ -81,22 +84,13 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 		if g.water[at] {
 			c.sprite("water", waterFrame, opaque, pos, right)
 		} else if g.inside(pos) {
-			g.shore(c, at, pos)
+			g.shore(c, "water", at, pos)
 			if g.has("ground_decal") {
 				g.drawDecal(c, at, pos)
 			}
 		}
 	})
-	if g.has("water_light") {
-		drift := float32(math.Mod(g.clock, 6000))
-		blocks(func(at [2]int, pos sim.Vec2) {
-			if g.water[at] {
-				area := rect{pos.X - block/2, pos.Y - block/2, block, block}
-				c.pattern("water_light", area, sim.Vec2{X: 7, Y: 4}.Mul(drift), 1, opaque)
-				c.pattern("water_light", area, sim.Vec2{X: -5, Y: 6}.Mul(drift), 1, fade(0.7))
-			}
-		})
-	}
+	c.drawWaves(&g.assets.waves)
 	g.effects.draw(c, layerGround)
 	g.effects.draw(c, layerRay)
 	blocks(func(at [2]int, _ sim.Vec2) { g.drawWallShadow(c, at) })
@@ -107,10 +101,9 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 	})
 
 	bodies := make([]sim.BodyState, 0, len(g.bodies))
-	for _, s := range g.bodies {
+	for s := range inOrder(g.bodies) {
 		bodies = append(bodies, g.bodyNow(s))
 	}
-	slices.SortFunc(bodies, func(a, b sim.BodyState) int { return int(a.ID) - int(b.ID) })
 	for _, s := range bodies {
 		switch {
 		case s.Kind == sim.KindCrate:
@@ -205,7 +198,7 @@ var shoreRules = [...]struct{ frame, with, without int }{
 	{20, ct | lc | rc | cb, 0},
 }
 
-func (g *game) shore(c *canvas, at [2]int, pos sim.Vec2) {
+func (g *game) shore(c *canvas, name string, at [2]int, pos sim.Vec2) {
 	near := 0
 	for i, d := range around {
 		if g.water[[2]int{at[0] + d[0], at[1] + d[1]}] {
@@ -217,7 +210,7 @@ func (g *game) shore(c *canvas, at [2]int, pos sim.Vec2) {
 	}
 	for _, r := range shoreRules {
 		if near&r.with == r.with && near&r.without == 0 {
-			c.sprite("water", r.frame, opaque, pos, sim.Vec2{X: 1})
+			c.sprite(name, r.frame, opaque, pos, sim.Vec2{X: 1})
 		}
 	}
 }
@@ -327,8 +320,18 @@ var itemSprites = map[sim.Kind]string{
 	sim.KindShock: "pu_shock", sim.KindBooster: "pu_booster",
 }
 
+func inOrder[T any](things map[uint32]T) iter.Seq[T] {
+	return func(yield func(T) bool) {
+		for _, id := range slices.Sorted(maps.Keys(things)) {
+			if !yield(things[id]) {
+				return
+			}
+		}
+	}
+}
+
 func (g *game) drawItems(c *canvas) {
-	for _, i := range g.items {
+	for i := range inOrder(g.items) {
 		if i.Visible {
 			g.drawItem(c, i)
 		}

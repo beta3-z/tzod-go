@@ -119,7 +119,7 @@ func (g *game) hiddenThings(size image.Point, origin sim.Vec2) (blocks [][2]int,
 			}
 		}
 	}
-	for _, s := range g.bodies {
+	for s := range inOrder(g.bodies) {
 		switch {
 		case !g.underWood(s.Pos):
 		case s.Kind.IsTurret():
@@ -128,7 +128,7 @@ func (g *game) hiddenThings(size image.Point, origin sim.Vec2) (blocks [][2]int,
 			crates = append(crates, s)
 		}
 	}
-	for _, i := range g.items {
+	for i := range inOrder(g.items) {
 		switch {
 		case !i.Visible || !g.underWood(i.Pos):
 		case i.Kind == sim.KindMine:

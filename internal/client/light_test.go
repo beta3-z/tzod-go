@@ -166,3 +166,22 @@ func TestWoodGivesAwayEverythingButTanks(t *testing.T) {
 		t.Errorf("bodies %v are shown", turrets)
 	}
 }
+
+func TestThingsAreDrawnInOneOrder(t *testing.T) {
+	g := walledGame(t)
+	g.items, g.bodies, g.water = map[uint32]sim.ItemState{}, map[uint32]sim.BodyState{}, map[[2]int]bool{}
+	g.wood[[2]int{2, 2}] = true
+	for id := range uint32(40) {
+		g.items[id] = sim.ItemState{ID: id, Kind: sim.KindMine, Pos: cell(2, 2), Visible: true}
+		g.bodies[id] = sim.BodyState{ID: id, Kind: sim.KindCrate, Pos: cell(2, 2)}
+	}
+	for range 5 {
+		_, _, crates, mines, _ := g.hiddenThings(image.Pt(320, 320), sim.Vec2{})
+		if !slices.IsSortedFunc(mines, func(a, b sim.ItemState) int { return cmp.Compare(a.ID, b.ID) }) {
+			t.Fatal("mines change their order")
+		}
+		if !slices.IsSortedFunc(crates, func(a, b sim.BodyState) int { return cmp.Compare(a.ID, b.ID) }) {
+			t.Fatal("crates change their order")
+		}
+	}
+}
