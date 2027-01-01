@@ -56,7 +56,7 @@ func (r rect) shrink(d float32) rect { return rect{r.x + d, r.y + d, r.w - 2*d, 
 type ui struct {
 	*assets
 	in      input
-	picture []func(dst *ebiten.Image)
+	picture []func(dst *canvas)
 	over    bool
 	grabbed bool
 	focus   string
@@ -148,33 +148,26 @@ func (u *ui) choose(r rect) (chosen, pressed bool) {
 	return false, false
 }
 
-func (u *ui) draw(f func(dst *ebiten.Image)) { u.picture = append(u.picture, f) }
+func (u *ui) draw(f func(dst *canvas)) { u.picture = append(u.picture, f) }
 
-func (u *ui) show(dst *ebiten.Image) {
+func (u *ui) show(dst *canvas) {
 	for _, f := range u.picture {
 		f(dst)
 	}
 }
 
-var (
-	uiBack   = color.RGBA{18, 24, 20, 240}
-	uiEdge   = color.RGBA{70, 95, 78, 255}
-	uiButton = color.RGBA{44, 58, 49, 255}
-	uiHover  = color.RGBA{64, 86, 71, 255}
-	uiActive = color.RGBA{36, 118, 128, 255}
-	uiField  = color.RGBA{8, 11, 9, 255}
-	uiChosen = color.RGBA{120, 235, 245, 255}
-)
-
-func fillRect(dst *ebiten.Image, r rect, c color.Color) {
-	vector.FillRect(dst, r.x, r.y, r.w, r.h, c, false)
+func fillRect(dst *canvas, r rect, c color.Color) {
+	k := float32(dst.scale())
+	vector.FillRect(dst.dst, r.x*k, r.y*k, r.w*k, r.h*k, c, false)
 }
 
-func strokeRect(dst *ebiten.Image, r rect, c color.Color) {
-	vector.StrokeRect(dst, r.x+0.5, r.y+0.5, r.w-1, r.h-1, 1, c, false)
+func strokeRect(dst *canvas, r rect, c color.Color) {
+	k := float32(dst.scale())
+	vector.StrokeRect(dst.dst, (r.x+0.5)*k, (r.y+0.5)*k, (r.w-1)*k, (r.h-1)*k, k, c, false)
 }
 
 func (u *ui) panel(r rect) {
+	look := u.sprites.look()
 	if r.has(u.in.x, u.in.y) {
 		u.over = true
 		if u.in.left.pressed || u.in.right.pressed || u.in.middle.pressed {
@@ -182,42 +175,57 @@ func (u *ui) panel(r rect) {
 			u.focus = ""
 		}
 	}
-	u.draw(func(dst *ebiten.Image) {
-		fillRect(dst, r, uiBack)
-		strokeRect(dst, r, uiEdge)
+	u.draw(func(dst *canvas) {
+		fillRect(dst, r, look.back)
+		strokeRect(dst, r, look.edge)
 	})
 }
 
-func (u *ui) font() *sprite { return u.sprites.get("font_small") }
+func (u *ui) font() *sprite { return u.sprites.text() }
 
 func (u *ui) label(x, y float32, text string, a align, tone tint) {
-	u.draw(func(dst *ebiten.Image) { drawText(dst, u.font(), text, x, y, a, tone) })
+	u.draw(func(dst *canvas) { dst.write(u.font(), text, x, y, a, tone) })
 }
 
 func (u *ui) fit(text string, width float32) string {
-	return shorten(text, max(3, int(width/(u.font().width-1))))
+	return fitted(u.font(), text, width)
+}
+
+func fitted(font *sprite, text string, width float32) string {
+	for n := len([]rune(text)) - 1; n >= 3 && textWidth(font, text) > width; n-- {
+		text = shorten(text, n)
+	}
+	return text
 }
 
 func (u *ui) press(r rect, on bool, tip string) (pressed bool) {
+	look := u.sprites.look()
 	chosen, byKey := u.choose(r)
 	over := r.has(u.in.x, u.in.y) && !u.modal && !u.byKeys
 	if over && tip != "" {
 		u.tip = tip
 	}
-	u.draw(func(dst *ebiten.Image) {
-		c := uiButton
+	u.draw(func(dst *canvas) {
+		c := look.button
 		switch {
 		case on:
-			c = uiActive
+			c = look.active
 		case over || chosen:
-			c = uiHover
+			c = look.hover
 		}
 		fillRect(dst, r, c)
+		if look.pressed {
+			fillRect(dst, rect{r.x, r.y, r.w, 1}, color.NRGBA{255, 236, 200, 26})
+			fillRect(dst, rect{r.x, r.y + r.h - 1, r.w, 1}, color.NRGBA{0, 0, 0, 90})
+			if over || on {
+				fillRect(dst, rect{r.x, r.y, 2, r.h}, look.chosen)
+			}
+		}
 		if chosen {
-			strokeRect(dst, r, uiChosen)
-			strokeRect(dst, r.shrink(1), uiChosen)
-		} else if over {
-			strokeRect(dst, r, uiEdge)
+			strokeRect(dst, r, look.chosen)
+			strokeRect(dst, r.shrink(1), look.chosen)
+		} else if over && !look.pressed {
+			strokeRect(dst, r, look.edge)
 		}
 	})
 	if byKey || over && u.in.left.pressed {
@@ -230,16 +238,15 @@ func (u *ui) press(r rect, on bool, tip string) (pressed bool) {
 func (u *ui) bigButton(r rect, text string, on bool, tip string) bool {
 	pressed := u.press(r, on, tip)
 	font := u.sprites.title()
-	for n := len([]rune(text)); n > 3 && textWidth(font, text) > r.w; n-- {
-		text = shorten(text, n)
-	}
-	u.draw(func(dst *ebiten.Image) {
-		drawText(dst, font, text, r.x+r.w/2, r.y+(r.h-font.height)/2, alignCenter, opaque)
+	text = fitted(font, text, r.w-8)
+	u.draw(func(dst *canvas) {
+		dst.write(font, text, r.x+r.w/2, r.y+(r.h-font.height)/2, alignCenter, opaque)
 	})
 	return pressed
 }
 
 func (u *ui) slider(id string, r rect, value *int, most int) (changed bool) {
+	look := u.sprites.look()
 	if r.has(u.in.x, u.in.y) && u.in.left.pressed {
 		u.sliding = id
 	}
@@ -251,24 +258,24 @@ func (u *ui) slider(id string, r rect, value *int, most int) (changed bool) {
 		*value = max(0, min(most, int((u.in.x-r.x)/r.w*float32(most)+0.5)))
 	}
 	part := float32(*value) / float32(most)
-	u.draw(func(dst *ebiten.Image) {
+	u.draw(func(dst *canvas) {
 		line := rect{r.x, r.y + r.h/2 - 4, r.w, 8}
-		fillRect(dst, line, uiField)
-		fillRect(dst, rect{line.x, line.y, line.w * part, line.h}, uiActive)
-		fillRect(dst, rect{r.x + r.w*part - 5, r.y + 3, 10, r.h - 6}, uiChosen)
+		fillRect(dst, line, look.field)
+		fillRect(dst, rect{line.x, line.y, line.w * part, line.h}, look.active)
+		fillRect(dst, rect{r.x + r.w*part - 5, r.y + 3, 10, r.h - 6}, look.chosen)
 	})
 	return *value != before
 }
 
 func (u *ui) button(r rect, text string, on bool, tip string) bool {
 	pressed := u.press(r, on, tip)
-	u.label(r.x+r.w/2, r.y+(r.h-u.font().height)/2, u.fit(text, r.w), alignCenter, opaque)
+	u.label(r.x+r.w/2, r.y+(r.h-u.font().height)/2, u.fit(text, r.w-4), alignCenter, opaque)
 	return pressed
 }
 
-func (u *ui) picturePress(r rect, on bool, tip string, picture func(dst *ebiten.Image, r rect)) bool {
+func (u *ui) picturePress(r rect, on bool, tip string, picture func(dst *canvas, r rect)) bool {
 	pressed := u.press(r, on, tip)
-	u.draw(func(dst *ebiten.Image) { picture(dst, r) })
+	u.draw(func(dst *canvas) { picture(dst, r) })
 	return pressed
 }
 
@@ -301,6 +308,7 @@ func (u *ui) number(id string, r rect, value *int, lo, hi int, shown string) (ch
 }
 
 func (u *ui) typedStepper(id string, r rect, value *int, lo, hi int, shown string) (typed bool, k int) {
+	look := u.sprites.look()
 	before := *value
 	middle := rect{r.x + r.h + 2, r.y, r.w - 2*r.h - 4, r.h}
 	chosen, byKey := u.choose(middle)
@@ -335,21 +343,21 @@ func (u *ui) typedStepper(id string, r rect, value *int, lo, hi int, shown strin
 			u.in.pressed = func(ebiten.Key) bool { return false }
 		}
 	}
-	u.draw(func(dst *ebiten.Image) {
-		fillRect(dst, middle, uiField)
+	u.draw(func(dst *canvas) {
+		fillRect(dst, middle, look.field)
 		switch {
 		case chosen:
-			strokeRect(dst, middle, uiChosen)
+			strokeRect(dst, middle, look.chosen)
 		case focused:
-			strokeRect(dst, middle, uiActive)
+			strokeRect(dst, middle, look.active)
 		case over:
-			strokeRect(dst, middle, uiEdge)
+			strokeRect(dst, middle, look.edge)
 		}
 	})
 	text, tone := shown, opaque
 	if focused {
 		if text = u.digits + "_"; u.whole {
-			text, tone = u.digits, tint{0.4, 0.95, 1, 1}
+			text, tone = u.digits, u.sprites.look().caption
 		}
 	}
 	return *value != before, u.stepper(r, text, tone)
@@ -364,6 +372,7 @@ func (u *ui) secret(id string, r rect, text *string, limit int) (changed bool) {
 }
 
 func (u *ui) textField(id string, r rect, text *string, limit int, hidden bool) (changed bool) {
+	look := u.sprites.look()
 	chosen, byKey := u.choose(r)
 	over := r.has(u.in.x, u.in.y) && !u.modal
 	if byKey || over && u.in.left.pressed {
@@ -402,16 +411,16 @@ func (u *ui) textField(id string, r rect, text *string, limit int, hidden bool) 
 	if focused {
 		shown = append(shown, '_')
 	}
-	if n := int((r.w - 8) / (u.font().width - 1)); len(shown) > n {
-		shown = shown[len(shown)-n:]
+	for len(shown) > 1 && textWidth(u.font(), string(shown)) > r.w-8 {
+		shown = shown[1:]
 	}
-	u.draw(func(dst *ebiten.Image) {
-		fillRect(dst, r, uiField)
-		edge := uiEdge
+	u.draw(func(dst *canvas) {
+		fillRect(dst, r, look.field)
+		edge := look.edge
 		if focused {
-			edge = uiActive
+			edge = look.active
 		} else if chosen {
-			edge = uiChosen
+			edge = look.chosen
 		}
 		strokeRect(dst, r, edge)
 	})
@@ -421,25 +430,26 @@ func (u *ui) textField(id string, r rect, text *string, limit int, hidden bool) 
 
 func (u *ui) window(width, height, w, h float32, title string) rect {
 	r := rect{(width - w) / 2, (height - h) / 2, w, h}
-	u.draw(func(dst *ebiten.Image) { fillRect(dst, rect{0, 0, width, height}, color.RGBA{0, 0, 0, 140}) })
+	u.draw(func(dst *canvas) { fillRect(dst, rect{0, 0, width, height}, color.RGBA{0, 0, 0, 140}) })
 	u.modal = false
 	u.panel(r)
 	u.over, u.grabbed = true, true
-	u.label(r.x+r.w/2, r.y+12, title, alignCenter, tint{0.7, 1, 0.7, 1})
+	u.label(r.x+r.w/2, r.y+12, title, alignCenter, u.sprites.look().title)
 	return rect{r.x + 16, r.y + 36, r.w - 32, r.h - 52}
 }
 
 func (u *ui) showTip(width float32) {
+	look := u.sprites.look()
 	if u.tip == "" {
 		return
 	}
 	text, x, y := u.tip, u.in.x+14, u.in.y+18
 	w := textWidth(u.font(), text) + 10
 	x = max(0, min(x, width-w))
-	u.draw(func(dst *ebiten.Image) {
-		fillRect(dst, rect{x, y, w, u.font().height + 8}, uiField)
-		strokeRect(dst, rect{x, y, w, u.font().height + 8}, uiEdge)
-		drawText(dst, u.font(), text, x+5, y+4, alignLeft, opaque)
+	u.draw(func(dst *canvas) {
+		fillRect(dst, rect{x, y, w, u.font().height + 8}, look.field)
+		strokeRect(dst, rect{x, y, w, u.font().height + 8}, look.edge)
+		dst.write(u.font(), text, x+5, y+4, alignLeft, opaque)
 	})
 }
 

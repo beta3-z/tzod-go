@@ -535,6 +535,7 @@ def weapons(p):
     t.solid(t.box(1, -5.6, 4, 5.6), DARK, bevel=.8)
     t.solid(t.poly([(9, 0), (9, -3.2), (26, -.5), (26, 0)]), "d2d3ca", bevel=1.4)
     t.save("weap_ram")
+    describe("weap_ram", barrels=37)
 
     t = Art(p, 40, 24)
     t.solid((t.disc(-7, 0, 9.4) | t.box(-7, -9, 2, 9)) & t.box(-20, -12, 2, 12), "d9941f")
@@ -561,6 +562,7 @@ def weapons(p):
     t.solid(t.box(17, -5.4, 19.6, 5.4), DARK, bevel=.6)
     t.fill(t.box(19.2, -3.4, 21.4, 3.4), "ff8a2a")
     t.save("weap_zippo")
+    describe("weap_zippo", nozzle=21)
     plasma_parts()
     bfg_parts()
     bfg_glow()
@@ -1730,7 +1732,7 @@ def signs(p):
 def lettering(p):
     found = subprocess.run(["go", "list", "-m", "-f", "{{.Dir}}", "golang.org/x/image"], cwd=ROOT, capture_output=True, text=True, check=True)
     face = pathlib.Path(found.stdout.strip()) / "font" / "gofont" / "ttfs" / "Go-Bold.ttf"
-    for name, size, cell, pad in (("hud_small", 21, 26, 3), ("hud_title", 38, 46, 4)):
+    for name, size, cell, pad in (("hud_small", 21, 26, 3), ("menu_text", 24, 30, 3), ("hud_title", 38, 46, 4)):
         font = ImageFont.truetype(str(face), size)
         high, wide = 14 * cell, 16 * cell
         solid, advances = Image.new("L", (wide, high)), []

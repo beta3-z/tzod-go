@@ -35,10 +35,16 @@ func (s *shell) mainPage() {
 		list = append(list, entry{label: "Quit", act: func() { a.quit = true }})
 	}
 	const w, h, gap = 300, 42, 8
-	x, y := float32(48), (s.height-float32(len(list))*(h+gap)-60)/2
-	s.panel(rect{x - 20, y - 20, w + 40, float32(len(list))*(h+gap) + 72})
-	s.title(x+w/2, y, s.tr("TANK: ZONE OF DEATH"), alignCenter)
-	y += 40
+	head := float32(40)
+	if s.modern() {
+		head = 0
+	}
+	x, y := float32(48), (s.height-float32(len(list))*(h+gap)-20-head)/2
+	s.panel(rect{x - 20, y - 20, w + 40, float32(len(list))*(h+gap) + 32 + head})
+	if head > 0 {
+		s.title(x+w/2, y, s.tr("TANK: ZONE OF DEATH"), alignCenter)
+	}
+	y += head
 	for _, e := range list {
 		if s.bigButton(rect{x, y, w, h}, s.tr(e.label), false, e.tip) {
 			e.act()
@@ -124,7 +130,7 @@ func (s *shell) setup(public bool) {
 	if public {
 		action, addr, home = "Host", ":8080", (*shell).hostPage
 		if ips := localAddresses(); len(ips) > 0 {
-			s.label(area.x+area.w-side/2, s.height-18, s.trf("Address for other players: %s (port 8080)", strings.Join(ips, ", ")), alignCenter, tint{1, 0.9, 0.5, 1})
+			s.label(area.x+area.w, s.height-18, s.fit(s.trf("Address for other players: %s (port 8080)", strings.Join(ips, ", ")), area.w), alignRight, s.sprites.look().notice)
 		}
 	}
 	if s.bigButton(rect{x, r.y + r.h - 48, w, 38}, s.tr(action), true, "") {
@@ -239,9 +245,9 @@ func (s *shell) mapGrid(r rect, maps []string, chosen *string) {
 		bar := rect{r.x + r.w - 4, area.y, 4, area.h}
 		part := bar.h * float32(rows) / float32(lines)
 		at := bar.y + (bar.h-part)*float32(s.scroll)/float32(lines-rows)
-		s.draw(func(dst *ebiten.Image) {
-			fillRect(dst, bar, uiField)
-			fillRect(dst, rect{bar.x, at, bar.w, part}, uiEdge)
+		s.draw(func(dst *canvas) {
+			fillRect(dst, bar, dst.sprites.look().field)
+			fillRect(dst, rect{bar.x, at, bar.w, part}, dst.sprites.look().edge)
 		})
 	}
 }
@@ -283,7 +289,7 @@ func (s *shell) campaignPage() {
 			tone := opaque
 			if !open {
 				tone = fade(0.25)
-				s.draw(func(dst *ebiten.Image) { fillRect(dst, card, uiBack) })
+				s.draw(func(dst *canvas) { fillRect(dst, card, dst.sprites.look().back) })
 			} else if s.press(card, false, s.trf("Opponents: %d, frags: %d, minutes: %v", len(m.bots), m.frags, m.minutes)) {
 				a.home = (*shell).campaignPage
 				a.startMission(at)
@@ -339,7 +345,7 @@ func (s *shell) resultPage() {
 		y += 26
 		tone := opaque
 		if p.ID == a.game.me {
-			tone = tint{1, 0.9, 0.3, 1}
+			tone = s.sprites.look().own
 		}
 		s.tank(p.Skin, r.x+50, y+6, 24, sim.Vec2{Y: -1})
 		s.label(r.x+76, y, p.Nick, alignLeft, tone)
@@ -587,7 +593,7 @@ func (s *shell) controlsTab(r rect) {
 	}
 	if s.binding != "" {
 		s.bind()
-		s.label(r.x, r.y+r.h-14, s.tr("Esc: cancel.  Backspace: no key"), alignLeft, tint{1, 0.9, 0.5, 1})
+		s.label(r.x, r.y+r.h-14, s.tr("Esc: cancel.  Backspace: no key"), alignLeft, s.sprites.look().notice)
 		return
 	}
 	if s.button(rect{r.x, r.y + r.h - 24, 180, 24}, s.tr("Usual keys"), false, "") {
@@ -706,8 +712,8 @@ func (s *shell) screenTab(r rect) {
 	}
 	y += float32(shown)*themeRow + sampleGap
 	sample := rect{r.x, y, 480, sampleHeight}
-	s.draw(func(dst *ebiten.Image) {
-		s.drawSample(&canvas{dst: dst, sprites: s.sprites}, sample)
+	s.draw(func(dst *canvas) {
+		s.drawSample(dst, sample)
 	})
 	y += sample.h + sampleGap
 	if where != "" {
@@ -715,7 +721,7 @@ func (s *shell) screenTab(r rect) {
 		y += pathHeight
 	}
 	if len(s.themeProblems) > 0 {
-		s.label(r.x, y, s.tr("Taken from Classic because of mistakes:"), alignLeft, tint{1, 0.6, 0.4, 1})
+		s.label(r.x, y, s.tr("Taken from Classic because of mistakes:"), alignLeft, s.sprites.look().bad)
 		for i, problem := range s.themeProblems[:min(mostProblems, len(s.themeProblems))] {
 			s.label(r.x, y+problemsTitle+float32(i)*problemHeight, s.fit(problem, r.w), alignLeft, opaque)
 		}

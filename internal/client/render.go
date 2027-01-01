@@ -147,7 +147,7 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 		if s.Kind == sim.KindTank {
 			g.drawFlash(c, s)
 		}
-		if s.Kind != sim.KindCrate && !g.still && s.ID != g.assets.cover.tank {
+		if s.Kind != sim.KindCrate && !g.still && !g.quiet && s.ID != g.assets.cover.tank {
 			g.drawLabels(c, s)
 		}
 	}
@@ -431,7 +431,13 @@ func (g *game) drawGun(c *canvas, s sim.BodyState) {
 		case s.Weapon == sim.KindPlasma && g.drawPlasma(c, s, dir, moving):
 		case s.Weapon == sim.KindBFG && g.drawBFG(c, s, dir, moving):
 		case s.Weapon == sim.KindRockets && g.has("launcher"):
-			g.drawLauncher(c, s.Pos, dir, g.tanks[s.ID], 2)
+			g.drawLauncher(c, g.jolted(s, dir, moving), dir, g.tanks[s.ID], 2)
+		case s.Weapon == sim.KindRipper:
+			g.drawRipper(c, s, dir, moving)
+		case s.Weapon == sim.KindZippo:
+			g.drawZippo(c, s, dir)
+		case s.Weapon == sim.KindRam:
+			g.drawRam(c, s, dir)
 		case recoiling:
 			pos := g.drawRecoiling(c, s, dir, moving)
 			if s.Weapon == sim.KindGauss {
@@ -440,9 +446,6 @@ func (g *game) drawGun(c *canvas, s sim.BodyState) {
 		default:
 			c.sprite(name, 0, shadowTint, s.Pos.Add(sim.Vec2{X: 2, Y: 2}), dir)
 			c.sprite(name, 0, opaque, s.Pos, dir)
-		}
-		if v := g.tanks[s.ID]; s.Weapon == sim.KindRipper && (v == nil || g.clock-v.shotAt > 0.5) {
-			c.sprite("projectile_disk", 0, opaque, s.Pos.Sub(dir.Mul(8)), sim.Direction(float32(math.Mod(g.clock*10, 2*math.Pi))))
 		}
 	}
 	g.drawBoost(c, s, true)
@@ -643,7 +646,9 @@ var (
 	dying   = tint{0.86, 0.24, 0.16, 1}
 )
 
-func (g *game) modern() bool { return g.has("hud_small") }
+func (g *game) modern() bool { return g.assets.modern() }
+
+func (a *assets) modern() bool { return a.sprites["hud_small"] != nil }
 
 func stateOf(health float32) tint {
 	switch {
@@ -730,8 +735,7 @@ func (g *game) drawScores(c *canvas) {
 	const width, row = 540, 18
 	height := float32(row*(len(list)+2) + 20)
 	x, y := (float32(size.X)-width)/2, (float32(size.Y)-height)/2
-	k := float32(c.scale())
-	panel(c.dst, x*k, y*k, width*k, height*k)
+	c.panel(rect{x, y, width, height})
 	x, y = x+16, y+12
 	columns := func(tone tint, name, team, score, deaths, ping string) {
 		c.write(font, name, x, y, alignLeft, tone)
@@ -750,7 +754,7 @@ func (g *game) drawScores(c *canvas) {
 	for _, p := range list {
 		tone, team, ping := opaque, "-", "-"
 		if p.ID == g.me {
-			tone = tint{1, 0.9, 0.3, 1}
+			tone = c.sprites.look().own
 		}
 		if p.Team > 0 {
 			team = fmt.Sprint(p.Team)

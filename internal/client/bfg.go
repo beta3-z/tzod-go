@@ -29,6 +29,8 @@ const (
 	clawRelease = 1.9
 	clawSnap    = 0.05
 	clawReturn  = 0.75
+	clawShiver  = 0.14
+	clawBeat    = 150
 )
 
 var clawHinge = sim.Vec2{X: -0.5, Y: 6.6}
@@ -89,6 +91,11 @@ func (b bfg) claws(boosted bool) (open, back float32) {
 	left := float32(1 - (b.age-clawSnap)/(clawReturn-clawSnap))
 	k := left * left * (3 - 2*left)
 	return clawRelease * k, k
+}
+
+func (b bfg) tremble() float32 {
+	k := b.pumped()
+	return clawShiver * k * k * k * k * float32(math.Sin(b.age*clawBeat))
 }
 
 func (c *canvas) claw(draw func(pos, dir sim.Vec2), pos, dir sim.Vec2, side, open, back float32) {
@@ -159,6 +166,7 @@ func (g *game) drawBFG(c *canvas, s sim.BodyState, dir sim.Vec2, r recoil) bool 
 	}
 	alive := g.has("bfg_parts")
 	open, back := now.claws(v.shotBoosted)
+	open += now.tremble()
 	if under := pos.Add(sim.Vec2{X: 2, Y: 2}); alive {
 		g.drawClaws(c, under, dir, shadowTint, open, back)
 		g.drawClaws(c, pos, dir, opaque, open, back)

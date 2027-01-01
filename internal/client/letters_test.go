@@ -24,7 +24,7 @@ func TestLettersHaveTheirOwnWidth(t *testing.T) {
 
 func TestMilitaryKnowsEveryLetterOfTheGame(t *testing.T) {
 	own := must(loadPictures(testData, "themes/"+usualTheme))
-	for _, name := range []string{"hud_small", "hud_title"} {
+	for _, name := range []string{"hud_small", "hud_title", "menu_text"} {
 		font := own[name]
 		for _, r := range "AZaz09:АЯаяЁё«»" {
 			if i := cp1251(r) - font.leadChar; i >= len(font.advances) || font.advances[i] <= 0 {

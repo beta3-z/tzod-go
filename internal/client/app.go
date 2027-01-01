@@ -127,6 +127,7 @@ type app struct {
 	aim         aim
 	final       *ebiten.Image
 	world       *ebiten.Image
+	title       *title
 	sharp       bool
 	finalHeight int
 	demo        sim.Control
@@ -401,6 +402,12 @@ func (a *app) Update() error {
 		a.link.send(&in)
 		a.lookAround()
 		g.step()
+	}
+	if a.game == nil && a.editor == nil && a.assets.modern() {
+		if a.title == nil {
+			a.title = newTitle(a.assets)
+		}
+		a.title.step(a.set.Skin, a.shell.in.x, a.shell.in.y, a.size[0], a.size[1])
 	}
 	a.showCursor(!a.aiming())
 	if a.quit || a.shot {
@@ -708,22 +715,19 @@ func (a *app) demoControls() sim.Control {
 
 func (a *app) Draw(screen *ebiten.Image) {
 	size := screen.Bounds().Size()
+	over := &canvas{dst: screen, sprites: a.assets.sprites}
 	a.sharp = false
 	switch {
 	case a.editing():
-		a.editor.drawTo(screen)
+		a.editor.drawTo(over)
 	case a.game != nil:
-		over := &canvas{dst: screen, sprites: a.assets.sprites}
-		if a.sharp = a.wantsDetail(); a.sharp {
-			a.drawWorld(size.X*worldDetail, size.Y*worldDetail)
-			over.dst, over.detail = a.world, worldDetail
-		} else {
-			a.game.draw(screen)
-		}
+		a.drawScene(a.game, over)
 		a.game.drawHUD(over, a.menu == nil && a.keys().held(actScores))
 		if a.debug {
 			a.drawDebug(over)
 		}
+	case a.title != nil && a.game == nil && a.assets.modern():
+		a.drawScene(a.title.game, over)
 	default:
 		splash := a.assets.sprites.get("gui_splash")
 		k := max(float64(size.X)/float64(splash.width), float64(size.Y)/float64(splash.height))
@@ -738,17 +742,17 @@ func (a *app) Draw(screen *ebiten.Image) {
 	}
 	font := a.assets.sprites.title()
 	if a.chat != nil {
-		panel(screen, 8, float32(size.Y)-44, float32(size.X)-16, 34)
-		drawText(screen, font, "> "+*a.chat+"_", 16, float32(size.Y)-38, alignLeft, opaque)
+		over.panel(rect{8, float32(size.Y) - 44, float32(size.X) - 16, 34})
+		over.write(font, "> "+*a.chat+"_", 16, float32(size.Y)-38, alignLeft, opaque)
 	}
 	if a.menu != nil {
-		a.shell.show(screen)
+		a.shell.show(over)
 	}
 	if l := a.lobby; l != nil && l.newsAtTick(a.ticks) != "" {
-		drawNews(screen, a.assets, l.news)
+		drawNews(over, a.assets, l.news)
 	}
 	if a.notice != "" && a.link == nil {
-		drawText(screen, a.assets.sprites.get("font_small"), a.notice, float32(size.X)/2, float32(size.Y)-30, alignCenter, tint{1, 0.9, 0.5, 1})
+		over.write(over.sprites.text(), a.notice, float32(size.X)/2, float32(size.Y)-30, alignCenter, over.sprites.look().notice)
 	}
 	if a.opt.Shot != "" && !a.shot && a.ticks >= int(a.opt.ShotAt.Seconds()*sim.TickRate) {
 		a.shot = true
@@ -765,18 +769,28 @@ func (a *app) wantsDetail() bool {
 	return a.set.Detail && float64(a.finalHeight) > viewHeight*enough
 }
 
-func (a *app) drawWorld(width, height int) {
+func (a *app) drawScene(g *game, over *canvas) {
+	size := over.size()
+	if a.sharp = a.wantsDetail(); !a.sharp {
+		g.draw(over.dst)
+		return
+	}
+	a.drawWorld(g, size.X*worldDetail, size.Y*worldDetail)
+	over.dst, over.detail = a.world, worldDetail
+}
+
+func (a *app) drawWorld(g *game, width, height int) {
 	if a.world == nil || a.world.Bounds().Dx() != width || a.world.Bounds().Dy() != height {
 		if a.world != nil {
 			a.world.Deallocate()
 		}
 		a.world = ebiten.NewImage(width, height)
 	}
-	a.game.drawDetailed(a.world, worldDetail)
+	g.drawDetailed(a.world, worldDetail)
 }
 
 func (a *app) wholePicture(screen *ebiten.Image) *ebiten.Image {
-	if a.game == nil || !a.sharp {
+	if !a.sharp {
 		return screen
 	}
 	img := ebiten.NewImageFromImage(a.world)

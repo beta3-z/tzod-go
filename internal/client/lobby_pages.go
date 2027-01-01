@@ -42,12 +42,12 @@ func (s *shell) wakeUp(l *lobbyState) {
 	}
 	r := rect{(s.width - 460) / 2, s.height/2 - 50, 460, 100}
 	s.dim(150)
-	s.draw(func(dst *ebiten.Image) {
-		fillRect(dst, r, uiField)
-		strokeRect(dst, r, uiChosen)
+	s.draw(func(dst *canvas) {
+		fillRect(dst, r, dst.sprites.look().field)
+		strokeRect(dst, r, dst.sprites.look().chosen)
 	})
 	s.title(r.x+r.w/2, r.y+18, s.tr("Are you here?"), alignCenter)
-	s.label(r.x+r.w/2, r.y+52, what, alignCenter, tint{1, 0.9, 0.5, 1})
+	s.label(r.x+r.w/2, r.y+52, what, alignCenter, s.sprites.look().notice)
 	s.label(r.x+r.w/2, r.y+72, s.tr("Move the mouse or press any key"), alignCenter, fade(0.8))
 }
 
@@ -70,12 +70,12 @@ func (s *shell) lockedPage(l *lobbyState) {
 	}
 }
 
-func drawNews(dst *ebiten.Image, assets *assets, text string) {
-	size := dst.Bounds().Size()
+func drawNews(dst *canvas, assets *assets, text string) {
+	size := dst.size()
 	r := rect{8, float32(size.Y) - 24, float32(size.X) - 16, 22}
-	fillRect(dst, r, uiField)
-	strokeRect(dst, r, uiChosen)
-	drawText(dst, assets.sprites.get("font_small"), assets.trf("Message of the server: %s", text), r.x+r.w/2, r.y+5, alignCenter, tint{1, 0.9, 0.5, 1})
+	fillRect(dst, r, dst.sprites.look().field)
+	strokeRect(dst, r, dst.sprites.look().chosen)
+	dst.write(assets.sprites.text(), assets.trf("Message of the server: %s", text), r.x+r.w/2, r.y+5, alignCenter, dst.sprites.look().notice)
 }
 
 func (s *shell) closePage() {
@@ -124,7 +124,7 @@ func (s *shell) peoplePage() {
 
 func (s *shell) lobbyNotice(l *lobbyState) {
 	if l.notice != "" && s.a.ticks-l.noticeAt < noticeTime {
-		s.label(s.width/2, s.height-18, l.notice, alignCenter, tint{1, 0.9, 0.5, 1})
+		s.label(s.width/2, s.height-18, l.notice, alignCenter, s.sprites.look().notice)
 	}
 }
 
@@ -372,7 +372,7 @@ func (s *shell) roomMembers(l *lobbyState, r rect, owner bool) {
 	for _, m := range room.Members {
 		tone := opaque
 		if m.ID == l.me {
-			tone = tint{1, 0.9, 0.3, 1}
+			tone = s.sprites.look().own
 		}
 		s.tank(m.Skin, r.x+32, y+row/2, row, sim.Vec2{Y: -1})
 		s.label(r.x+58, y+row/2-6, s.fit(protocol.Marked(m.Nick, m.ID), 230), alignLeft, tone)

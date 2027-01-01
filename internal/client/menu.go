@@ -1,7 +1,6 @@
 package client
 
 import (
-	"image/color"
 	"strings"
 	"unicode"
 
@@ -29,9 +28,10 @@ func edit(text *string, limit int) {
 	*text = string(runes)
 }
 
-func panel(dst *ebiten.Image, x, y, w, h float32) {
-	vector.FillRect(dst, x, y, w, h, color.RGBA{12, 18, 12, 215}, false)
-	vector.StrokeRect(dst, x, y, w, h, 2, color.RGBA{90, 130, 90, 255}, false)
+func (c *canvas) panel(r rect) {
+	k, look := float32(c.scale()), c.sprites.look()
+	fillRect(c, r, look.boxBack)
+	vector.StrokeRect(c.dst, r.x*k, r.y*k, r.w*k, r.h*k, 2*k, look.boxEdge, false)
 }
 
 func yesNo(b bool) string {

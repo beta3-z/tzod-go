@@ -28,6 +28,8 @@ var recoils = map[sim.Kind]recoil{
 	sim.KindCannon:     {sprite: "weap_cannon", depth: 7, jolt: 1.5, kick: 0.03, hold: 0.06, returned: 0.55, whenBoosted: 0.55},
 	sim.KindPlasma:     {sprite: "weap_plazma", jolt: 1, kick: 0.03, hold: 0.09, returned: 0.28, whenBoosted: 0.28},
 	sim.KindBFG:        {sprite: "weap_bfg", jolt: 5, kick: 0.03, hold: 0.08, returned: 0.7, whenBoosted: 0.7},
+	sim.KindRipper:     {sprite: "weap_ripper", jolt: 1.6, kick: 0.03, hold: 0.02, returned: 0.3, whenBoosted: 0.3},
+	sim.KindRockets:    {sprite: "weap_ak47", jolt: 1.4, kick: 0.02, returned: 0.14, whenBoosted: 0.1},
 	sim.KindGauss:      {sprite: "weap_gauss", jolt: 2.5, kick: 0.03, hold: 0.04, returned: 0.5, whenBoosted: 0.5},
 }
 
@@ -74,6 +76,11 @@ func (s *sprite) part(from, to sim.Vec2) *sprite {
 	p.width, p.height = float32(area.Dx())/kx, float32(area.Dy())/ky
 	p.pivot = s.pivot.Sub(sim.Vec2{X: float32(area.Min.X-bounds.Min.X) / kx, Y: float32(area.Min.Y-bounds.Min.Y) / ky})
 	return &p
+}
+
+func (g *game) jolted(s sim.BodyState, dir sim.Vec2, r recoil) sim.Vec2 {
+	v := g.tanks[s.ID]
+	return s.Pos.Sub(dir.Mul(r.jolt * r.at(v.shotAge(s.Weapon, g.clock), v != nil && v.shotBoosted)))
 }
 
 func (g *game) drawRecoiling(c *canvas, s sim.BodyState, dir sim.Vec2, r recoil) (pos sim.Vec2) {

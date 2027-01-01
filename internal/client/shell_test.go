@@ -38,7 +38,7 @@ func (v *visitor) tick(in input, pressed ...ebiten.Key) {
 	in.keys = pressed
 	if v.a.menu != nil {
 		v.a.shell.update(in, 1024, viewHeight)
-		v.a.shell.show(v.screen)
+		v.a.shell.show(&canvas{dst: v.screen, sprites: v.a.assets.sprites})
 	}
 }
 

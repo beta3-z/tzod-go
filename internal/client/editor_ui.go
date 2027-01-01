@@ -114,7 +114,7 @@ func (e *editor) sidebar() {
 			o = b
 		}
 		r := rect{x + float32(col)*(cell+1), y, cell, cell}
-		if e.picturePress(r, e.tool == toolBrush && e.class == c, e.tr(c.label), func(dst *ebiten.Image, r rect) {
+		if e.picturePress(r, e.tool == toolBrush && e.class == c, e.tr(c.label), func(dst *canvas, r rect) {
 			e.drawIcon(dst, o, r.shrink(4), 1)
 		}) {
 			e.class, e.tool, e.chosen = c, toolBrush, -1
@@ -133,10 +133,10 @@ func (e *editor) properties(x, y, w float32) {
 			e.label(x, y, o.Class(), alignLeft, opaque)
 			return
 		}
-		e.label(x, y, e.tr(c.label), alignLeft, tint{0.5, 0.95, 1, 1})
+		e.label(x, y, e.tr(c.label), alignLeft, e.sprites.look().caption)
 	case e.tool == toolBrush:
 		o = e.brush()
-		e.label(x, y, e.tr(c.label), alignLeft, tint{0.7, 1, 0.7, 1})
+		e.label(x, y, e.tr(c.label), alignLeft, e.sprites.look().title)
 	default:
 		e.label(x, y, e.tr("Click an object to see it"), alignLeft, fade(0.6))
 		return
@@ -169,9 +169,9 @@ func (e *editor) properties(x, y, w float32) {
 		case propCorner:
 			kind, now := sim.KindByClass(c.name), max(0, int(value))%5
 			for i := range 5 {
-				if e.picturePress(rect{x + float32(i)*39, y, 38, 38}, i == now, "", func(dst *ebiten.Image, r rect) {
+				if e.picturePress(rect{x + float32(i)*39, y, 38, 38}, i == now, "", func(dst *canvas, r rect) {
 					s := e.sprites.get(wallSprite(kind, i))
-					cv := &canvas{dst: dst, sprites: e.sprites}
+					cv := dst
 					cv.sized(s, 0, opaque, sim.Vec2{X: r.x + r.w/2, Y: r.y + r.h/2}, sim.Vec2{X: 1}, 28, 28)
 				}) {
 					set(p.name, mapfile.Int(i))
@@ -237,12 +237,12 @@ func (e *editor) status() {
 	if e.doc.changed() {
 		name += " *"
 	}
-	e.label(r.w-8, y, name, alignRight, tint{0.7, 1, 0.7, 1})
+	e.label(r.w-8, y, name, alignRight, e.sprites.look().title)
 	switch {
 	case e.fresh > 0 && e.bad:
-		e.label(8, y, e.message, alignLeft, tint{1, 0.55, 0.4, 1})
+		e.label(8, y, e.message, alignLeft, e.sprites.look().bad)
 	case e.fresh > 0:
-		e.label(8, y, e.message, alignLeft, tint{1, 0.9, 0.5, 1})
+		e.label(8, y, e.message, alignLeft, e.sprites.look().notice)
 	default:
 		hint := e.tr("Left button: select and move.  Right button: erase.  Wheel: zoom.  WASD: move the view")
 		switch {
@@ -361,9 +361,9 @@ func (e *editor) saveWindow() {
 	exists := err == nil && e.hasOwn(e.form.name) && e.form.name != e.name
 	switch {
 	case err != nil && e.form.name != "":
-		e.label(r.x, r.y+36, e.tr(err.Error()), alignLeft, tint{1, 0.55, 0.4, 1})
+		e.label(r.x, r.y+36, e.tr(err.Error()), alignLeft, e.sprites.look().bad)
 	case exists:
-		e.label(r.x, r.y+36, e.tr("You have such a map, it will be replaced"), alignLeft, tint{1, 0.9, 0.5, 1})
+		e.label(r.x, r.y+36, e.tr("You have such a map, it will be replaced"), alignLeft, e.sprites.look().notice)
 	}
 	answer := e.answers(r, e.tr("Save"), e.tr("Cancel"))
 	switch {
@@ -410,7 +410,7 @@ func (e *editor) mapWindow() {
 		y += 32
 	}
 	if e.form.width < e.doc.number("width") || e.form.height < e.doc.number("height") {
-		e.label(r.x, y, e.tr("Objects outside will be deleted, this can be undone"), alignLeft, tint{1, 0.9, 0.5, 1})
+		e.label(r.x, y, e.tr("Objects outside will be deleted, this can be undone"), alignLeft, e.sprites.look().notice)
 	}
 	switch e.answers(r, "OK", e.tr("Cancel")) {
 	case 0:
@@ -442,7 +442,7 @@ func (e *editor) helpWindow() {
 		{key: "F5", label: "Play this map now. The pause menu brings you back"},
 		{key: "F, G", label: "Show the whole map, grid"},
 	} {
-		e.label(r.x, y, line.key, alignLeft, tint{0.7, 1, 0.7, 1})
+		e.label(r.x, y, line.key, alignLeft, e.sprites.look().title)
 		e.label(r.x+130, y, e.tr(line.label), alignLeft, opaque)
 		y += 24
 	}

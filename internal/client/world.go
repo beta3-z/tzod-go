@@ -39,6 +39,7 @@ type tankView struct {
 	shotBoosted  bool
 	barrels      barrels
 	minigun      minigun
+	motion       motion
 	pull         float32
 	health       float32
 	wear         wear
@@ -101,6 +102,7 @@ type message struct {
 type game struct {
 	assets  *assets
 	still   bool
+	quiet   bool
 	pool    pool
 	drops   []drop
 	me      uint32

@@ -28,7 +28,7 @@ func (h *hand) tick(in input, pressed ...ebiten.Key) {
 	in.held = func(k ebiten.Key) bool { return slices.Contains(h.keys, k) }
 	in.pressed = func(k ebiten.Key) bool { return slices.Contains(pressed, k) }
 	h.e.update(in, 1024, viewHeight)
-	h.e.drawTo(h.screen)
+	h.e.drawTo(&canvas{dst: h.screen, sprites: h.e.sprites})
 }
 
 func (h *hand) moveTo(p sim.Vec2) {

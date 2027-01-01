@@ -427,6 +427,7 @@ func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 	if s.Weapon == sim.KindBFG {
 		g.animateBFG(v, s, dt)
 	}
+	g.moveGun(v, s, firing, dt)
 	if s.Weapon == sim.KindRam && firing {
 		g.ramJets(s)
 	}

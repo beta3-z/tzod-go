@@ -27,6 +27,7 @@ type sprite struct {
 	pulse         float32
 	seated        float32
 	barrels       float32
+	nozzle        float32
 	dome          *dome
 	advances      []float32
 	smooth        bool
@@ -50,6 +51,8 @@ func (s sprites) letters(name, usual string) *sprite {
 }
 
 func (s sprites) small() *sprite { return s.letters("hud_small", "font_small") }
+
+func (s sprites) text() *sprite { return s.letters("menu_text", "font_small") }
 
 func (s sprites) title() *sprite { return s.letters("hud_title", "font_default") }
 
@@ -157,6 +160,7 @@ func measured(size image.Point, meta map[string]string) *sprite {
 		leadChar: ' ', smooth: meta["magfilter"] == "true", shadow: meta["shadow"] == "true",
 		rest: max(0, min(10, number("rest", 0))), rate: number("rate", 0), pause: max(0, number("pause", 0)), pulse: max(0, min(0.5, number("pulse", 0))),
 		seated: max(0.2, min(2, number("seated", 1))), barrels: max(0, min(w*scaleX, number("barrels", 0))),
+		nozzle: max(0, min(w*scaleX, number("nozzle", usualNozzle))),
 	}
 	if reach, size := number("dome", 0), number("comb", 0); reach >= 8 && reach <= 100 && size >= reach/10 && size <= reach {
 		s.dome = newDome(reach, size)

@@ -43,6 +43,10 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
   filled with black, one small glow has the colour of the shot. Light comes from the upper left, `shade.go` casts shadows of walls.
 - Texts of a battle take `sprites.small()` and `sprites.title()`: with `hud_small` in the theme letters have own widths (`advances`) and
   are drawn on the detailed world. `canopy.go` makes crowns of trees over the repeated leaves.
+- Menus and the editor are drawn on a `canvas` like the battle and take `sprites.text()` and the colours of `sprites.look()` (`colors.go`), never
+  own numbers of colours. `title.go` is the scene behind the menus of a theme with `hud_small`: a `game` without a server, with the letters of the
+  name built of walls. Classic keeps `gui_splash`.
+- What moves on a gun between shots (disk, hot nozzle, ram) is in `motion.go`. `nozzle` in the `.lua` of the flamethrower is where its fire begins.
 - Marks of damage (`wear.go`) are only a picture, each client makes its own from events and health.
 - Waves (`waves.go`), light behind walls (`light.go`) and the own tank under leaves (`cover.go`) are drawn to their pictures before the frame starts.
   Leaves, also their edges on the cells around the wood, show the own tank, walls, water, crates, items and, fainter, turrets and mines: the wood must hide other tanks.

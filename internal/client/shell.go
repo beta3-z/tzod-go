@@ -52,7 +52,7 @@ func (s *shell) escape() bool {
 }
 
 func (s *shell) dim(alpha uint8) {
-	s.draw(func(dst *ebiten.Image) { fillRect(dst, rect{0, 0, s.width, s.height}, color.NRGBA{6, 10, 8, alpha}) })
+	s.draw(func(dst *canvas) { fillRect(dst, rect{0, 0, s.width, s.height}, color.NRGBA{9, 8, 6, alpha}) })
 }
 
 const (
@@ -68,27 +68,27 @@ func (s *shell) head(title string) (area rect, leave bool) {
 }
 
 func (s *shell) title(x, y float32, text string, a align) {
-	s.draw(func(dst *ebiten.Image) {
-		drawText(dst, s.sprites.title(), text, x, y, a, tint{0.7, 1, 0.7, 1})
+	s.draw(func(dst *canvas) {
+		dst.write(s.sprites.title(), text, x, y, a, s.sprites.look().title)
 	})
 }
 
 func (s *shell) caption(x, y float32, text string) {
-	s.label(x, y, text, alignLeft, tint{0.5, 0.95, 1, 1})
+	s.label(x, y, text, alignLeft, s.sprites.look().caption)
 }
 
 func (s *shell) tank(skin string, x, y, size float32, dir sim.Vec2) {
-	s.draw(func(dst *ebiten.Image) {
+	s.draw(func(dst *canvas) {
 		sp := s.sprites.get("skin/" + skin)
-		c := &canvas{dst: dst, sprites: s.sprites}
+		c := dst
 		c.sized(sp, 0, opaque, sim.Vec2{X: x, Y: y}, dir, size, size)
 	})
 }
 
 func (s *shell) mapPicture(name string, r rect, tone tint) {
 	img := s.preview(name)
-	s.draw(func(dst *ebiten.Image) {
-		fillRect(dst, r, uiField)
+	s.draw(func(dst *canvas) {
+		fillRect(dst, r, dst.sprites.look().field)
 		if img == nil {
 			return
 		}
@@ -97,14 +97,15 @@ func (s *shell) mapPicture(name string, r rect, tone tint) {
 		op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
 		op.GeoM.Scale(float64(k), float64(k))
 		op.GeoM.Translate(float64(r.x+(r.w-float32(size.X)*k)/2), float64(r.y+(r.h-float32(size.Y)*k)/2))
+		op.GeoM.Scale(dst.scale(), dst.scale())
 		op.ColorScale.Scale(tone.r, tone.g, tone.b, tone.a)
-		dst.DrawImage(img, op)
+		dst.dst.DrawImage(img, op)
 	})
 }
 
 func (s *shell) stars(x, y float32, n int) {
-	s.draw(func(dst *ebiten.Image) {
-		c := &canvas{dst: dst, sprites: s.sprites}
+	s.draw(func(dst *canvas) {
+		c := dst
 		sp := s.sprites.get("ui/star")
 		for i := range 3 {
 			tone := tint{0.15, 0.17, 0.15, 0.8}

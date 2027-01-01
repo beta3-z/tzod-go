@@ -188,10 +188,6 @@ const (
 	alignRight
 )
 
-func drawText(dst *ebiten.Image, font *sprite, text string, x, y float32, a align, tone tint) {
-	drawTextAt(dst, 1, font, text, x, y, a, tone)
-}
-
 func drawTextAt(dst *ebiten.Image, scale float64, font *sprite, text string, x, y float32, a align, tone tint) {
 	x -= textWidth(font, text) * float32(a) / 2
 	x, y = float32(math.Round(float64(x))), float32(math.Round(float64(y)))

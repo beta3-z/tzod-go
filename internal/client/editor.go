@@ -599,7 +599,7 @@ func toFile(s string) string {
 	return string(b)
 }
 
-func (e *editor) drawTo(screen *ebiten.Image) {
+func (e *editor) drawTo(screen *canvas) {
 	e.refresh()
 	r, k := e.canvas(), e.scale()
 	w, h := int(math.Ceil(float64(r.w/k)))+2, int(math.Ceil(float64(r.h/k)))+2
@@ -615,7 +615,7 @@ func (e *editor) drawTo(screen *ebiten.Image) {
 	corner := e.toScreen(e.view.view(w, h))
 	op.GeoM.Scale(float64(k), float64(k))
 	op.GeoM.Translate(float64(corner.X), float64(corner.Y))
-	screen.DrawImage(e.buffer, op)
+	screen.dst.DrawImage(e.buffer, op)
 
 	if e.grid && k >= 0.5 {
 		e.drawGrid(screen)
@@ -632,7 +632,7 @@ func (e *editor) drawTo(screen *ebiten.Image) {
 	e.show(screen)
 }
 
-func (e *editor) drawGrid(screen *ebiten.Image) {
+func (e *editor) drawGrid(screen *canvas) {
 	left, top, right, bottom := e.doc.bounds()
 	r := e.canvas()
 	line := color.NRGBA{255, 255, 255, 22}
@@ -650,7 +650,7 @@ func (e *editor) drawGrid(screen *ebiten.Image) {
 	}
 }
 
-func (e *editor) drawMark(screen *ebiten.Image, i int, o mapfile.Object) {
+func (e *editor) drawMark(screen *canvas, i int, o mapfile.Object) {
 	c := classOf(o.Class())
 	if c == nil || c.layer != layerMark && c.layer != layerLamp {
 		return
@@ -664,33 +664,33 @@ func (e *editor) drawMark(screen *ebiten.Image, i int, o mapfile.Object) {
 		}
 		for _, side := range [3]float32{-0.35, 0, 0.35} {
 			ray := sim.Direction(o.Float("dir", 0) + side).Mul(block * e.scale())
-			vector.StrokeLine(screen, p.X+ray.X*0.45, p.Y+ray.Y*0.45, p.X+ray.X, p.Y+ray.Y, 1.5, shine, true)
+			vector.StrokeLine(screen.dst, p.X+ray.X*0.45, p.Y+ray.Y*0.45, p.X+ray.X, p.Y+ray.Y, 1.5, shine, true)
 		}
 	case "respawn_point":
 		drawPoint(e.assets, screen, p, block*e.scale(), sim.Direction(o.Float("dir", 0)), 0.75)
 	case "trigger":
 		r := o.Float("radius", 1) * block * e.scale()
-		vector.StrokeCircle(screen, p.X, p.Y, r, 1.5, color.NRGBA{255, 200, 60, 200}, true)
-		vector.FillCircle(screen, p.X, p.Y, 4, color.RGBA{255, 200, 60, 255}, true)
+		vector.StrokeCircle(screen.dst, p.X, p.Y, r, 1.5, color.NRGBA{255, 200, 60, 200}, true)
+		vector.FillCircle(screen.dst, p.X, p.Y, 4, color.RGBA{255, 200, 60, 255}, true)
 	}
 	if team := o.Int("team", 0); team > 0 {
-		drawText(screen, e.font(), fmt.Sprint(team), p.X, p.Y-e.font().height/2, alignCenter, tint{1, 1, 0.4, 1})
+		screen.write(e.font(), fmt.Sprint(team), p.X, p.Y-e.font().height/2, alignCenter, tint{1, 1, 0.4, 1})
 	}
 }
 
-func drawPoint(a *assets, dst *ebiten.Image, p sim.Vec2, size float32, dir sim.Vec2, alpha float32) {
-	c := &canvas{dst: dst, sprites: a.sprites}
+func drawPoint(a *assets, dst *canvas, p sim.Vec2, size float32, dir sim.Vec2, alpha float32) {
+	c := dst
 	c.sized(a.sprites.get("skin/neutral"), 0, fade(alpha), p, dir, size*1.4, size*1.4)
 	end, side := p.Add(dir.Mul(size*0.85)), dir.Perp().Mul(size*0.2)
 	back := p.Add(dir.Mul(size * 0.55))
 	line := color.RGBA{90, 240, 120, 255}
-	vector.StrokeLine(dst, p.X, p.Y, end.X, end.Y, 2, line, true)
+	vector.StrokeLine(dst.dst, p.X, p.Y, end.X, end.Y, 2, line, true)
 	for _, q := range [2]sim.Vec2{back.Add(side), back.Sub(side)} {
-		vector.StrokeLine(dst, end.X, end.Y, q.X, q.Y, 2, line, true)
+		vector.StrokeLine(dst.dst, end.X, end.Y, q.X, q.Y, 2, line, true)
 	}
 }
 
-func (e *editor) drawPointer(screen *ebiten.Image) {
+func (e *editor) drawPointer(screen *canvas) {
 	outline := func(i int, c color.Color, width float32) {
 		o := e.doc.objects[i]
 		size := float32(block)
@@ -698,7 +698,7 @@ func (e *editor) drawPointer(screen *ebiten.Image) {
 			size = class.size
 		}
 		r := e.screenRect(position(*o), size)
-		vector.StrokeRect(screen, r.x, r.y, r.w, r.h, width, c, false)
+		vector.StrokeRect(screen.dst, r.x, r.y, r.w, r.h, width, c, false)
 	}
 	if e.chosen >= 0 && e.doc.objects[e.chosen] != nil {
 		outline(e.chosen, color.RGBA{70, 240, 255, 255}, 2)
@@ -737,8 +737,8 @@ func (e *editor) drawPointer(screen *ebiten.Image) {
 	}
 }
 
-func (e *editor) drawIcon(dst *ebiten.Image, o mapfile.Object, r rect, alpha float32) {
-	c := &canvas{dst: dst, sprites: e.sprites}
+func (e *editor) drawIcon(dst *canvas, o mapfile.Object, r rect, alpha float32) {
+	c := dst
 	center, dir := sim.Vec2{X: r.x + r.w/2, Y: r.y + r.h/2}, sim.Direction(o.Float("dir", 0))
 	put := func(name string, frame int, dir sim.Vec2, part float32) {
 		s := e.sprites.get(name)
@@ -766,8 +766,8 @@ func (e *editor) drawIcon(dst *ebiten.Image, o mapfile.Object, r rect, alpha flo
 	case kind == sim.KindSpawnPoint:
 		drawPoint(e.assets, dst, center, r.w*0.75, dir, alpha)
 	case kind == sim.KindTrigger:
-		vector.StrokeCircle(dst, center.X, center.Y, r.w*0.4, 1.5, color.NRGBA{255, 200, 60, 200}, true)
-		vector.FillCircle(dst, center.X, center.Y, 3, color.RGBA{255, 200, 60, 255}, true)
+		vector.StrokeCircle(dst.dst, center.X, center.Y, r.w*0.4, 1.5, color.NRGBA{255, 200, 60, 200}, true)
+		vector.FillCircle(dst.dst, center.X, center.Y, 3, color.RGBA{255, 200, 60, 255}, true)
 	case o.Class() == "spotlight":
 		put("spotlight", 0, dir, 1)
 	case kind.IsTurret():
