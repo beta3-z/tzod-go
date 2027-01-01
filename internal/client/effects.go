@@ -609,7 +609,7 @@ func (g *game) event(e sim.Event) {
 			g.say(g.assets.trf("%s destroyed %s", killer, victim))
 		}
 	case sim.EventShock:
-		f.shine(glow{pos: e.Pos, to: e.Dir, radius: 100, intensity: 1, life: 0.2, beam: true, tone: blueLight})
+		f.shine(glow{pos: g.shownAt(e.ID, e.Pos), to: g.shownAt(e.Body, e.Dir), radius: 100, intensity: 1, life: 0.2, beam: true, tone: blueLight})
 	case sim.EventImpact:
 		if e.Value/60 > 10 {
 			sounds.play("vehicle/impact2", e.Pos)

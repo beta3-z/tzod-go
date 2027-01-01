@@ -635,6 +635,13 @@ func (g *game) bodyNow(s sim.BodyState) sim.BodyState {
 	return s
 }
 
+func (g *game) shownAt(id uint32, otherwise sim.Vec2) sim.Vec2 {
+	if s, ok := g.bodies[id]; ok {
+		return g.bodyNow(s).Pos
+	}
+	return otherwise
+}
+
 func (g *game) ownNow() sim.BodyState { return g.bodyNow(g.bodies[g.own.ID]) }
 
 func (g *game) flying(visit func(p protocol.Projectile)) {

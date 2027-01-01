@@ -16,6 +16,8 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
 - Randomness in `sim` comes only from the generator of the world. The spread of a shot depends on the tank and the number
   of the shot (`World.seeded`), so the server and the prediction get the same one. `World.likeOriginal` keeps the
   single generator of the original and its bots, which get stuck at corners, for the tests that compare with it.
+- The lightning (`KindShock`) goes with its tank and, without a target in sight, destroys this tank. The original has this line commented out:
+  the difference is on purpose.
 - The server moves the newest objects first, as the original does. This order decides matches.
 - Any change of the wire format changes `protocol.Version`.
 - `server`, `lobby`, `catalog` and `admin` do not import each other: `cmd/tzod-server` connects them. The state of the lobby belongs

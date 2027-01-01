@@ -12,6 +12,7 @@ const (
 	boosterTime    = 20
 	shockDelay     = 1.5
 	shockFade      = 0.2
+	shockDamage    = 1000
 	shockRange     = 20 * BlockSize
 	weaponStayTime = 15
 )
@@ -250,6 +251,9 @@ func (p *Pickup) step(w *World, dt float32) {
 }
 
 func (w *World) stepShock(p *Pickup, age float64) {
+	if !p.tank.dead {
+		w.movePickup(p, p.tank.Pos)
+	}
 	switch {
 	case p.tank.dead:
 		w.disappear(p)
@@ -258,14 +262,16 @@ func (w *World) stepShock(p *Pickup, age float64) {
 			w.disappear(p)
 		}
 	case age >= shockDelay:
-		target := w.shockTarget(p, p.tank)
+		owner := p.tank
+		target := w.shockTarget(p, owner)
 		if target == nil {
 			w.disappear(p)
+			w.damage(owner, damage{amount: shockDamage, hit: owner.Pos, by: owner.tank.player})
 			return
 		}
 		p.charging = false
-		w.emit(Event{Type: EventShock, ID: p.tank.ID, Body: target.ID, Pos: p.Pos, Dir: target.Pos})
-		w.damage(target, damage{amount: 1000, hit: target.Pos, by: p.tank.tank.player})
+		w.emit(Event{Type: EventShock, ID: owner.ID, Body: target.ID, Pos: p.Pos, Dir: target.Pos})
+		w.damage(target, damage{amount: shockDamage, hit: target.Pos, by: owner.tank.player})
 	}
 }
 
