@@ -541,6 +541,7 @@ func (a *app) message(m protocol.Message) error {
 	case *protocol.Players:
 		g.setPlayers(m.Players)
 	case *protocol.RoundEnd:
+		g.finish()
 		a.assets.sounds.play("misc/limit", g.camera)
 		if a.mission != nil {
 			a.endMission()

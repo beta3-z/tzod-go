@@ -128,6 +128,7 @@ type game struct {
 	shake     float32
 	roundEnd  int
 	lastRound bool
+	over      bool
 	endedAt   float64
 	clock     float64
 }
@@ -426,6 +427,9 @@ func (g *game) receive(s *protocol.Snapshot) {
 
 func (g *game) control(c sim.Control) protocol.Input {
 	const maxPending = 120
+	if g.over {
+		c = sim.Control{}
+	}
 	g.seq++
 	in := protocol.Input{Seq: g.seq, Ping: g.ping.reported(), Control: c}
 	g.pending = append(g.pending, in)
@@ -433,7 +437,7 @@ func (g *game) control(c sim.Control) protocol.Input {
 		g.pending = g.pending[extra:]
 	}
 	const silence = 0.5
-	if g.clock-g.heard < silence {
+	if g.clock-g.heard < silence && !g.over {
 		g.predictor.Step(c)
 		g.takePredicted()
 		g.predictCrates()
@@ -452,6 +456,23 @@ func (g *game) control(c sim.Control) protocol.Input {
 	return in
 }
 
+func (g *game) finish() { g.over = true }
+
+func (g *game) ceaseFire() {
+	for id, s := range g.bodies {
+		s.Flags &^= sim.FlagFiring
+		s.AimSpeed = 0
+		g.bodies[id] = s
+	}
+	g.own.AimSpeed = 0
+	for _, shots := range []map[uint32]*shot{g.shots, g.pred} {
+		for _, v := range shots {
+			v.voice.stop()
+			v.voice = nil
+		}
+	}
+}
+
 func (g *game) step() {
 	const dt = sim.Step
 	g.clock += dt
@@ -467,6 +488,9 @@ func (g *game) step() {
 	}
 	if len(g.queue) == 0 {
 		g.tick = min(g.tick, float64(g.shown.Tick))
+		if g.over {
+			g.ceaseFire()
+		}
 	}
 	g.time = g.tick / sim.TickRate
 	g.releaseCrates()
