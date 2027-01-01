@@ -387,6 +387,7 @@ func (g *game) drawGun(c *canvas, s sim.BodyState) {
 			name = "weap_mg1"
 		}
 		switch {
+		case s.Weapon == sim.KindMinigun && g.drawMinigun(c, s, dir):
 		case s.Weapon == sim.KindRockets && g.has("launcher"):
 			g.drawLauncher(c, s.Pos, dir, g.tanks[s.ID], 2)
 		case recoiling:

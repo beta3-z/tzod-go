@@ -484,6 +484,8 @@ def weapons(p):
         t.solid(t.poly([(-14, 0), (-14, -3), (-11, -5), (1, -5), (3, -3), (3, 0)]), WHITE, lo=.5, hi=1)
         t.fill(t.box(-8, -3, -6, 3), "ffc52e")
         t.save(name)
+    describe("weap_mg2", barrels=19)
+    minigun_spin()
 
     t = Art(p, 48, 24)
     t.solid(t.poly([(8, -8), (22, -5), (22, -2), (8, -4)]), DARK, bevel=1)
@@ -524,16 +526,72 @@ def weapons(p):
     t.save("weap_zippo")
 
 
-def gauss_glow():
-    def sheet(folder, frames, dense):
-        h, w = frames[0][1].shape
-        color, alpha = np.zeros((h * 3, w * 3, 3)), np.zeros((h * 3, w * 3))
-        for i, (c, a) in enumerate(frames):
-            part = np.s_[i // 3 * h:(i // 3 + 1) * h, i % 3 * w:(i % 3 + 1) * w]
-            color[part], alpha[part] = c, a
-        write("gauss_glow", color, alpha, folder=folder, dense=dense)
-        describe("gauss_glow", folder, xframes=3, yframes=3)
+def sheet(name, folder, frames, dense):
+    h, w = frames[0][1].shape
+    color, alpha = np.zeros((h * 3, w * 3, 3)), np.zeros((h * 3, w * 3))
+    for i, (c, a) in enumerate(frames):
+        part = np.s_[i // 3 * h:(i // 3 + 1) * h, i % 3 * w:(i % 3 + 1) * w]
+        color[part], alpha[part] = c, a
+    write(name, color, alpha, folder=folder, dense=dense)
+    describe(name, folder, xframes=3, yframes=3)
 
+
+def minigun_spin(barrels=6, steps=8):
+    def bundle(y, turn, wide, thick):
+        top, tone, bolt = np.full(y.shape, -np.inf), np.zeros(y.shape), np.zeros(y.shape)
+        for i in range(barrels):
+            angle = (i + turn) * 2 * np.pi / barrels
+            side, deep = wide * np.sin(angle), wide * np.cos(angle)
+            off = (y - side) / thick
+            up = deep + thick * np.sqrt(np.clip(1 - off * off, 0, 1))
+            seen = (np.abs(off) < 1) & (up > top)
+            top[seen] = up[seen]
+            tone[seen] = ((.34 + .33 * (deep / wide + 1)) * (1 - .3 * off - .5 * off * off))[seen]
+            if deep > 0:
+                bolt = np.maximum(bolt, (np.abs(y - side) < thick * .45) * deep / wide)
+        return tone, top > -np.inf, bolt
+
+    x, y = (v / FINE for v in grid(16 * FINE, 32 * FINE))
+    frames = []
+    for step in range(steps):
+        tone, seen, bolt = bundle(y, step / steps, 2.85, 1.02)
+        seen = seen & (x > 1) & (x < 14)
+        c = paint(STEEL) * 1.25 * tone[..., None]
+        c[x > 13.2] *= .45
+        band = (x > 8.8) & (x < 11.2) & (np.abs(y) < 4.2)
+        ring = .5 + .6 * np.sqrt(np.clip(1 - (y / 4.4) ** 2, 0, 1)) - .05 * y
+        c = np.where(band[..., None], paint(DARK) * ring[..., None] * (1 - .35 * (np.abs(x - 10) > .9))[..., None], c)
+        c = np.where((band & (np.abs(x - 10) < .6))[..., None], c + 95 * bolt[..., None], c)
+        solid = (seen | band).astype(float)
+        a = np.maximum(solid, np.clip(blur(solid, FINE * .3) * 2.6, 0, 1) * .82)
+        c = np.where(solid[..., None] > 0, c, paint("ink"))
+        small = reduced(a)
+        frames.append((reduced(c * a[..., None]) / np.maximum(small, 1e-4)[..., None], small))
+    hot = ((np.abs(y) < 3.9) & (x > 1) & (x < 14)) * (1 - .45 * (np.abs(y) / 3.9) ** 2)
+    along = smooth(x, 2, 12) * (1 - .55 * ((x > 8.8) & (x < 11.2)))
+    halo = np.clip(blur(((np.abs(y) < 3.9) & (x > 6) & (x < 14)).astype(float), FINE * 1.2), 0, 1) * .35
+    frames.append((255, reduced(np.maximum(hot * along, halo * (x > 4)))))
+    sheet("minigun_spin", FOLDER, frames, True)
+
+    frames = []
+    row, column = (np.arange(6 * 8) + .5) / 8 - 3, np.arange(32)
+    for step in range(steps):
+        tone, seen, _ = bundle(row, step / steps, 2.15, .85)
+        tone = (tone * seen).reshape(6, 8).mean(1)
+        c, a = np.zeros((16, 32, 3)), np.zeros((16, 32))
+        for i, light in enumerate(tone):
+            level = np.array([47, 47, 47.]) + (np.array([122, 124, 120.]) - 47) * np.clip(light * 1.5 - .25, 0, 1)
+            c[5 + i, 18:31], a[5 + i, 18:30 + (light > .5)] = level, 1
+            c[5 + i, 18] = level * .65
+            c[5 + i, 26:28] = np.array([87, 106, 30]) * (.7 + .45 * light)
+        frames.append((c, a))
+    hot = np.zeros((16, 32))
+    hot[5:11, 18:31] = smooth(column[18:31].astype(float), 18, 29) * np.array([.6, .85, 1, 1, .85, .6])[:, None]
+    frames.append((255, hot))
+    sheet("minigun_spin", CLASSIC, frames, False)
+
+
+def gauss_glow():
     frames = []
     x, y = (v / FINE for v in grid(32 * FINE, 48 * FINE))
     for left in (-10, -4, 2, 8, 14):
@@ -545,7 +603,7 @@ def gauss_glow():
         deep = np.abs(np.stack([x - left - 1, (y - 6) / 1.5])).max(0)
         socket = paint("12472a") * np.where(deep < .5, .3, .75)[..., None]
         frames.append((reduced(socket), reduced((deep < 1).astype(float))))
-    sheet(FOLDER, frames, True)
+    sheet("gauss_glow", FOLDER, frames, True)
 
     old, frames = classic("weap_gauss"), []
     column, row = np.arange(48), np.arange(32)[:, None]
@@ -555,7 +613,7 @@ def gauss_glow():
     green = (old[..., 1] > old[..., 0] + 40) & (old[..., 1] > old[..., 2] + 40) & (row > 16)
     for cell in range(4):
         frames.append((old[..., :3] * .25, (green & (column == 24 + cell)).astype(float)))
-    sheet(CLASSIC, frames, False)
+    sheet("gauss_glow", CLASSIC, frames, False)
 
 
 def classic_launcher():

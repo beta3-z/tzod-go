@@ -369,6 +369,7 @@ func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 	v.wear.follow(s, g.strikeOn(s))
 
 	firing := s.Flags&sim.FlagFiring != 0
+	g.animateMinigun(v, s, firing, dt)
 	if s.Weapon == sim.KindRam && firing {
 		g.ramJets(s)
 	}
