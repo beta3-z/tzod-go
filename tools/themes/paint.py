@@ -1704,15 +1704,15 @@ def signs_of_items():
     def bolt(t):
         return t.poly([(-3.6, -12.6), (6.4, -12.6), (2.6, -3.4), (8.6, -3.4), (-4.6, 12.6), (-1.2, 1.6), (-7.6, 1.6)], False)
 
-    def shells(t):
+    def shell(t):
+        rim, case = [(5.2, 9), (5.2, 11.2)], [(3.5, -4.4), (4.6, -2), (4.6, 7.7)]
+        tip = [(0, -14.8), (1.3, -13.2), (2.5, -10.6), (3.2, -8), (3.5, -5.7)]
         mask = np.zeros_like(t.a)
-        for x, y, k in ((-8.4, 2, .72), (8.4, 2, .72), (0, -.5, .98)):
-            for part in ([(-4, 2), (4, 2), (4, 10), (-4, 10)], [(-4.6, 11), (4.6, 11), (4.6, 13), (-4.6, 13)],
-                         [(-4, .8), (-3.6, -4), (-1.8, -9), (0, -12), (1.8, -9), (3.6, -4), (4, .8)]):
-                mask |= t.poly([(px * k + x, py * k + y) for px, py in part], False)
+        for half in (rim, case, tip):
+            mask |= t.poly([(x * .85 - y * .53, x * .53 + y * .85) for x, y in half + [(-x, y) for x, y in half[::-1]]], False)
         return mask
 
-    return wrench, shield, bolt, shells
+    return wrench, shield, bolt, shell
 
 
 def holograms(p):
@@ -1805,12 +1805,12 @@ def holograms(p):
         v = r - np.where((miss[1] >= miss[0]) & (miss[1] > miss[2]), -cell[0] - cell[2], cell[1])
         return smooth(np.maximum.reduce([np.abs(u - v), np.abs(u + 2 * v), np.abs(2 * u + v)]), .62, .86)
 
-    wrench, shield, bolt, shells = (sign(Art(p, units, units)) for sign in signs_of_items())
+    wrench, shield, bolt, shell = (sign(Art(p, units, units)) for sign in signs_of_items())
     corners = dict(pu_health=((9.6, -11.8), (13.3, -8.6), (-7.5, 2.6)), pu_inv=((-9.4, -8.9), (0, -11.4), (9.4, -8.9)),
-                   pu_shock=((-3.5, -12.4), (6.2, -12.4), (-7.4, 1.4)), pu_booster=((-8.4, -6.5), (0, -12.1), (8.4, -6.5)))
+                   pu_shock=((-3.5, -12.4), (6.2, -12.4), (-7.4, 1.4)), pu_booster=((-2.8, -4.1), (7.8, -12.6), (5.0, 0.7)))
     for name, sign, code, cols, rows, pattern in (
             ("pu_health", wrench, "green", 8, 4, None), ("pu_inv", shield, "blue", 6, 4, combs()),
-            ("pu_shock", bolt, "yellow", 8, 4, None), ("pu_booster", shells, "orange", 8, 4, None)):
+            ("pu_shock", bolt, "yellow", 8, 4, None), ("pu_booster", shell, "orange", 8, 4, None)):
         cells(name, cols, rows, units, units, hologram(sign, corners[name], code, cols * rows, pattern))
         describe(name, xframes=cols, yframes=rows, rate=cols * rows / 2.2, ypivot=units / 2 + foot)
 
