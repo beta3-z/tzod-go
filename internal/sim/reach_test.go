@@ -12,6 +12,7 @@ const (
 
 type reach struct {
 	w      *World
+	half   Vec2
 	solid  map[[2]int][]*Body
 	cols   int
 	rows   int
@@ -19,8 +20,8 @@ type reach struct {
 	failed []bool
 }
 
-func newReach(w *World) *reach {
-	r := &reach{w: w, solid: map[[2]int][]*Body{}}
+func newReach(w *World, half Vec2) *reach {
+	r := &reach{w: w, half: half, solid: map[[2]int][]*Body{}}
 	r.cols, r.rows = int(w.right-w.left)/reachStep+1, int(w.bottom-w.top)/reachStep+1
 	r.seen, r.failed = make([]bool, r.cols*r.rows*reachTurns), make([]bool, r.cols*r.rows*reachTurns)
 	for _, b := range w.bodies {
@@ -37,8 +38,7 @@ func (r *reach) pos(x, y int) Vec2 {
 }
 
 func (r *reach) fits(pos, dir Vec2) bool {
-	class := tankClasses[DefaultTankClass]
-	half := Vec2{class.length / 2, class.width / 2}
+	half := r.half
 	size := Vec2{abs(dir.X)*half.X + abs(dir.Y)*half.Y, abs(dir.Y)*half.X + abs(dir.X)*half.Y}
 	low, high := pos.Sub(size), pos.Add(size)
 	if low.X < r.w.left || low.Y < r.w.top || high.X > r.w.right || high.Y > r.w.bottom {
@@ -81,10 +81,11 @@ func (r *reach) from(start Vec2) {
 		at := open[len(open)-1]
 		open = open[:len(open)-1]
 		x, y, turn := at[0], at[1], at[2]
-		try(x+1, y, turn)
-		try(x-1, y, turn)
-		try(x, y+1, turn)
-		try(x, y-1, turn)
+		for dx := -1; dx <= 1; dx++ {
+			for dy := -1; dy <= 1; dy++ {
+				try(x+dx, y+dy, turn)
+			}
+		}
 		try(x, y, turn+1)
 		try(x, y, turn-1)
 	}
@@ -110,27 +111,29 @@ func (r *reach) near(at Vec2, distance float32) bool {
 
 func TestTanksReachEverythingOnMaps(t *testing.T) {
 	walledIn := map[string]Vec2{"TaranBattle (by Chaplin)": {36 * BlockSize, 29 * BlockSize}}
-	class := tankClasses[DefaultTankClass]
-	touch := Vec2{class.length / 2, class.width / 2}.Len() + pickupRadius
 	for _, name := range allMaps(t) {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			w := loadWorld(t, name)
-			r := newReach(w)
-			r.from(w.spawns[0].Pos)
-			cell := func(p Vec2) [2]int {
-				return [2]int{floorInt((p.X - w.left) / BlockSize), floorInt((p.Y - w.top) / BlockSize)}
-			}
-			for _, s := range w.spawns {
-				if !r.near(s.Pos, 2*reachStep) {
-					t.Errorf("no way to the respawn point at %v", cell(s.Pos))
+		for class, size := range tankClasses {
+			half := Vec2{size.length / 2, size.width / 2}
+			touch := half.Len() + pickupRadius
+			t.Run(name+"/"+class, func(t *testing.T) {
+				t.Parallel()
+				w := loadWorld(t, name)
+				r := newReach(w, half)
+				r.from(w.spawns[0].Pos)
+				cell := func(p Vec2) [2]int {
+					return [2]int{floorInt((p.X - w.left) / BlockSize), floorInt((p.Y - w.top) / BlockSize)}
 				}
-			}
-			for _, p := range w.pickups {
-				if at := p.Pos.Sub(Vec2{w.left, w.top}); !r.near(p.Pos, touch) && at != walledIn[name] {
-					t.Errorf("no way to %s at %v", p.Kind.Class(), cell(p.Pos))
+				for _, s := range w.spawns {
+					if !r.near(s.Pos, 2*reachStep) {
+						t.Errorf("no way to the respawn point at %v", cell(s.Pos))
+					}
 				}
-			}
-		})
+				for _, p := range w.pickups {
+					if at := p.Pos.Sub(Vec2{w.left, w.top}); !r.near(p.Pos, touch) && at != walledIn[name] {
+						t.Errorf("no way to %s at %v", p.Kind.Class(), cell(p.Pos))
+					}
+				}
+			})
+		}
 	}
 }

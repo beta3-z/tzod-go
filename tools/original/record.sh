@@ -37,18 +37,26 @@ build() {
 
 original_map() {
   local kept="$out/maps/$1.tzod"
-  if [[ -f $kept ]]; then echo "$kept"; else echo "data/maps/$1.tzod"; fi
+  if [[ ! -f $kept ]]; then
+    echo "no $kept: copy there the map of the original" >&2
+    return 1
+  fi
+  echo "$kept"
 }
 
 case "$1" in
 build) build ;;
 collisions) "$bin" 1 > "$out/collisions.txt" ;;
 drive)
+  kept=$(original_map "$2")
   map=$(mktemp)
-  python3 -I tools/original/strip.py "$(original_map "$2")" "$map"
+  python3 -I tools/original/strip.py "$kept" "$map"
   "$bin" "$map" "$3" "$4" 400 "$5" > "$out/original/$2,$3,$4,$5.txt"
   rm "$map"
   ;;
 range) "$bin" "$2" "$3" "$4" range > "$out/range/$2,$3,$4.txt" ;;
-match) "$bin" "$(original_map "$2")" "$3" "$4" "$5" "$6" match > "$out/match/$2,$3,$4,$5.txt" ;;
+match)
+  kept=$(original_map "$2")
+  "$bin" "$kept" "$3" "$4" "$5" "$6" match > "$out/match/$2,$3,$4,$5.txt"
+  ;;
 esac

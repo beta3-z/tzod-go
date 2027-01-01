@@ -21,11 +21,7 @@ func loadWorld(t testing.TB, name string) *World {
 
 func loadOriginalWorld(t testing.TB, name string) *World {
 	t.Helper()
-	file := filepath.Join("testdata/maps", name+".tzod")
-	if _, err := os.Stat(file); err != nil {
-		return loadWorld(t, name)
-	}
-	return readWorld(t, file)
+	return readWorld(t, filepath.Join("testdata/maps", name+".tzod"))
 }
 
 func readWorld(t testing.TB, file string) *World {

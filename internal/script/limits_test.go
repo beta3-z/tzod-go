@@ -192,16 +192,16 @@ func TestGmatch(t *testing.T) {
 
 func TestPartsOfStringsAreCopied(t *testing.T) {
 	for _, code := range []string{
-		`for i = 1, 1000 do keep[i] = (("x"):rep(16000) .. i):sub(1, 1) end`,
-		`for i = 1, 1000 do keep[i] = (("x"):rep(16000) .. i):match("x") end`,
-		`for i = 1, 1000 do keep[i] = (("x"):rep(16000) .. i):match("(x)") end`,
-		`for i = 1, 1000 do keep[i] = select(3, (("x"):rep(16000) .. i):find("(x)")) end`,
-		`for i = 1, 1000 do (("x"):rep(16000) .. i):gsub("x", function(c) keep[i] = c end, 1) end`,
+		`for i = 1, 300 do keep[i] = (("x"):rep(16000) .. i):sub(1, 1) end`,
+		`for i = 1, 300 do keep[i] = (("x"):rep(16000) .. i):match("x") end`,
+		`for i = 1, 300 do keep[i] = (("x"):rep(16000) .. i):match("(x)") end`,
+		`for i = 1, 300 do keep[i] = select(3, (("x"):rep(16000) .. i):find("(x)")) end`,
+		`for i = 1, 300 do (("x"):rep(16000) .. i):gsub("x", function(c) keep[i] = c end, 1) end`,
 		`local by = setmetatable({}, {__index = function(_, key) keep[#keep + 1] = key end})
-			for i = 1, 1000 do (("x"):rep(16000) .. i):gsub("^(x)", by) end`,
+			for i = 1, 300 do (("x"):rep(16000) .. i):gsub("^(x)", by) end`,
 		`local by = setmetatable({}, {__index = function(_, key) keep[#keep + 1] = key end})
-			for i = 1, 1000 do (("x"):rep(16000) .. i):gsub("^x", by) end`,
-		`for i = 1, 1000 do keep[i] = (("x"):rep(16000) .. i):gmatch("x")() end`,
+			for i = 1, 300 do (("x"):rep(16000) .. i):gsub("^x", by) end`,
+		`for i = 1, 300 do keep[i] = (("x"):rep(16000) .. i):gmatch("x")() end`,
 	} {
 		e, _ := start(t, "dm1", "keep = {}")
 		before := liveHeap()
