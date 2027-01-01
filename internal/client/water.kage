@@ -41,13 +41,10 @@ func ripple(world vec2) vec3 {
 	return mix(top, bottom, part.y)
 }
 
-func wave(p vec2, w vec4) float {
-	crest := 0.5 + 0.5*sin(dot(w.xy, p)-w.z*Time+w.w)
-	return (crest*crest*crest - 0.3125) * 1.8
-}
-
 func lattice(p vec2) float {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)
+	v := fract(p.xyx * 0.1031)
+	v += dot(v, v.yzx+33.33)
+	return fract((v.x + v.y) * v.z)
 }
 
 func gust(p vec2) float {
@@ -59,22 +56,29 @@ func gust(p vec2) float {
 	return mix(top, bottom, part.y)
 }
 
+func bumps(world, along, scale vec2, speed float) vec2 {
+	across := vec2(-along.y, along.x)
+	p := vec2(dot(world, along), dot(world, across))*scale + vec2(513.7-speed*Time, 271.3)
+	from := floor(p)
+	part := p - from
+	curve := part * part * part * (part*(part*6-15) + 10)
+	rise := 30 * part * part * (part*(part-2) + 1)
+	a, b := lattice(from), lattice(from+vec2(1, 0))
+	c, d := lattice(from+vec2(0, 1)), lattice(from+vec2(1, 1))
+	slope := rise * (vec2(b-a, c-a) + (a-b-c+d)*curve.yx)
+	return along*slope.x + across*slope.y*scale.y/scale.x
+}
+
 func swell(world vec2) vec2 {
 	wind := world*0.011 - vec2(0.73, 0.68)*Time*0.12
-	power := 0.35 + 1.1*gust(wind)*gust(wind*2.3+7)*1.6
-	p := world + 19*vec2(gust(world*0.019+3), gust(world*0.019+vec2(9, 4)))
+	power := 0.4 + 1.7*gust(wind)*gust(wind*2.3+7)
 	slope := vec2(0)
-	slope += wave(p, vec4(-0.2752, 0.6014, 2.521, 0.284)) * vec2(-0.123, 0.269)
-	slope += wave(p, vec4(0.1698, 0.5112, 2.275, 0.306)) * vec2(0.164, 0.493)
-	slope += wave(p, vec4(0.4250, -0.1085, 2.053, 6.275)) * vec2(0.353, -0.090)
-	slope += wave(p, vec4(0.3462, 0.0884, 1.853, 4.097)) * vec2(0.483, 0.123)
-	slope += wave(p, vec4(0.2910, 0.0000, 1.672, 1.473)) * vec2(0.425, 0.000)
-	slope += wave(p, vec4(0.2080, 0.1136, 1.509, 2.731)) * vec2(0.456, 0.249)
-	slope += wave(p, vec4(0.1043, 0.1624, 1.362, 6.118)) * vec2(0.275, 0.428)
-	slope += wave(p, vec4(0.1379, -0.0754, 1.229, 5.637)) * vec2(0.225, -0.123)
-	slope += wave(p, vec4(-0.0228, 0.1260, 1.109, 5.302)) * vec2(-0.057, 0.317)
-	slope += wave(p, vec4(0.0763, 0.0711, 1.001, 2.464)) * vec2(0.360, 0.335)
-	slope += wave(p, vec4(0.0060, 0.0847, 0.903, 3.096)) * vec2(0.027, 0.375)
+	slope += bumps(world, vec2(0.5403, 0.8415), vec2(0.0185, 0.0116), 0.17) * 0.34
+	slope += bumps(world, vec2(0.9689, 0.2474), vec2(0.0323, 0.0179), -0.18) * 0.50
+	slope += bumps(world, vec2(0.3624, 0.9320), vec2(0.0556, 0.0292), 0.44) * 0.85
+	slope += bumps(world, vec2(0.9004, 0.4350), vec2(0.0870, 0.0483), -0.52) * 1.00
+	slope += bumps(world, vec2(0.0208, 0.9998), vec2(0.1316, 0.0822), 0.86) * 0.90
+	slope += bumps(world, vec2(0.9988, -0.0500), vec2(0.1923, 0.1374), 0.96) * 0.55
 	return slope * power * calm
 }
 
@@ -98,7 +102,7 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	shade := dot(n, sun) - sun.z
 	lit := Sky * (max(shade, 0)*0.9 + min(1-n.z, 0.3)*1.1)
 	shine := dot(n, half)
-	lit += vec3(0.9, 1, 0.97) * (pow(max(shine, 0), 110)*0.85 + smoothstep(0.965, 0.995, shine)*(1-busy)*0.5)
+	lit += vec3(0.9, 1, 0.97) * (pow(max(shine, 0), 110)*0.85 + smoothstep(0.965, 0.995, shine)*(1-busy)*0.35)
 
 	for i := 0; i < 8; i++ {
 		if float(i) >= Lamps {
