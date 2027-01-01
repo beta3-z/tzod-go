@@ -63,9 +63,34 @@ type shot struct {
 
 type floatingText struct {
 	text string
-	font string
+	kind textKind
 	pos  sim.Vec2
 	born float64
+}
+
+type textKind uint8
+
+const (
+	textName textKind = iota
+	textGain
+	textLoss
+)
+
+func (t floatingText) letters(from sprites) (*sprite, tint) {
+	modern := from["hud_title"] != nil
+	switch {
+	case t.kind == textName && modern:
+		return from.small(), opaque
+	case t.kind == textName:
+		return from.title(), opaque
+	case t.kind == textGain && modern:
+		return from.title(), sound
+	case t.kind == textGain:
+		return from.get("font_digits_green"), opaque
+	case modern:
+		return from.title(), dying
+	}
+	return from.get("font_digits_red"), opaque
 }
 
 type message struct {

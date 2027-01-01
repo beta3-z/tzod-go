@@ -52,6 +52,8 @@ type assets struct {
 	cover         cover
 	hints         hints
 	waves         waves
+	shade         shade
+	canopy        canopy
 	maps          []string
 	ownMaps       []string
 	draft         *server.MapFile
@@ -711,14 +713,16 @@ func (a *app) Draw(screen *ebiten.Image) {
 	case a.editing():
 		a.editor.drawTo(screen)
 	case a.game != nil:
+		over := &canvas{dst: screen, sprites: a.assets.sprites}
 		if a.sharp = a.wantsDetail(); a.sharp {
 			a.drawWorld(size.X*worldDetail, size.Y*worldDetail)
+			over.dst, over.detail = a.world, worldDetail
 		} else {
 			a.game.draw(screen)
 		}
-		a.game.drawHUD(screen, a.menu == nil && a.keys().held(actScores))
+		a.game.drawHUD(over, a.menu == nil && a.keys().held(actScores))
 		if a.debug {
-			a.drawDebug(screen)
+			a.drawDebug(over)
 		}
 	default:
 		splash := a.assets.sprites.get("gui_splash")
@@ -732,7 +736,7 @@ func (a *app) Draw(screen *ebiten.Image) {
 			screen.DrawImage(splash.frames[0], op)
 		}
 	}
-	font := a.assets.sprites.get("font_default")
+	font := a.assets.sprites.title()
 	if a.chat != nil {
 		panel(screen, 8, float32(size.Y)-44, float32(size.X)-16, 34)
 		drawText(screen, font, "> "+*a.chat+"_", 16, float32(size.Y)-38, alignLeft, opaque)
@@ -815,11 +819,11 @@ func savePicture(img *ebiten.Image, file string) error {
 	return errors.Join(png.Encode(f, img), f.Close())
 }
 
-func (a *app) drawDebug(screen *ebiten.Image) {
+func (a *app) drawDebug(c *canvas) {
 	g := a.game
 	text := fmt.Sprintf("fps %.0f  tps %.0f  delay %.1f ticks  unconfirmed %d  particles %d  correction %.1f",
 		ebiten.ActualFPS(), ebiten.ActualTPS(), float64(g.latest)-g.tick, len(g.pending), len(g.effects.particles)+len(g.effects.marks), g.slip.Len())
-	drawText(screen, a.assets.sprites.get("font_small"), text, 8, float32(screen.Bounds().Dy())-20, alignLeft, tint{1, 1, 0.4, 1})
+	c.write(c.sprites.small(), text, 8, float32(c.size().Y)-20, alignLeft, fade(0.6))
 }
 
 func localAddresses() []string {

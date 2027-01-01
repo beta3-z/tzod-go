@@ -229,8 +229,10 @@ func (u *ui) press(r rect, on bool, tip string) (pressed bool) {
 
 func (u *ui) bigButton(r rect, text string, on bool, tip string) bool {
 	pressed := u.press(r, on, tip)
-	font := u.sprites.get("font_default")
-	text = shorten(text, max(3, int(r.w/(font.width-1))))
+	font := u.sprites.title()
+	for n := len([]rune(text)); n > 3 && textWidth(font, text) > r.w; n-- {
+		text = shorten(text, n)
+	}
 	u.draw(func(dst *ebiten.Image) {
 		drawText(dst, font, text, r.x+r.w/2, r.y+(r.h-font.height)/2, alignCenter, opaque)
 	})

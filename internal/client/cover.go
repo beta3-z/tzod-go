@@ -2,6 +2,7 @@ package client
 
 import (
 	"image"
+	"image/color"
 	"math"
 	"sync"
 
@@ -11,36 +12,18 @@ import (
 )
 
 const (
-	coverSide   = 96
-	coverKept   = 12
-	hintKept    = 7
-	dangerKept  = 4
-	ditherSteps = 4
+	coverSide = 96
 )
 
-var dither = [ditherSteps][ditherSteps]int{{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}}
+var coverVeil, hintVeil, dangerVeil = veil(0.75), veil(0.45), veil(0.27)
 
-var coverDither, hintDither, dangerDither = ditherPicture(coverKept), ditherPicture(hintKept), ditherPicture(dangerKept)
-
-func ditherPicture(kept int) func() *ebiten.Image {
-	return sync.OnceValue(func() *ebiten.Image { return paintDither(kept) })
-}
-
-func paintDither(kept int) *ebiten.Image {
-	const side = coverSide + ditherSteps
-	pixels := make([]byte, side*side*4)
-	for y := range side {
-		for x := range side {
-			if dither[y%ditherSteps][x%ditherSteps] < kept {
-				for i := range 4 {
-					pixels[(y*side+x)*4+i] = 255
-				}
-			}
-		}
-	}
-	img := ebiten.NewImage(side, side)
-	img.WritePixels(pixels)
-	return img
+func veil(kept float64) func() *ebiten.Image {
+	return sync.OnceValue(func() *ebiten.Image {
+		img := ebiten.NewImage(coverSide, coverSide)
+		shown := uint8(kept * 255)
+		img.Fill(color.RGBA{shown, shown, shown, shown})
+		return img
+	})
 }
 
 type cover struct {
@@ -82,10 +65,8 @@ func (g *game) prepareCover(detail int) {
 	g.drawTank(c, s)
 	g.drawGun(c, s)
 	op := &ebiten.DrawImageOptions{Blend: ebiten.BlendDestinationIn}
-	shift := func(x float32) float64 { return -float64(((int(x) % ditherSteps) + ditherSteps) % ditherSteps) }
-	op.GeoM.Translate(shift(v.origin.X), shift(v.origin.Y))
 	op.GeoM.Scale(c.scale(), c.scale())
-	v.img.DrawImage(coverDither(), op)
+	v.img.DrawImage(coverVeil(), op)
 }
 
 func (g *game) drawCovered(c *canvas, bodies []sim.BodyState) {
@@ -171,7 +152,7 @@ func (g *game) prepareHints(size image.Point, origin sim.Vec2, detail int) {
 		g.drawItem(c, i)
 	}
 	if len(turrets)+len(mines) > 0 {
-		c.thin(dangerDither())
+		c.thin(dangerVeil())
 	}
 	for _, at := range blocks {
 		if g.water[at] {
@@ -187,7 +168,7 @@ func (g *game) prepareHints(size image.Point, origin sim.Vec2, detail int) {
 	for _, i := range items {
 		g.drawItem(c, i)
 	}
-	c.thin(hintDither())
+	c.thin(hintVeil())
 	g.keepUnderLeaves(c, h.leaves)
 }
 

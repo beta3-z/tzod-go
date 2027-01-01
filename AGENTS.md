@@ -31,7 +31,7 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
   interrupted, so mods of strangers need a separate process.
 - Received maps stay in memory, are never saved or hosted, and their scripts are not run.
 - `data/themes/<name>` holds only the pictures that differ from `data/sprites`, with the same names and frames: a missing one is
-  taken from there. `tools/themes/paint.py` (Python with numpy and Pillow) draws them and also
+  taken from there. `tools/themes/paint.py` (Python with numpy and Pillow, and Go for its font) draws them and also
   `particle_wood`, `glow`, `gauss_glow`, `minigun_spin`, `plasma_parts` and `bfg_glow` of Classic: change the script and not the files. A pixel of TGA brighter than its alpha adds light.
 - On large screens the world is drawn with `worldDetail` pixels for a unit of the map (`canvas.detail`), texts and menus over it with
   one. Code that draws to `canvas.dst` itself multiplies by `canvas.scale()`. Military has two pixels for a unit (`DENSE`).
@@ -39,6 +39,10 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
 - Effects go through `effects.add` (`marks.go`): a short one further than `attention` from the screen is not made, a mark on the ground stays
   and is not stepped. What makes many particles asks `effects.near` before its loop, but leaves its marks first. Lights go through
   `effects.shine`, which adds their reach. Sounds and messages are never cut.
+- The look of Military: ground and walls are dark and quiet, hulls stand out, guns are lighter than hulls and known by the shape when
+  filled with black, one small glow has the colour of the shot. Light comes from the upper left, `shade.go` casts shadows of walls.
+- Texts of a battle take `sprites.small()` and `sprites.title()`: with `hud_small` in the theme letters have own widths (`advances`) and
+  are drawn on the detailed world. `canopy.go` makes crowns of trees over the repeated leaves.
 - Marks of damage (`wear.go`) are only a picture, each client makes its own from events and health.
 - Waves (`waves.go`), light behind walls (`light.go`) and the own tank under leaves (`cover.go`) are drawn to their pictures before the frame starts.
   Leaves, also their edges on the cells around the wood, show the own tank, walls, water, crates, items and, fainter, turrets and mines: the wood must hide other tanks.

@@ -22,7 +22,16 @@ const (
 	bfgShiver = 1.1
 	bfgBall   = 0.75
 	bfgPull   = 30
+
+	clawTurn    = 0.25
+	clawSpread  = 1.5
+	clawBack    = 3
+	clawRelease = 1.9
+	clawSnap    = 0.05
+	clawReturn  = 0.75
 )
+
+var clawHinge = sim.Vec2{X: -0.5, Y: 6.6}
 
 var bfgTone = tint{0.1, 0.72, 0.25, 0}
 
@@ -60,6 +69,50 @@ func (b bfg) empty() float32 {
 		return 0
 	}
 	return float32(max(0, 1-b.age/bfgReload))
+}
+
+func (b bfg) claws(boosted bool) (open, back float32) {
+	if b.pumping {
+		return b.pumped(), 0
+	}
+	if b.age < 0 || b.age >= clawReturn {
+		return 0, 0
+	}
+	held := float32(1)
+	if boosted {
+		held = 0
+	}
+	if b.age < clawSnap {
+		k := float32(b.age / clawSnap)
+		return held + (clawRelease-held)*k, k
+	}
+	left := float32(1 - (b.age-clawSnap)/(clawReturn-clawSnap))
+	k := left * left * (3 - 2*left)
+	return clawRelease * k, k
+}
+
+func (c *canvas) claw(draw func(pos, dir sim.Vec2), pos, dir sim.Vec2, side, open, back float32) {
+	turn := sim.Direction(side * clawTurn * open)
+	hinge := sim.Vec2{X: clawHinge.X, Y: clawHinge.Y * side}
+	shift := hinge.Sub(hinge.Rotate(turn)).Add(sim.Vec2{X: -clawBack * back, Y: side * clawSpread * open})
+	draw(pos.Add(shift.Rotate(dir)), dir.Rotate(turn))
+}
+
+func (g *game) drawClaws(c *canvas, pos, dir sim.Vec2, tone tint, open, back float32) {
+	for i, side := range [2]float32{-1, 1} {
+		c.claw(func(pos, dir sim.Vec2) { c.sprite("bfg_parts", 1+i, tone, pos, dir) }, pos, dir, side, open, back)
+	}
+	c.sprite("bfg_parts", 0, tone, pos, dir)
+}
+
+func (g *game) drawClawGlow(c *canvas, part int, tone tint, pos, dir sim.Vec2, open, back float32) {
+	s := c.sprites.get("bfg_glow")
+	half := *s
+	half.frames = s.frames[part : part+1]
+	for i, side := range [2]float32{-1, 1} {
+		p := half.part(sim.Vec2{Y: float32(i) * s.height / 2}, sim.Vec2{X: s.width, Y: float32(i+1) * s.height / 2})
+		c.claw(func(pos, dir sim.Vec2) { c.sized(p, 0, tone, pos, dir, p.width, p.height) }, pos, dir, side, open, back)
+	}
 }
 
 func (g *game) animateBFG(v *tankView, s sim.BodyState, dt float32) {
@@ -104,14 +157,26 @@ func (g *game) drawBFG(c *canvas, s sim.BodyState, dir sim.Vec2, r recoil) bool 
 	} else {
 		pos = pos.Sub(dir.Mul(r.jolt * r.at(now.age, v.shotBoosted)))
 	}
-	c.sprite(name, 0, shadowTint, pos.Add(sim.Vec2{X: 2, Y: 2}), dir)
-	c.sprite(name, 0, opaque, pos, dir)
+	alive := g.has("bfg_parts")
+	open, back := now.claws(v.shotBoosted)
+	if under := pos.Add(sim.Vec2{X: 2, Y: 2}); alive {
+		g.drawClaws(c, under, dir, shadowTint, open, back)
+		g.drawClaws(c, pos, dir, opaque, open, back)
+	} else {
+		c.sprite(name, 0, shadowTint, under, dir)
+		c.sprite(name, 0, opaque, pos, dir)
+	}
 	if empty := now.empty(); empty > 0 {
 		c.sprite(glow, bfgEmpty, fade(empty), pos, dir)
 	}
 	for part := bfgRear; part <= bfgWindow; part++ {
 		if k := now.glow(part); k > 0 {
-			c.sprite(glow, part, tint{bfgTone.r * k, bfgTone.g * k, bfgTone.b * k, 0}, pos, dir)
+			tone := tint{bfgTone.r * k, bfgTone.g * k, bfgTone.b * k, 0}
+			if onClaws := part == bfgFront || part == bfgCollar; alive && onClaws {
+				g.drawClawGlow(c, part, tone, pos, dir, open, back)
+			} else {
+				c.sprite(glow, part, tone, pos, dir)
+			}
 		}
 	}
 	if pumped > 0 {

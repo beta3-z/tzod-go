@@ -66,6 +66,8 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 	g.effects.sight = image.Rectangle{Min: corner, Max: corner.Add(size)}
 	g.prepareLight(size.X, size.Y, c.origin)
 	g.prepareRelief(size, c.origin, detail)
+	g.prepareShade(size, c.origin)
+	g.prepareCanopy(size, c.origin, detail)
 	g.prepareWear(c)
 	g.prepareCover(detail)
 	g.prepareHints(size, c.origin, detail)
@@ -102,7 +104,11 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 	})
 	c.drawWaves(&g.assets.waves)
 	g.effects.draw(c, layerRay)
-	blocks(func(at [2]int, _ sim.Vec2) { g.drawWallShadow(c, at) })
+	if g.assets.shade.any {
+		c.drawShade(&g.assets.shade)
+	} else {
+		blocks(func(at [2]int, _ sim.Vec2) { g.drawWallShadow(c, at) })
+	}
 	blocks(func(at [2]int, _ sim.Vec2) {
 		for _, id := range g.grid[at] {
 			g.drawWall(c, g.walls[id])
@@ -155,8 +161,12 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 	blocks(func(at [2]int, pos sim.Vec2) {
 		g.drawWood(c, at, pos.Add(sim.Vec2{X: 8, Y: 8}), "wood_shadow", tint{0, 0, 0, 0.31})
 	})
-	blocks(func(at [2]int, pos sim.Vec2) { g.drawWood(c, at, pos, "wood", opaque) })
-	if g.has("wood_light") {
+	if g.assets.canopy.any {
+		c.dst.DrawImage(g.assets.canopy.img, nil)
+	} else {
+		blocks(func(at [2]int, pos sim.Vec2) { g.drawWood(c, at, pos, "wood", opaque) })
+	}
+	if g.has("wood_light") && !g.assets.canopy.any {
 		sway := sim.Vec2{X: float32(math.Sin(g.clock*0.5)) * 9, Y: float32(math.Sin(g.clock*0.37)) * 6}
 		blocks(func(at [2]int, pos sim.Vec2) {
 			if g.wood[at] {
@@ -491,13 +501,15 @@ func (g *game) drawFlash(c *canvas, s sim.BodyState) {
 		return
 	}
 	gun := s.Dir.Rotate(sim.Direction(s.Aim))
-	pos := s.Pos.Add(gun.Mul(f.offset)).Add(gun.Perp().Mul(v.shotOffset))
 	dir := gun
 	if s.Weapon == sim.KindMinigun {
 		dir = sim.Direction(float32(math.Mod(v.shotAt*1000, 2*math.Pi)))
 	}
 	frames := len(g.assets.sprites.get(f.sprite).frames)
-	c.sprite(f.sprite, int(age*float32(frames)), fade(1-age*age), pos, dir)
+	for _, side := range v.muzzles() {
+		pos := s.Pos.Add(gun.Mul(f.offset)).Add(gun.Perp().Mul(side))
+		c.sprite(f.sprite, int(age*float32(frames)), fade(1-age*age), pos, dir)
+	}
 }
 
 func (g *game) drawProjectile(c *canvas, p protocol.Projectile) {
@@ -537,15 +549,16 @@ func (g *game) drawLabels(c *canvas, s sim.BodyState) {
 		}
 		radius = block
 	}
-	c.indicator("indicator_health", s.Pos.Add(sim.Vec2{Y: -radius - 5}), s.Health/s.HealthMax)
+	health := s.Health / s.HealthMax
+	g.bar(c, "indicator_health", s.Pos.Add(sim.Vec2{Y: -radius - 5}), health, stateOf(health))
 	switch {
 	case s.Weapon == sim.KindRam:
-		c.indicator("indicator_fuel", s.Pos.Add(sim.Vec2{Y: radius}), s.Charge)
+		g.bar(c, "indicator_fuel", s.Pos.Add(sim.Vec2{Y: radius}), s.Charge, amber)
 	case s.Weapon == sim.KindAutoCannon && s.Flags&sim.FlagBooster == 0:
 		c.magazine("indicator_ammo", s.Pos.Add(sim.Vec2{Y: radius}), s.Charge)
 	}
 	if s.Kind == sim.KindTank && g.assets.names {
-		c.text("font_small", g.nick(s.PlayerID), s.Pos.Add(sim.Vec2{Y: radius + 4}), alignCenter, fade(0.5))
+		c.text(c.sprites.small(), g.nick(s.PlayerID), s.Pos.Add(sim.Vec2{Y: radius + 4}), alignCenter, fade(0.65))
 	}
 }
 
@@ -554,7 +567,9 @@ func (g *game) drawTexts(c *canvas) {
 	g.texts = slices.DeleteFunc(g.texts, func(t floatingText) bool { return g.time-t.born > life })
 	for _, t := range g.texts {
 		age := float32(g.time - t.born)
-		c.text(t.font, t.text, t.pos.Add(sim.Vec2{Y: -30 - 20*age}), alignCenter, fade(1-age*age))
+		k := 1 - age*age
+		font, tone := t.letters(c.sprites)
+		c.text(font, t.text, t.pos.Add(sim.Vec2{Y: -30 - 20*age}), alignCenter, tint{tone.r * k, tone.g * k, tone.b * k, k})
 	}
 }
 
@@ -621,16 +636,54 @@ func (g *game) drawNight(c *canvas, bodies []sim.BodyState) {
 
 const slowPing = 200
 
-func (g *game) drawHUD(screen *ebiten.Image, scores bool) {
-	size := screen.Bounds().Size()
+var (
+	amber   = tint{1, 0.66, 0.24, 1}
+	sound   = tint{0.56, 0.68, 0.36, 1}
+	hurting = tint{0.9, 0.62, 0.2, 1}
+	dying   = tint{0.86, 0.24, 0.16, 1}
+)
+
+func (g *game) modern() bool { return g.has("hud_small") }
+
+func stateOf(health float32) tint {
+	switch {
+	case health > 0.6:
+		return sound
+	case health > 0.3:
+		return hurting
+	}
+	return dying
+}
+
+func (g *game) bar(c *canvas, old string, pos sim.Vec2, value float32, tone tint) {
+	if !g.modern() {
+		c.indicator(old, pos, value)
+		return
+	}
+	const wide, high = 36, 2
+	value = max(0, min(1, value))
+	p := pos.Sub(c.origin).Sub(sim.Vec2{X: wide / 2})
+	x, y := float32(math.Round(float64(p.X))), float32(math.Round(float64(p.Y)))
+	c.fill(rect{x - 1, y, wide + 2, high + 2}, tint{0.03, 0.025, 0.02, 0.7})
+	c.fill(rect{x, y + 1, wide * value, high}, tone)
+}
+
+func (g *game) drawHUD(c *canvas, scores bool) {
+	size := c.size()
 	w, h := float32(size.X), float32(size.Y)
-	font, small := g.assets.sprites.get("font_default"), g.assets.sprites.get("font_small")
+	font, small := c.sprites.title(), c.sprites.small()
 
 	const messageLife = 8
 	y := float32(8)
 	for _, m := range g.messages {
 		if age := g.clock - m.born; age < messageLife {
-			drawText(screen, small, m.text, 8, y, alignLeft, fade(float32(min(1, messageLife-age))))
+			k := float32(min(1, messageLife-age))
+			if g.modern() {
+				c.fill(rect{8, y, 2, small.height}, tint{amber.r, amber.g, amber.b, 0.8 * k})
+				c.write(small, m.text, 14, y, alignLeft, fade(k))
+			} else {
+				c.write(small, m.text, 8, y, alignLeft, fade(k))
+			}
 			y += small.height + 2
 		}
 	}
@@ -639,48 +692,53 @@ func (g *game) drawHUD(screen *ebiten.Image, scores bool) {
 		if g.ping.milliseconds() > slowPing {
 			tone = tint{1, 0.4, 0.3, 1}
 		}
-		drawText(screen, small, g.assets.trf("ping %d ms", g.ping.milliseconds()), w-8, 8, alignRight, tone)
+		c.write(small, g.assets.trf("ping %d ms", g.ping.milliseconds()), w-8, 8, alignRight, tone)
 	}
 	const bannerLife = 4
 	if age := g.clock - g.banner.born; g.banner.text != "" && age < bannerLife {
-		drawText(screen, font, g.banner.text, w/2, h/4, alignCenter, fade(float32(min(1, bannerLife-age))))
+		c.write(font, g.banner.text, w/2, h/4, alignCenter, fade(float32(min(1, bannerLife-age))))
 	}
 	if limit := int(g.welcome.TimeLimit); limit > 0 {
 		left := max(0, limit-int(g.time))
-		drawText(screen, font, fmt.Sprintf("%d:%02d", left/60, left%60), w/2, 8, alignCenter, opaque)
+		if g.modern() {
+			c.fill(rect{w/2 - 34, 6, 68, 24}, tint{0.04, 0.035, 0.03, 0.55})
+			c.fill(rect{w/2 - 34, 29, 68, 1}, tint{amber.r, amber.g, amber.b, 0.7})
+		}
+		c.write(font, fmt.Sprintf("%d:%02d", left/60, left%60), w/2, 8, alignCenter, opaque)
 	}
 	switch {
 	case g.roundEnd > 0:
 		next := max(0, g.roundEnd-int(g.clock-g.endedAt))
-		drawText(screen, font, g.roundEndText(next), w/2, h-60, alignCenter, opaque)
+		c.write(font, g.roundEndText(next), w/2, h-60, alignCenter, opaque)
 		scores = true
 	case g.me == 0:
 	case !g.alive:
-		drawText(screen, font, g.assets.tr("Wait to respawn..."), w/2, h-60, alignCenter, opaque)
+		c.write(font, g.assets.tr("Wait to respawn..."), w/2, h-60, alignCenter, opaque)
 	case g.own.Weapon == 0:
-		drawText(screen, small, g.assets.tr("Find a weapon: just drive over it"), w/2, h-40, alignCenter, opaque)
+		c.write(small, g.assets.tr("Find a weapon: just drive over it"), w/2, h-40, alignCenter, opaque)
 	}
 	if scores {
-		g.drawScores(screen)
+		g.drawScores(c)
 	}
 }
 
-func (g *game) drawScores(screen *ebiten.Image) {
-	font := g.assets.sprites.get("font_small")
+func (g *game) drawScores(c *canvas) {
+	font := c.sprites.small()
 	list := slices.Clone(g.order)
 	slices.SortStableFunc(list, func(a, b protocol.Player) int { return int(b.Score - a.Score) })
-	size := screen.Bounds().Size()
+	size := c.size()
 	const width, row = 540, 18
 	height := float32(row*(len(list)+2) + 20)
 	x, y := (float32(size.X)-width)/2, (float32(size.Y)-height)/2
-	panel(screen, x, y, width, height)
+	k := float32(c.scale())
+	panel(c.dst, x*k, y*k, width*k, height*k)
 	x, y = x+16, y+12
 	columns := func(tone tint, name, team, score, deaths, ping string) {
-		drawText(screen, font, name, x, y, alignLeft, tone)
-		drawText(screen, font, team, x+250, y, alignLeft, tone)
-		drawText(screen, font, score, x+350, y, alignRight, tone)
-		drawText(screen, font, deaths, x+428, y, alignRight, tone)
-		drawText(screen, font, ping, x+508, y, alignRight, tone)
+		c.write(font, name, x, y, alignLeft, tone)
+		c.write(font, team, x+250, y, alignLeft, tone)
+		c.write(font, score, x+350, y, alignRight, tone)
+		c.write(font, deaths, x+428, y, alignRight, tone)
+		c.write(font, ping, x+508, y, alignRight, tone)
 		y += row
 	}
 	tr := g.assets.tr

@@ -588,13 +588,13 @@ func (g *game) event(e sim.Event) {
 			sounds.play("pickup/b_end", e.Pos)
 		}
 	case sim.EventSpawn:
-		g.texts = append(g.texts, floatingText{g.nick(e.Player), "font_default", e.Pos, g.time})
+		g.texts = append(g.texts, floatingText{g.nick(e.Player), textName, e.Pos, g.time})
 	case sim.EventScore:
-		font := "font_digits_red"
+		kind := textLoss
 		if e.Flag {
-			font = "font_digits_green"
+			kind = textGain
 		}
-		g.texts = append(g.texts, floatingText{fmt.Sprint(int(e.Value)), font, e.Pos, g.time})
+		g.texts = append(g.texts, floatingText{fmt.Sprint(int(e.Value)), kind, e.Pos, g.time})
 	case sim.EventKill:
 		victim, killer := g.nick(e.ID), g.nick(e.Player)
 		switch {
@@ -648,6 +648,15 @@ func (v *tankView) stopReload() {
 	v.reload = nil
 }
 
+const twinSide = 9
+
+func (v *tankView) muzzles() []float32 {
+	if v.shotBy == sim.KindAutoCannon && v.shotBoosted {
+		return []float32{-twinSide, twinSide}
+	}
+	return []float32{v.shotOffset}
+}
+
 func (g *game) shoot(e sim.Event) {
 	f := &g.effects
 	if name := shootSounds[e.Kind]; name != "" {
@@ -691,9 +700,9 @@ func (g *game) shoot(e sim.Event) {
 	}
 	switch {
 	case e.Kind == sim.KindAutoCannon && !e.Flag:
-		v.shotOffset = 9
+		v.shotOffset = twinSide
 		if v.shots%2 == 1 {
-			v.shotOffset = -9
+			v.shotOffset = -twinSide
 		}
 	case e.Kind == sim.KindRockets && !e.Flag:
 		v.shotOffset = (0.5 - e.Value/5) * 15

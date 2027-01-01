@@ -66,3 +66,51 @@ func TestPumpedBFGLightsTheFloor(t *testing.T) {
 	g.shoot(sim.Event{Type: sim.EventShoot, Kind: sim.KindBFG, ID: own.ID, Value: 1, Dir: sim.Vec2{X: 1}})
 	g.eachPumped(func(sim.Vec2, float32) { t.Error("the ball stays at the nose after the shot") })
 }
+
+func TestClawsHoldTheBallAndLetItGo(t *testing.T) {
+	v := &tankView{shotBy: sim.KindBFG, shotAt: 10}
+	last := float32(0)
+	for age := 0.0; age < bfgPump; age += sim.Step {
+		now := v.bfg(10 + age)
+		open, back := now.claws(false)
+		if open < last || open != now.pumped() || back != 0 {
+			t.Fatalf("%.2f s: open by %v after %v with the ball at %v", age, open, last, now.pumped())
+		}
+		last = open
+	}
+	v.shots = 1
+	if open, _ := v.bfg(10).claws(false); open != 1 {
+		t.Errorf("the claws jump to %v at the shot", open)
+	}
+	if open, back := v.bfg(10 + clawSnap).claws(false); open <= 1.5 || back != 1 {
+		t.Errorf("the claws do not let the ball go: %v, %v", open, back)
+	}
+	for age := clawSnap; age < 2; age += sim.Step {
+		open, _ := v.bfg(10 + age + sim.Step).claws(false)
+		if before, _ := v.bfg(10 + age).claws(false); open > before || before-open > 0.15 {
+			t.Fatalf("%.2f s: the claws go from %v to %v", age, before, open)
+		}
+	}
+	if open, back := v.bfg(10 + clawReturn).claws(false); open != 0 || back != 0 {
+		t.Error("the claws do not close")
+	}
+	if open, _ := v.bfg(10).claws(true); open != 0 {
+		t.Error("the claws of a boosted gun jump open")
+	}
+}
+
+func TestClawsOpenOutwards(t *testing.T) {
+	c := &canvas{}
+	tip := func(side, open float32) (at sim.Vec2) {
+		c.claw(func(pos, dir sim.Vec2) { at = pos.Add(sim.Vec2{X: 25, Y: 4.6 * side}.Rotate(dir)) }, sim.Vec2{}, sim.Vec2{X: 1}, side, open, 0)
+		return at
+	}
+	for _, side := range [2]float32{-1, 1} {
+		if still := tip(side, 0); still.Sub(sim.Vec2{X: 25, Y: 4.6 * side}).Len() > 0.001 {
+			t.Errorf("a closed claw is at %v", still)
+		}
+		if half, full := tip(side, 0.5).Y*side, tip(side, 1).Y*side; half < 6 || full < half+2 {
+			t.Errorf("side %v: the tip goes to %v, then %v", side, half, full)
+		}
+	}
+}

@@ -28,6 +28,10 @@ func scatter(a, b int) uint32 {
 func (g *game) has(sprite string) bool { return g.assets.sprites[sprite] != nil }
 
 func (c *canvas) pattern(name string, area rect, shift sim.Vec2, scale float32, tone tint) {
+	c.patternOn(ebiten.BlendSourceOver, name, area, shift, scale, tone)
+}
+
+func (c *canvas) patternOn(blend ebiten.Blend, name string, area rect, shift sim.Vec2, scale float32, tone tint) {
 	s := c.sprites.get(name)
 	size := c.size()
 	x0, y0 := max(0, area.x-c.origin.X), max(0, area.y-c.origin.Y)
@@ -50,13 +54,13 @@ func (c *canvas) pattern(name string, area rect, shift sim.Vec2, scale float32, 
 	}
 	c.dst.DrawTriangles(
 		[]ebiten.Vertex{corner(x0, y0), corner(x1, y0), corner(x0, y1), corner(x1, y1)}, []uint16{0, 1, 2, 1, 2, 3}, s.frames[0],
-		&ebiten.DrawTrianglesOptions{Address: ebiten.AddressRepeat, Filter: ebiten.FilterLinear, ColorScaleMode: ebiten.ColorScaleModePremultipliedAlpha},
+		&ebiten.DrawTrianglesOptions{Blend: blend, Address: ebiten.AddressRepeat, Filter: ebiten.FilterLinear, ColorScaleMode: ebiten.ColorScaleModePremultipliedAlpha},
 	)
 }
 
 func (g *game) drawDecal(c *canvas, at [2]int, pos sim.Vec2) {
 	h := scatter(at[0], at[1])
-	if h%100 >= 10 || len(g.grid[at]) > 0 || g.water[at] || !g.inside(pos) {
+	if h%100 >= 6 || len(g.grid[at]) > 0 || g.water[at] || !g.inside(pos) {
 		return
 	}
 	frame := decalLooks[h>>8%uint32(len(decalLooks))]

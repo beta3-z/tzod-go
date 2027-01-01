@@ -1,9 +1,10 @@
 import pathlib
 import shutil
 import struct
+import subprocess
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CLASSIC = ROOT / "data" / "sprites"
@@ -13,7 +14,7 @@ DENSE = 2
 LIGHT = np.array([-.46, -.62, .64]) / np.linalg.norm([-.46, -.62, .64])
 
 PALETTE = dict(
-    ink="0f0d0a", wall="8d887c", brick="7d4635", mortar="5b5247", crack="19130f", crate="7d5e38", rock="7b776b",
+    ink="0f0d0a", wall="8d887c", brick="694539", mortar="5b5247", crack="19130f", crate="7d5e38", rock="7b776b",
     under="8b8a84", rust="7a4524", dust="54452f", track="17130d")
 STEEL, DARK, WHITE = "a3aab4", "4a4f59", "c6c5ba"
 FIRE = ["7a2c10", "e8661a", "ffb634", "fff0c0"]
@@ -22,6 +23,7 @@ BLUE = ["2a49d8", "3f9cf5", "9fe2ff", "ffffff"]
 YELLOW = ["b87a10", "f0b820", "ffe95a", "fffce0"]
 
 GAUSS_CELLS = (-8, -5, -2, 1)
+GAUSS_COILS = (-10, -4, 2, 8, 14)
 
 random = np.random.default_rng(7)
 
@@ -264,7 +266,7 @@ class Art:
             away = np.minimum(away, np.abs(yy + mid))
         self.up[mask] = (3 + half * np.sqrt(np.clip(1 - (away / half) ** 2, 0, 1)))[mask]
 
-    def render(self, wear=1.):
+    def render(self, wear=1., field=0):
         h, w = self.a.shape
         up = blur(self.up, 1.4)
         bright, shine = lit(up, FINE * .42)
@@ -276,6 +278,8 @@ class Art:
         tone += (paint("under") - tone) * chipped[..., None]
         dirt = np.clip(low * 1.3 + smooth(cloudy(h, w, 24), .56, .8) * .3, 0, .72) * wear
         tone += (paint("dust") * .8 - tone) * dirt[..., None]
+        if field:
+            tone = self.battered(tone, field)
         c = tone * (.36 + .7 * bright)[..., None] * (1 - low)[..., None] + (shine * 80)[..., None]
         glowing = self.light
         c[glowing] = self.c[glowing] * 1.02
@@ -288,8 +292,24 @@ class Art:
         a = reduced(alpha)
         return np.clip(reduced(color * alpha[..., None]) / np.maximum(a, 1e-4)[..., None], 0, 255), a
 
+    def battered(self, tone, field):
+        h, w = self.a.shape
+        tone = tone + (lum(tone)[..., None] - tone) * .1 * field
+        im = Image.new("L", (w, h))
+        draw = ImageDraw.Draw(im)
+        for _ in range(int(h * w / 2600 * field)):
+            x, y, turn, long = random.uniform(0, w), random.uniform(0, h), random.normal(0, .5), random.uniform(4, 22)
+            draw.line([(x, y), (x + np.cos(turn) * long, y + np.sin(turn) * long)], fill=int(random.uniform(90, 200)), width=int(random.integers(1, 3)))
+        tone = tone + (paint("under") * 1.15 - tone) * (np.asarray(im) / 255 * .8)[..., None]
+        rust = smooth(cloudy(h, w, 30), .62, .78) * .5 * field
+        tone = tone + (paint("rust") - tone) * rust[..., None]
+        outer = 1 - blur(self.a.astype(float), FINE * 3.4)
+        dust = np.clip(smooth(cloudy(h, w, 42), .45, .75) * .42 + smooth(outer, .1, .6) * .42, 0, .6) * field
+        return tone + (np.array([112, 95, 68.]) - tone) * dust[..., None]
+
     def save(self, name, wear=1.):
-        write(name, *self.render(wear), dense=True)
+        field = 1 if name.startswith("skin/") else .35 if name.startswith(("weap_", "launcher", "turret_")) else 0
+        write(name, *self.render(wear, field), dense=True)
         if name.startswith(("skin/", "weap_", "turret_", "crate", "launcher")):
             relief(name, blur(self.up, 1.4) * FINE * .42, self.a, FINE // DENSE)
 
@@ -427,8 +447,8 @@ def tanks(p):
 
 def weapons(p):
     t = Art(p, 44, 40)
-    t.tube(-6, 15, -10, -6, STEEL, True)
-    t.fill(t.box(12, -11, 15, -5), DARK)
+    t.tube(-6, 15, -11, -7, STEEL, True)
+    t.fill(t.box(12, -12, 15, -6), DARK)
     t.solid(t.box(-4, -6, 5, 6), DARK)
     t.solid(t.poly([(-9, -14), (3, -14), (5, -12), (5, -4), (-9, -4)]), STEEL)
     t.fill(t.box(-7, -12, -5, -6), "ffc52e")
@@ -439,14 +459,12 @@ def weapons(p):
 
     def launcher():
         t = Art(p, 32, 32)
-        t.solid(t.box(-10, -13, 5, 13), "3a3f38", bevel=1)
+        t.solid(t.box(-1, -12.6, 2, 12.6), DARK, bevel=1)
         for y in range(-10, 11, 4):
-            mask = t.box(-9, y - 1.5, 5, y + 1.5, False)
-            t.fill(mask, "1c1f1e")
-            t.up[mask] = .3
-        t.solid(t.box(-14, -13, -9, 13), DARK, bevel=1.4)
+            t.solid(t.box(-10, y - .9, 5, y + .9, False), "3a3f38", bevel=.5)
+        t.solid(t.box(-14, -13, -9, 13), STEEL, bevel=1.4)
         t.rivets([(-11.5, 4), (-11.5, 11)], .8)
-        t.solid(t.box(1, -13.4, 3.4, -11.6), "e8412f", bevel=.6)
+        t.solid(t.box(-13, -1.6, -10, 1.6), "d8432c", bevel=.6)
         return t
 
     launcher().save("launcher")
@@ -459,14 +477,10 @@ def weapons(p):
         t.fill(t.poly([(5, y - 1.4), (9, y), (5, y + 1.4)], False), "e8412f")
     t.save("weap_ak47")
 
-    t = Art(p, 48, 32)
-    t.solid(t.box(-3, -13, 2, 13) | t.box(4, -13, 9, 13), "7a63c9")
-    t.solid(t.poly([(-22, 0), (-22, -5), (-12, -7), (8, -8), (17, -6), (17, 0)]), STEEL)
-    t.solid(t.box(-14, -4, 8, 4), "2b2f52", bevel=1)
-    t.fill(t.box(-12, -2, 6, 2), "46e4ff")
-    t.fill(t.box(-12, -1, 6, 1), "d8fbff")
-    t.solid(t.box(12, -9, 19, 9), "7a63c9")
-    t.fill(t.box(17, -5, 19, 5), "46e4ff")
+    t = Art(p, 56, 32)
+    for side in (1, -1):
+        bfg_claw(t, side)
+    bfg_body(t)
     t.save("weap_bfg")
 
     t = Art(p, 48, 32)
@@ -480,14 +494,14 @@ def weapons(p):
     describe("weap_cannon", barrels=33)
 
     t = Art(p, 48, 32)
-    t.tube(-12, 22, -8, -4, STEEL)
-    for x in (-10, -4, 2, 8, 14):
-        t.solid(t.box(x, -11, x + 4, -1, False), "d9803a")
-    t.solid(t.poly([(-14, 2), (-10, 0), (5, 0), (9, 3), (9, 9), (5, 12), (-10, 12), (-14, 9)], False), STEEL)
-    t.solid(t.box(-9, 3, 4, 9, False), "12472a", bevel=1)
+    t.tube(-12, 22, -7.8, -4.2, "d2d3ca")
+    for x in GAUSS_COILS:
+        t.solid(t.box(x + .4, -9.8, x + 3.6, -2.2, False), STEEL, bevel=.8)
+        t.fill(t.box(x + 1.2, -8, x + 2.8, -4, False), "3fb4f0")
+    t.solid(t.poly([(-13, 1), (-10, -1.2), (2, -1.2), (6, 1.4), (6, 7), (3, 9.4), (-10, 9.4), (-13, 7)], False), WHITE, bevel=1.5)
+    t.solid(t.box(-9, 2.2, 4, 6.8, False), DARK, bevel=.6)
     for left in GAUSS_CELLS:
-        t.fill(t.box(left, 4.5, left + 2, 7.5, False), "4dff8a")
-    t.fill(t.box(-13, -3, -10, 2, False), "4dff8a")
+        t.fill(t.box(left, 3.2, left + 2, 5.8, False), "3fb4f0")
     t.save("weap_gauss")
     gauss_glow()
 
@@ -503,43 +517,52 @@ def weapons(p):
     minigun_spin()
 
     t = Art(p, 48, 24)
-    t.solid(t.poly([(8, -8), (22, -5), (22, -2), (8, -4)]), DARK, bevel=1)
-    t.solid(t.poly([(-21, 0), (-21, -4), (-15, -7), (2, -7), (8, -5), (14, -4), (14, 0)]), WHITE, lo=.55, hi=1)
-    t.solid(t.box(-2, -4, 16, 4), "0f4f78", bevel=1)
-    t.fill(t.box(0, -2, 14, 2), "29c8ff")
-    t.fill(t.box(0, -1, 14, 1), "c9f5ff")
-    t.solid(t.disc(-10, 0, 3), "29c8ff", bevel=1)
+    for side in (1, -1):
+        plasma_prong(t, side)
+    plasma_body(t)
     t.save("weap_plazma")
 
     t = Art(p, 56, 40)
-    t.solid(t.poly([(-20, -17), (-14, -19), (0, -18), (5, -15), (-4, -12), (-18, -13)]), "e77a2b")
-    t.solid(t.poly([(-14, -13), (-9, -13), (-3, -5), (-9, -5)]), DARK, bevel=1)
-    t.solid(t.poly([(-25, 0), (-25, -3), (-16, -7), (18, -7), (26, -5), (18, -3), (8, -2), (8, 0)]), STEEL)
-    t.solid(t.box(5, -8, 9, 8), DARK)
-    t.fill(t.box(-20, -2, -8, 2), "ffd257")
-    t.solid(t.disc(17, 0, 3), WHITE, bevel=1)
+    for side in (1, -1):
+        t.solid(t.poly([(-14, side * 3), (-9.6, side * 3), (-12, side * 15), (-15.6, side * 15)], False), DARK, bevel=1)
+    t.tube(-17, -6, -18.6, -14, "d9722c", True)
+    t.solid(t.poly([(-6, -18.6), (-2.4, -16.3), (-6, -14)]), STEEL, bevel=.8)
+    t.solid(t.box(-18.6, -19, -16, -13.6), DARK, bevel=.6)
+    t.solid(t.poly([(-19, 0), (-19, -3.6), (-14, -5), (4, -5), (10, -3), (10, 0)]), WHITE)
+    t.solid(t.box(-21, -4.6, -18, 4.6), DARK, bevel=.8)
+    for x in (-12.4, -9.4, -6.4):
+        t.groove(t.box(x, -3.4, x + 1.2, 3.4), .8)
+    t.solid(t.box(1, -5.6, 4, 5.6), DARK, bevel=.8)
+    t.solid(t.poly([(9, 0), (9, -3.2), (26, -.5), (26, 0)]), "d2d3ca", bevel=1.4)
     t.save("weap_ram")
 
     t = Art(p, 40, 24)
-    t.solid(t.disc(-6, 0, 10) & t.box(-20, -12, -3, 12) | t.box(-5, -10, 2, 10), "e39a22")
-    t.fill(t.box(-10, -6, 12, 6), "2a2e38")
-    for x in range(1, 13, 4):
-        t.fill(t.box(x, -8, x + 2, 8), DARK)
-    t.tube(-4, 13, -10, -7, STEEL, True)
-    t.tube(-4, 13, -1, 1, WHITE)
-    t.solid(t.disc(-6, 0, 3), WHITE, bevel=1)
+    t.solid((t.disc(-7, 0, 9.4) | t.box(-7, -9, 2, 9)) & t.box(-20, -12, 2, 12), "d9941f")
+    t.fill(t.disc(-7, 0, 6.6) | t.box(-7, -5.6, 2, 5.6), "2a2e38")
+    t.solid(t.box(-1, -9, 14, -5.8), WHITE, bevel=1)
+    t.solid(t.box(10.6, -9.6, 14.4, -5.2), DARK, bevel=.6)
+    t.solid(t.disc(-8, 0, 2.2), WHITE, bevel=1)
     t.save("weap_ripper")
 
-    t = Art(p, 48, 32)
-    t.solid(t.poly([(4, 0), (4, -7), (12, -3), (18, -3), (18, 0)]), "d7a53a")
-    t.solid(t.box(15, -5, 19, 5), DARK)
-    t.fill(t.box(18, -3, 20, 3), "ff8a2a")
-    tank = [(-21, -3), (-18, -1), (4, -1), (7, -4), (7, -8), (4, -11), (-18, -11), (-21, -9)]
-    t.solid(t.poly(tank), "e0352b")
-    t.fill(t.box(-16, -9, 1, -8), "ff9c8c")
-    t.solid(t.box(-13, -12, -10, 12) | t.box(-3, -12, 0, 12), "d7a53a", bevel=1)
+    t = Art(p, 52, 32)
+    t.solid(t.box(-17, -4, 4, 4), DARK, bevel=.8)
+    t.solid(t.poly([(-1, -9), (4, -8), (8, -3.4), (8, 0), (4, 0), (-1, -4)]), DARK, bevel=1)
+    t.tube(-18, -1, -12.2, -2.2, WHITE, True)
+    t.solid(t.disc(-17.4, -7.2, 4.9), WHITE, bevel=2.2)
+    t.solid(t.disc(-1.6, -7.2, 4.9), WHITE, bevel=2.2)
+    t.tube(-13.6, -6.4, -12.2, -2.2, "c23a28", True)
+    for x in (-15.4, -5.6):
+        t.solid(t.box(x, -12.7, x + 1.5, -1.7), DARK, bevel=.5)
+    t.solid(t.box(-23.4, -8.6, -21, -5.8), STEEL, bevel=.6)
+    t.solid(t.box(1.6, -8.4, 4.4, -6), STEEL, bevel=.6)
+    t.tube(5, 16, -2.3, 2.3, STEEL)
+    t.solid(t.box(3, -4, 8, 4), WHITE, bevel=1)
+    t.solid(t.poly([(13, 0), (13, -3), (18, -5), (18, 0)]), WHITE, bevel=1)
+    t.solid(t.box(17, -5.4, 19.6, 5.4), DARK, bevel=.6)
+    t.fill(t.box(19.2, -3.4, 21.4, 3.4), "ff8a2a")
     t.save("weap_zippo")
     plasma_parts()
+    bfg_parts()
     bfg_glow()
 
 
@@ -609,6 +632,22 @@ def minigun_spin(barrels=6, steps=8):
     sheet("minigun_spin", CLASSIC, frames, False)
 
 
+def plasma_body(t):
+    t.solid(t.box(-4, -2.8, 9, 2.8), DARK, bevel=.8)
+    t.fill(t.box(-1, -1.3, 7.6, 1.3), "4fd63e")
+    t.fill(t.box(-1, -.5, 7.6, .5), "d8ffc0")
+    t.solid(t.poly([(-16, 0), (-16, -4), (-12, -6.6), (-3, -6.6), (0, -4), (0, 0)]), WHITE, bevel=1.8)
+    t.solid(t.disc(-8, 0, 3), DARK, bevel=.7)
+    t.fill(t.disc(-8, 0, 1.8), "4fd63e")
+
+
+def plasma_prong(t, side):
+    points = ((-4, -9), (4, -11), (14, -10.4), (22, -6), (22, -4), (14, -6.8), (5, -6.8), (-1, -4.4))
+    t.solid(t.poly([(x, y * side) for x, y in points], False), STEEL, bevel=1.2)
+    top, bottom = sorted((-11 * side, -6.4 * side))
+    t.solid(t.box(5, top, 7.4, bottom, False), DARK, bevel=.5)
+
+
 def plasma_parts():
     def ball(h, w, k, x0, size):
         x, y = (v / k for v in grid(h * k, w * k))
@@ -616,18 +655,14 @@ def plasma_parts():
         return 255, np.clip(np.exp(-(r * 1.5) ** 2) + .35 * np.exp(-(r * .75) ** 2), 0, 1)
 
     body = Art(None, 48, 24)
-    body.solid(body.poly([(-21, 0), (-21, -4), (-15, -7), (2, -7), (8, -5), (14, -4), (14, 0)]), WHITE, lo=.55, hi=1)
-    body.solid(body.box(-2, -4, 16, 4), "0f4f78", bevel=1)
-    body.fill(body.box(0, -2, 14, 2), "29c8ff")
-    body.fill(body.box(0, -1, 14, 1), "c9f5ff")
-    body.solid(body.disc(-10, 0, 3), "29c8ff", bevel=1)
-    frames = [body.render()]
+    plasma_body(body)
+    frames = [body.render(field=.35)]
     for side in (1, -1):
         prong = Art(None, 48, 24)
-        prong.solid(prong.poly([(x, y * side) for x, y in ((4, -8), (9, -8), (22, -5), (22, -2), (8, -1), (4, -1))], False), DARK, bevel=1)
-        frames.append(prong.render())
+        plasma_prong(prong, side)
+        frames.append(prong.render(field=.35))
     x, y = (v / FINE for v in grid(24 * FINE, 48 * FINE))
-    frames.append((paint("0f4f78") * .42, reduced(((x > 0) & (x < 14) & (np.abs(y) < 2)).astype(float))))
+    frames.append((paint("12472a") * .5, reduced(((x > -1) & (x < 7.6) & (np.abs(y) < 1.3)).astype(float))))
     frames.append(ball(24, 48, DENSE, 18.5, 4))
     frames.append((0, np.zeros((24 * DENSE, 48 * DENSE))))
     sheet("plasma_parts", FOLDER, frames, True)
@@ -644,8 +679,33 @@ def plasma_parts():
     sheet("plasma_parts", CLASSIC, frames, False)
 
 
+def bfg_body(t):
+    t.solid(t.box(-4, -4, 6, 4), DARK, bevel=.8)
+    t.solid(t.poly([(-20, 0), (-20, -4.4), (-15, -7.4), (-4, -7.4), (1, -4.8), (1, 0)]), WHITE)
+    t.solid(t.box(-15, -3.4, -2, 3.4), DARK, bevel=.8)
+    t.fill(t.box(-13.4, -1.9, -3.6, 1.9), "4fd63e")
+    t.fill(t.box(-13.4, -.8, -3.6, .8), "d8ffc0")
+
+
+def bfg_claw(t, side):
+    points = [(-4, 7), (4, 11.6), (14, 12.6), (22, 9), (25, 4.6), (20, 6.2), (13, 8.4), (6, 7), (1, 4.6)]
+    t.solid(t.poly([(x, y * side) for x, y in points], False), STEEL, bevel=1.4)
+    top, bottom = sorted((12.6 * side, 6.4 * side))
+    t.solid(t.box(5, top, 8, bottom, False), DARK, bevel=.6)
+    t.solid(t.disc(-.5, 6.6 * side, 2.2, False), DARK, bevel=.8)
+
+
+def bfg_parts():
+    frames = []
+    for draw in (bfg_body, lambda t: bfg_claw(t, -1), lambda t: bfg_claw(t, 1)):
+        part = Art(None, 56, 32)
+        draw(part)
+        frames.append(part.render(field=.35))
+    sheet("bfg_parts", FOLDER, frames, True)
+
+
 def bfg_glow():
-    x, y = (v / FINE for v in grid(32 * FINE, 48 * FINE))
+    x, y = (v / FINE for v in grid(32 * FINE, 56 * FINE))
 
     def box(x0, y0, x1, y1):
         return (x > x0) & (x < x1) & (np.abs(y) > y0) & (np.abs(y) < y1)
@@ -654,9 +714,9 @@ def bfg_glow():
         mask = mask.astype(float)
         return 255, reduced(np.maximum(mask * .8, np.clip(blur(mask, FINE * soft) * 1.4, 0, 1) * .5))
 
-    window = box(-12, 0, 6, 2)
-    frames = [shine(box(-3, 7.5, 2, 13)), shine(box(4, 7.5, 9, 13)), shine(box(12, 0, 19, 9)), shine(window, 2),
-              (paint("2b2f52") * .4, reduced(window.astype(float))), (0, np.zeros((32 * DENSE, 48 * DENSE)))]
+    window = box(-13.4, 0, -3.6, 1.9)
+    frames = [shine(box(-13, 4.4, -5, 5.8)), shine(box(5, 6.4, 8, 12.6)), shine(box(13, 5.4, 25, 10.4) & (np.abs(y) < 14.6 - x * .4)), shine(window, 2),
+              (paint("12472a") * .5, reduced(window.astype(float))), (0, np.zeros((32 * DENSE, 56 * DENSE)))]
     sheet("bfg_glow", FOLDER, frames, True)
 
     old = classic("weap_bfg")
@@ -672,14 +732,14 @@ def bfg_glow():
 def gauss_glow():
     frames = []
     x, y = (v / FINE for v in grid(32 * FINE, 48 * FINE))
-    for left in (-10, -4, 2, 8, 14):
-        coil = (np.abs(x - left - 2) < 1.9) & (np.abs(y + 6) < 4.9)
+    for left in GAUSS_COILS:
+        coil = (np.abs(x - left - 2) < 1.6) & (np.abs(y + 6) < 3.8)
         core = coil * (.62 + .38 * np.exp(-((y + 6) / 2.6) ** 2))
         halo = np.clip(blur(coil.astype(float), FINE * 1.3) * 1.5, 0, 1) * .55
         frames.append((255, reduced(np.maximum(core, halo))))
     for left in GAUSS_CELLS:
-        deep = np.abs(np.stack([x - left - 1, (y - 6) / 1.5])).max(0)
-        socket = paint("12472a") * np.where(deep < .5, .3, .75)[..., None]
+        deep = np.abs(np.stack([x - left - 1, (y - 4.5) / 1.3])).max(0)
+        socket = paint(DARK) * np.where(deep < .5, .3, .75)[..., None]
         frames.append((reduced(socket), reduced((deep < 1).astype(float))))
     sheet("gauss_glow", FOLDER, frames, True)
 
@@ -778,20 +838,20 @@ def ground(p):
     large, small, grain = cloudy(size, size, 256, 6), cloudy(size, size, 64, 5), random.random((size, size))
     grass = smooth(cloudy(size, size, 256, 7), .57, .7)
     wet = smooth(1 - cloudy(size, size, 256, 5), .56, .7) * (1 - grass)
-    height = large * 9 + small * 5 + grain * .55 + noise(size, size, 4) * .9 + grass * (noise(size, size, 4) + noise(size, size, 2) * .6) * 1.7
+    height = large * 9 + small * 5 + grain * .4 + noise(size, size, 4) * .6 + grass * (noise(size, size, 4) + noise(size, size, 2) * .6) * 1.7
     height -= wet * 2.5
     x, y = grid(size, size)
     pebbles = np.zeros((size, size))
-    for _ in range(420):
+    for _ in range(170):
         cx, cy, r = random.uniform(0, size), random.uniform(0, size), random.uniform(.8, 2.6) * random.uniform(.6, 1) * DENSE
         far = np.hypot((x - cx + size / 2 + size / 2) % size - size / 2, ((y - cy) % size - size / 2) * 1.2)
         pebbles = np.maximum(pebbles, np.sqrt(np.clip(1 - (far / r) ** 2, 0, 1)) * min(r / DENSE, 1.7))
     height += pebbles * 1.5
     bright, shine = lit(blur(height, 2, True) * .45 + height * .55, .55 * 1.7, True)
-    c = shade(large * .55 + small * .55 - .08, ["3b3226", "4b4131", "5c503c", "6c5f48", "7a6d54"])
+    c = shade(large * .55 + small * .55 - .08, ["30291f", "40372a", "524736", "625641", "70634c"])
     c += (shade(small * .8 + noise(size, size, 2) * .3 - .05, ["2f3622", "3f472a", "515931", "64683d"]) - c) * (grass * .8)[..., None]
     c *= ((1 - wet * .3) * (.93 + .14 * noise(size, size, 2)))[..., None]
-    c += (np.array([108, 101, 88]) - c) * (smooth(pebbles, .15, .5) * .75)[..., None]
+    c += (np.array([108, 101, 88]) - c) * (smooth(pebbles, .15, .5) * .5)[..., None]
     c = c * (.5 + .52 * bright)[..., None] + (shine * wet * 60)[..., None]
     write("background", c, np.ones((size, size)), dense=True)
     relief("background", (blur(height, 2, True) * .6 + height * .4) * .7, np.ones((size, size)), 2,
@@ -823,10 +883,10 @@ def concrete(p):
                 x, y = np.mgrid[0:size, 0:size][::-1] / FINE
                 up -= .9 * smooth(1.7 - np.hypot(x - hx, y - hy), 0, .7)
         bright, _ = lit(blur(up, 1.6), FINE * .62)
-        c = paint("wall") * (.72 + .42 * rough + .1 * (grain - .5))[..., None]
+        c = paint("wall") * (.56 + .36 * rough + .1 * (grain - .5))[..., None]
         stain = smooth(cloudy(size, size, 48, 4), .52, .75)[..., None]
         c += (np.array([78, 71, 52]) - c) * stain * .45
-        c += (np.array([176, 170, 155]) - c) * (chips * .5)[..., None]
+        c += (np.array([132, 126, 112]) - c) * (chips * .5)[..., None]
         c = c * (.3 + .72 * bright)[..., None]
         c *= (.5 + .5 * smooth(near, 0, 1.1))[..., None]
         alpha = mask.astype(float)
@@ -1039,7 +1099,7 @@ def leaves(p):
     alpha = np.zeros((big, big))
     reach = 41 + 5 * sum(np.cos(np.arctan2(y, x) * n + random.uniform(0, 6.28)) / 2 for n in (5, 9, 13))
     edge = np.hypot(x, y) / k
-    tints = [rgb(c) for c in ("1d2413", "28311a", "364120", "465228", "5a6432", "6f7540")]
+    tints = [rgb(c) for c in ("1a2013", "232a19", "2d3620", "384227", "444d2e", "515737")]
     dabs = [(random.uniform(0, 32), random.uniform(0, 32), random.uniform(0, 6.28), i) for i in range(230)]
     for cx, cy, turn, i in dabs:
         level = i / len(dabs)
@@ -1070,9 +1130,23 @@ def leaves(p):
     a[middle] = np.maximum(a[middle], .9)
     write("wood", c, a, dense=True)
     relief("wood", blur(height, 1.2), alpha, k // DENSE, xframes=3, yframes=3)
+    wide = 256 * DENSE
+    gx, gy = np.mgrid[0:wide, 0:wide][::-1] / DENSE
+    crowns = np.zeros((wide, wide))
+    for _ in range(34):
+        cx, cy, r, tall = random.uniform(0, 256), random.uniform(0, 256), random.uniform(20, 38), random.uniform(.75, 1.1)
+        far = np.hypot((gx - cx + 128) % 256 - 128, (gy - cy + 128) % 256 - 128)
+        crowns = np.maximum(crowns, tall * np.sqrt(np.clip(1 - (far / r) ** 2, 0, 1)))
+    ragged = crowns + (cloudy(wide, wide, 32, 4) - .5) * .5
+    bright, _ = lit(blur(ragged, 5, True) * 26, .55 * DENSE, True)
+    shine = np.clip((bright - 1) * 1.5, 0, 1) * smooth(ragged, .35, .9)
+    deep = np.clip(np.clip(1 - bright, 0, 1) * .75 + (1 - smooth(ragged, .1, .65)) * .7, 0, .82)
+    both = np.maximum(shine * .42, deep)
+    write("wood_crown", np.where((shine * .42 > deep)[..., None], np.array([188, 176, 104.]), np.array([5, 8, 7.])), both)
+    describe("wood_crown", xpivot=0, ypivot=0, xscale=1 / DENSE, yscale=1 / DENSE, magfilter=True)
     patches = cloudy(256, 256, 64, 4)
     tone = np.where(patches[..., None] > .5, np.array([196, 190, 96.]), np.array([6, 12, 8.]))
-    write("wood_light", tone, np.where(patches > .5, smooth(patches, .5, .78) * .2, smooth(1 - patches, .5, .78) * .5))
+    write("wood_light", tone, np.where(patches > .5, smooth(patches, .5, .78) * .12, smooth(1 - patches, .5, .78) * .22))
     write("wood_shadow", np.zeros((*a.shape, 3)), np.clip(blur(a, 2 * DENSE) * 1.1, 0, 1), dense=True)
     describe("wood_shadow", xframes=3, yframes=3)
 
@@ -1630,7 +1704,7 @@ def fields(p):
 
 def signs(p):
     for name, codes in (("indicator_health", ["d8261c", "e8a820", "4fc23c"]), ("indicator_fuel", ["d8261c", "e8a820", "e8b830"]),
-                        ("indicator_ammo", ["4a9ee0", "4a9ee0"])):
+                        ("indicator_ammo", ["cfc5a8", "cfc5a8"])):
         h, w = classic(name).shape[:2]
         c = np.broadcast_to(shade(np.arange(w) / (w - 1), codes), (h, w, 3)).copy()
         c[1] = np.clip(c[1] * 1.15 + 34, 0, 255)
@@ -1651,6 +1725,26 @@ def signs(p):
         write(name, c, np.where(body, 1, old[..., 3] / 255))
     shutil.copyfile(CLASSIC / "font_small.tga", FOLDER / "font_small.tga")
     (FOLDER / "font_small.lua").write_text((CLASSIC / "font_small.lua").read_text().rstrip() + "\nshadow = true\n", newline="\n")
+
+
+def lettering(p):
+    found = subprocess.run(["go", "list", "-m", "-f", "{{.Dir}}", "golang.org/x/image"], cwd=ROOT, capture_output=True, text=True, check=True)
+    face = pathlib.Path(found.stdout.strip()) / "font" / "gofont" / "ttfs" / "Go-Bold.ttf"
+    for name, size, cell, pad in (("hud_small", 21, 26, 3), ("hud_title", 38, 46, 4)):
+        font = ImageFont.truetype(str(face), size)
+        high, wide = 14 * cell, 16 * cell
+        solid, advances = Image.new("L", (wide, high)), []
+        pen = ImageDraw.Draw(solid)
+        for i in range(224):
+            letter = bytes([32 + i]).decode("cp1251", "ignore")
+            pen.text((i % 16 * cell + pad, i // 16 * cell + cell * .76), letter, font=font, fill=255, anchor="ls")
+            advances.append(round(font.getlength(letter)))
+        a = np.asarray(solid) / 255
+        edge = np.clip(blur(a, 1) * 2.6, 0, 1) * .8
+        both = np.maximum(a, edge)
+        worn = .9 + .16 * noise(high, wide, 4) if name == "hud_title" else np.ones_like(a)
+        write(name, rgb("e9e1cb") * (worn * a / np.maximum(both, .01))[..., None], both)
+        describe(name, xpivot=0, ypivot=0, xframes=16, yframes=14, xscale=1 / DENSE, yscale=1 / DENSE, advances=" ".join(map(str, advances)))
 
 
 def wear(p):
@@ -1722,7 +1816,7 @@ def debris(p):
 def main():
     global random
     for draw in (tanks, weapons, turrets, holograms, items, ground, concrete, bricks, crates, water, leaves, scenery, explosions, smoke, splashes,
-                 scorch, lights, sparks, flashes, shots, fields, signs, wear, debris):
+                 scorch, lights, sparks, flashes, shots, fields, signs, lettering, wear, debris):
         random = np.random.default_rng(7)
         draw(None)
     save_descriptions()

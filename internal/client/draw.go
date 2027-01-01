@@ -202,26 +202,50 @@ func drawTextAt(dst *ebiten.Image, scale float64, font *sprite, text string, x, 
 }
 
 func drawLetters(dst *ebiten.Image, scale float64, font *sprite, text string, x, y float32, tone tint) {
+	k := float64(font.width) / float64(font.frames[0].Bounds().Dx()) * scale
 	for _, r := range text {
 		frame := cp1251(r) - font.leadChar
 		if frame >= 0 && frame < len(font.frames) {
-			op := &ebiten.DrawImageOptions{}
-			op.GeoM.Translate(float64(x), float64(y))
-			op.GeoM.Scale(scale, scale)
+			op := &ebiten.DrawImageOptions{Filter: filterFor(font, k, false)}
+			op.GeoM.Scale(k, k)
+			op.GeoM.Translate(float64(x)*scale, float64(y)*scale)
 			op.ColorScale.Scale(tone.r, tone.g, tone.b, tone.a)
 			dst.DrawImage(font.frames[frame], op)
 		}
-		x += font.width - 1
+		x += font.advance(frame)
 	}
 }
 
-func textWidth(font *sprite, text string) float32 {
-	return float32(len([]rune(text))) * (font.width - 1)
+func (s *sprite) advance(frame int) float32 {
+	if frame >= 0 && frame < len(s.advances) {
+		return s.advances[frame]
+	}
+	return s.width - 1
 }
 
-func (c *canvas) text(font, text string, pos sim.Vec2, a align, tone tint) {
+func textWidth(font *sprite, text string) (width float32) {
+	for _, r := range text {
+		width += font.advance(cp1251(r) - font.leadChar)
+	}
+	return width
+}
+
+func (c *canvas) write(font *sprite, text string, x, y float32, a align, tone tint) {
+	drawTextAt(c.dst, c.scale(), font, text, x, y, a, tone)
+}
+
+func (c *canvas) fill(r rect, tone tint) {
+	k, img := float32(c.scale()), whitePixel()
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Scale(float64(r.w*k)/3, float64(r.h*k)/3)
+	op.GeoM.Translate(float64(r.x*k), float64(r.y*k))
+	op.ColorScale.Scale(tone.r*tone.a, tone.g*tone.a, tone.b*tone.a, tone.a)
+	c.dst.DrawImage(img, op)
+}
+
+func (c *canvas) text(font *sprite, text string, pos sim.Vec2, a align, tone tint) {
 	p := pos.Sub(c.origin)
-	drawTextAt(c.dst, c.scale(), c.sprites.get(font), text, p.X, p.Y, a, tone)
+	c.write(font, text, p.X, p.Y, a, tone)
 }
 
 func cp1251(r rune) int {

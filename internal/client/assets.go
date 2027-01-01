@@ -28,6 +28,7 @@ type sprite struct {
 	seated        float32
 	barrels       float32
 	dome          *dome
+	advances      []float32
 	smooth        bool
 	shadow        bool
 }
@@ -40,6 +41,17 @@ func (s sprites) get(name string) *sprite {
 	}
 	return s[""]
 }
+
+func (s sprites) letters(name, usual string) *sprite {
+	if font := s[name]; font != nil {
+		return font
+	}
+	return s.get(usual)
+}
+
+func (s sprites) small() *sprite { return s.letters("hud_small", "font_small") }
+
+func (s sprites) title() *sprite { return s.letters("hud_title", "font_default") }
 
 func loadSprites(data fs.FS) (sprites, error) {
 	all, err := loadPictures(data, "sprites")
@@ -148,6 +160,14 @@ func measured(size image.Point, meta map[string]string) *sprite {
 	}
 	if reach, size := number("dome", 0), number("comb", 0); reach >= 8 && reach <= 100 && size >= reach/10 && size <= reach {
 		s.dome = newDome(reach, size)
+	}
+	for _, text := range strings.Fields(meta["advances"])[:min(cols*rows, len(strings.Fields(meta["advances"])))] {
+		advance, err := strconv.ParseFloat(text, 32)
+		if err != nil || !(advance >= 0 && advance <= float64(w)) {
+			s.advances = nil
+			break
+		}
+		s.advances = append(s.advances, float32(advance)*scaleX)
 	}
 	if c := meta["leadchar"]; c != "" {
 		s.leadChar = int(c[0])

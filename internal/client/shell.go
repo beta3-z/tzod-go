@@ -69,7 +69,7 @@ func (s *shell) head(title string) (area rect, leave bool) {
 
 func (s *shell) title(x, y float32, text string, a align) {
 	s.draw(func(dst *ebiten.Image) {
-		drawText(dst, s.sprites.get("font_default"), text, x, y, a, tint{0.7, 1, 0.7, 1})
+		drawText(dst, s.sprites.title(), text, x, y, a, tint{0.7, 1, 0.7, 1})
 	})
 }
 

@@ -107,17 +107,6 @@ func TestOnlyOwnTankIsSeenUnderWood(t *testing.T) {
 	if !g.underWood(cell(3, 3)) || !g.underWood(cell(3, 3).Add(sim.Vec2{X: 30})) || g.underWood(cell(6, 6)) {
 		t.Error("wrong place of the wood")
 	}
-	kept := 0
-	for _, row := range dither {
-		for _, x := range row {
-			if x < coverKept {
-				kept++
-			}
-		}
-	}
-	if kept != coverKept {
-		t.Errorf("%d of 16 points are kept", kept)
-	}
 }
 
 func BenchmarkLight(b *testing.B) {
