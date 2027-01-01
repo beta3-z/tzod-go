@@ -81,6 +81,9 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 	g.effects.draw(c, layerGround)
 	right := sim.Vec2{X: 1}
 	waterFrame := [4]int{4, 9, 10, 11}[int(math.Abs(g.time)*4)%4]
+	if g.assets.waves.any {
+		waterFrame = deepFrame
+	}
 	blocks(func(at [2]int, pos sim.Vec2) {
 		if g.water[at] {
 			c.sprite("water", waterFrame, opaque, pos, right)

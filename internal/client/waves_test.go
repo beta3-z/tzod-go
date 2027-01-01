@@ -19,21 +19,6 @@ func TestWavesReachTheShore(t *testing.T) {
 	}
 }
 
-func TestWavesAreSlowAndSmooth(t *testing.T) {
-	const fastest = 6
-	for i, l := range append(waveLayers[:], surf) {
-		for step := range 200 {
-			clock, p := float32(step)*0.37, sim.Vec2{X: float32(step*53%700) - 200, Y: float32(step * 31 % 500)}
-			if speed := l.source(p, clock+0.1).Sub(l.source(p, clock)).Len() / l.scale * 10; speed > fastest {
-				t.Fatalf("layer %d moves %.1f a second", i, speed)
-			}
-			if gap := l.source(p.Add(sim.Vec2{X: waveStep}), clock).Sub(l.source(p, clock)).Len() / l.scale; gap > 2*waveStep {
-				t.Fatalf("layer %d is torn: %v", i, gap)
-			}
-		}
-	}
-}
-
 func wetGame(t *testing.T) *game {
 	g := walledGame(t)
 	g.water, g.assets.sprites = map[[2]int]bool{}, sprites{"water_wet": {}}

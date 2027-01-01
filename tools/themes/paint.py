@@ -1009,28 +1009,6 @@ def water(p):
     for name, field in (("water_wet", damp), ("water_foam", foam)):
         write(name, np.full((h, w, 3), 255.), field)
         describe(name, xframes=3, yframes=7, xscale=1 / DENSE, yscale=1 / DENSE)
-    light = np.concatenate([caustics(256 * DENSE, seed) for seed in (3, 8)])
-    write("water_light", np.broadcast_to(np.array([255, 255, 255.]), (*light.shape, 3)), light)
-    describe("water_light", yframes=2, xscale=1 / DENSE, yscale=1 / DENSE)
-
-
-def caustics(size, seed, rays=5):
-    source = np.random.default_rng(seed)
-    y, x = (np.mgrid[0:size * rays // 2, 0:size * rays // 2] + .5) * 2 / (size * rays)
-    push = np.zeros((2, *x.shape))
-    for _ in range(46):
-        wave = source.integers(-9, 10, 2)
-        length = np.hypot(*wave)
-        if length < 2:
-            continue
-        slope = np.cos(2 * np.pi * (x * wave[0] + y * wave[1] + source.random())) / length ** .8
-        push += slope * (wave / length)[:, None, None]
-    push *= .0105 / push.std() * 1.15
-    column = (np.mod(x + push[0], 1) * size).astype(int) % size
-    row = (np.mod(y + push[1], 1) * size).astype(int) % size
-    bright = np.bincount((row * size + column).ravel(), minlength=size * size).reshape(size, size) / (rays / 2) ** 2
-    bright = blur(bright, 1, True)
-    return np.clip((bright - .75) / 3.4, 0, 1) ** .8
 
 
 def leaves(p):

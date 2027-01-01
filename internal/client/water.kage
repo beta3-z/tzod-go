@@ -9,6 +9,7 @@ var Time float
 var Tone vec3
 var Sky vec3
 var Deep vec3
+var Surf vec3
 var Lamps float
 var LampAt [8]vec4
 var LampTone [8]vec4
@@ -17,16 +18,8 @@ const (
 	cell  = 2.0
 	steep = 0.9
 	cover = 0.6
+	calm  = 0.13
 )
-
-func pattern(at vec2) float {
-	from := floor(at - 0.5)
-	part := at - 0.5 - from
-	base := imageSrc0Origin() + from + 0.5
-	top := mix(imageSrc0At(base).r, imageSrc0At(base+vec2(1, 0)).r, part.x)
-	bottom := mix(imageSrc0At(base+vec2(0, 1)).r, imageSrc0At(base+vec2(1, 1)).r, part.x)
-	return mix(top, bottom, part.y)
-}
 
 func stored(at vec2) vec3 {
 	v := imageSrc1At(at)
@@ -48,33 +41,64 @@ func ripple(world vec2) vec3 {
 	return mix(top, bottom, part.y)
 }
 
-func swell(p vec2) vec2 {
-	bend := p + 9*sin(p.yx*0.021+vec2(Time*0.3, 2-Time*0.25))
-	slope := vec2(0.8, 0.6) * cos(dot(bend, vec2(0.8, 0.6))*0.11+Time*0.9)
-	slope += vec2(-0.5, 0.87) * cos(dot(bend, vec2(-0.5, 0.87))*0.15+Time*1.1+1)
-	slope += vec2(0.2, -0.98) * cos(dot(bend, vec2(0.2, -0.98))*0.23+Time*1.3+4) * 0.7
-	slope += vec2(-0.95, -0.3) * cos(dot(bend, vec2(-0.95, -0.3))*0.31+Time*1.6+2) * 0.5
-	return slope * 0.035
+func wave(p vec2, w vec4) float {
+	crest := 0.5 + 0.5*sin(dot(w.xy, p)-w.z*Time+w.w)
+	return (crest*crest*crest - 0.3125) * 1.8
+}
+
+func lattice(p vec2) float {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)
+}
+
+func gust(p vec2) float {
+	from := floor(p)
+	part := p - from
+	part = part * part * (3 - 2*part)
+	top := mix(lattice(from), lattice(from+vec2(1, 0)), part.x)
+	bottom := mix(lattice(from+vec2(0, 1)), lattice(from+vec2(1, 1)), part.x)
+	return mix(top, bottom, part.y)
+}
+
+func swell(world vec2) vec2 {
+	wind := world*0.011 - vec2(0.73, 0.68)*Time*0.12
+	power := 0.35 + 1.1*gust(wind)*gust(wind*2.3+7)*1.6
+	p := world + 19*vec2(gust(world*0.019+3), gust(world*0.019+vec2(9, 4)))
+	slope := vec2(0)
+	slope += wave(p, vec4(-0.2752, 0.6014, 2.521, 0.284)) * vec2(-0.123, 0.269)
+	slope += wave(p, vec4(0.1698, 0.5112, 2.275, 0.306)) * vec2(0.164, 0.493)
+	slope += wave(p, vec4(0.4250, -0.1085, 2.053, 6.275)) * vec2(0.353, -0.090)
+	slope += wave(p, vec4(0.3462, 0.0884, 1.853, 4.097)) * vec2(0.483, 0.123)
+	slope += wave(p, vec4(0.2910, 0.0000, 1.672, 1.473)) * vec2(0.425, 0.000)
+	slope += wave(p, vec4(0.2080, 0.1136, 1.509, 2.731)) * vec2(0.456, 0.249)
+	slope += wave(p, vec4(0.1043, 0.1624, 1.362, 6.118)) * vec2(0.275, 0.428)
+	slope += wave(p, vec4(0.1379, -0.0754, 1.229, 5.637)) * vec2(0.225, -0.123)
+	slope += wave(p, vec4(-0.0228, 0.1260, 1.109, 5.302)) * vec2(-0.057, 0.317)
+	slope += wave(p, vec4(0.0763, 0.0711, 1.001, 2.464)) * vec2(0.360, 0.335)
+	slope += wave(p, vec4(0.0060, 0.0847, 0.903, 3.096)) * vec2(0.027, 0.375)
+	return slope * power * calm
 }
 
 func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 	at := dstPos.xy - imageDstOrigin()
-	wet := imageSrc2At(imageSrc0Origin() + at).a
-	if wet == 0 {
+	here := imageSrc0Origin() + at
+	wet := imageSrc2At(here).a
+	surf := imageSrc3At(here).a
+	if wet == 0 && surf == 0 {
 		return vec4(0)
 	}
 	world := Origin + at/Detail
 	r := ripple(world)
 	busy := clamp(r.z*2.2, 0, 1)
-	slope := r.xy*3.4 + swell(world)*(1-0.7*busy)
+	gentle := swell(world) * (1 - 0.5*busy)
+	slope := r.xy*3.4 + gentle
 	n := normalize(vec3(-slope, 1))
 
 	sun := normalize(vec3(-0.5, -0.62, 0.6))
 	half := normalize(sun + vec3(0, 0, 1))
 	shade := dot(n, sun) - sun.z
-	lit := Tone * pattern(at-n.xy*Detail*20) * (1 - 0.8*busy)
-	lit += Sky * (max(shade, 0)*0.9 + min(1-n.z, 0.3)*1.1)
-	lit += vec3(0.9, 1, 0.97) * pow(max(dot(n, half), 0), 110) * 0.85
+	lit := Sky * (max(shade, 0)*0.9 + min(1-n.z, 0.3)*1.1)
+	shine := dot(n, half)
+	lit += vec3(0.9, 1, 0.97) * (pow(max(shine, 0), 110)*0.85 + smoothstep(0.965, 0.995, shine)*(1-busy)*0.5)
 
 	for i := 0; i < 8; i++ {
 		if float(i) >= Lamps {
@@ -88,6 +112,8 @@ func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
 		lit += LampTone[i].rgb * glint * near * LampAt[i].w * 1.15
 	}
 	dark := clamp(max(-shade, 0)*1.1+busy*0.12, 0, 0.75)
-	lit += Deep * (1 - dark) * cover
-	return vec4(lit, 1-(1-dark)*(1-cover)) * wet
+	murk := 0.78 + 0.5*gust(world*0.0085+21)
+	lit += Deep*murk*(1-dark)*cover + imageSrc0At(here).rgb*Tone
+	lapping := clamp(0.6+(gentle.x+gentle.y)*3+r.z, 0.2, 1.4)
+	return vec4(lit, 1-(1-dark)*(1-cover))*wet + vec4(Surf*lapping, 0)*surf
 }

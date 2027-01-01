@@ -41,7 +41,7 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
   Leaves show the own tank, walls, water, crates, items and, fainter, turrets and mines: the wood must hide other tanks.
 - Draw the things of a map with `inOrder`: Go gives them in a random order, and things that overlap would flicker.
 - Ripples (`ripples.go`) are a grid of heights that only the client steps. Never draw a wave as a light shape: lift or push the grid, and
-  `water.kage` bends the bottom, shades and reflects lamps by its slopes. All `imageSrcNAt` of Kage take positions of the image 0. The combs that answer a hit (`combs.go`) lie on those of the
+  `water.kage` shades it and reflects lamps by its slopes. The calm swell is made there too: no moving texture lies on the water. All `imageSrcNAt` of Kage take positions of the image 0. The combs that answer a hit (`combs.go`) lie on those of the
   picture of the shield: `dome` and `comb` in its `.lua` are the numbers that `paint.py` draws it with.
 - `barrels` in the `.lua` of a gun is where its barrels leave the body: `recoil.go` slides what is in front of it under the rest.
 - Drops of water (`splash.go`) have a height over the ground: a higher one is bigger and its shadow is further away.
