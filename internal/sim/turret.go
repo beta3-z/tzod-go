@@ -20,7 +20,7 @@ const (
 	turretSight       = 500
 	rocketTurretDelay = 0.9
 	cannonTurretDelay = 0.4
-	gaussTurretRest   = 1.3
+	gaussTurretRest   = 0.75
 )
 
 type turret struct {

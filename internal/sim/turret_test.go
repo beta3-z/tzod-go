@@ -32,7 +32,7 @@ func TestGaussTurretStaysOutWhileItSeesATank(t *testing.T) {
 				t.Fatalf("angle %v: the turret hides at %.2f s", angle, w.time)
 			}
 		}
-		if len(shots) < 14 || len(shots) > 17 {
+		if len(shots) < 21 || len(shots) > 25 {
 			t.Errorf("angle %v: %d shots", angle, len(shots))
 		}
 		for i := 1; i < len(shots); i++ {

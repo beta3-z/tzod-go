@@ -125,6 +125,15 @@ func TestMuzzleFollowsTheRisingGun(t *testing.T) {
 	}
 }
 
+func TestRailOfGaussIsColdBeforeItsNextShot(t *testing.T) {
+	const delay = 0.95
+	for coil := range gaussCoils {
+		if _, heat := coilGlow(coil, delay); heat > 0.05 {
+			t.Errorf("coil %d has %.2f of its heat at the next shot", coil, heat)
+		}
+	}
+}
+
 func TestRailsOfGaussShootInTurn(t *testing.T) {
 	g, _ := predictedGame(t)
 	g.assets.sprites = must(loadTheme(testData, must(loadSprites(testData)), usualTheme))

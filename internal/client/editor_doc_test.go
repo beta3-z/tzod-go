@@ -162,10 +162,12 @@ func TestBrushesArePlayable(t *testing.T) {
 		t.Errorf("%d turrets, want 4", n)
 	}
 	w.AddPlayer("p", "", "", 0)
+	appeared := false
 	for range 300 {
 		w.Step()
+		appeared = appeared || w.Players()[0].Tank() != nil
 	}
-	if w.Players()[0].Tank() == nil {
+	if !appeared {
 		t.Error("the tank has not appeared")
 	}
 }

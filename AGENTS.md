@@ -18,8 +18,8 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
   single generator of the original and its bots, which get stuck at corners, for the tests that compare with it.
 - The lightning (`KindShock`) goes with its tank and, without a target in sight, destroys this tank. The original has this line commented out:
   the difference is on purpose.
-- The gauss turret stays out while it sees a tank and rests `gaussTurretRest` after two shots. It hides as soon as it
-  loses the tank. The original hides it after each two shots: the difference is on purpose.
+- The gauss turret stays out while it sees a tank and rests `gaussTurretRest` after two shots: each rail shoots again when
+  its coils (`coilGlow`) are cold for the eye. It hides as soon as it loses the tank. The original hides it after each two shots: the difference is on purpose.
 - The server moves the newest objects first, as the original does. This order decides matches.
 - Any change of the wire format changes `protocol.Version`.
 - `server`, `lobby`, `catalog` and `admin` do not import each other: `cmd/tzod-server` connects them. The state of the lobby belongs
