@@ -352,7 +352,13 @@ func (g *game) prepareLight(width, height int, origin sim.Vec2) {
 	m.lit = true
 }
 
-func (c *canvas) shineOn(m *lightMap) {
+var brighten = ebiten.Blend{
+	BlendFactorSourceRGB: ebiten.BlendFactorDestinationColor, BlendFactorSourceAlpha: ebiten.BlendFactorZero,
+	BlendFactorDestinationRGB: ebiten.BlendFactorOne, BlendFactorDestinationAlpha: ebiten.BlendFactorOne,
+	BlendOperationRGB: ebiten.BlendOperationAdd, BlendOperationAlpha: ebiten.BlendOperationAdd,
+}
+
+func (c *canvas) shineOn(m *lightMap, r *relief) {
 	if !m.lit {
 		return
 	}
@@ -364,10 +370,10 @@ func (c *canvas) shineOn(m *lightMap) {
 		op.ColorScale.Scale(power, power, power, 0)
 		c.dst.DrawImage(m.img, op)
 	}
-	draw(lightOnThings, ebiten.Blend{
-		BlendFactorSourceRGB: ebiten.BlendFactorDestinationColor, BlendFactorSourceAlpha: ebiten.BlendFactorZero,
-		BlendFactorDestinationRGB: ebiten.BlendFactorOne, BlendFactorDestinationAlpha: ebiten.BlendFactorOne,
-		BlendOperationRGB: ebiten.BlendOperationAdd, BlendOperationAlpha: ebiten.BlendOperationAdd,
-	})
+	if r.any {
+		c.shineOnRelief(m, r)
+		return
+	}
+	draw(lightOnThings, brighten)
 	draw(lightInAir, ebiten.BlendLighter)
 }

@@ -62,6 +62,7 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 	size := c.size()
 	c.origin = g.detailedView(size.X, size.Y, detail)
 	g.prepareLight(size.X, size.Y, c.origin)
+	g.prepareRelief(size, c.origin, detail)
 	g.prepareCover(detail)
 	g.prepareHints(size, c.origin, detail)
 	g.prepareWaves(size, c.origin, detail)
@@ -164,7 +165,7 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 
 	switch {
 	case g.assets.light != plainLight:
-		c.shineOn(&g.assets.lightMap)
+		c.shineOn(&g.assets.lightMap, &g.assets.relief)
 	case g.has("glow"):
 		g.drawGlows(c)
 	}
@@ -220,9 +221,19 @@ func (g *game) shore(at [2]int, visit func(frame int)) {
 }
 
 func (g *game) drawWood(c *canvas, at [2]int, pos sim.Vec2, sprite string, tone tint) {
+	shift := pos.Sub(middleOf(at))
+	g.woodAt(at, func(frame int, pos sim.Vec2) { c.sprite(sprite, frame, tone, pos.Add(shift), toRight) })
+}
+
+func middleOf(at [2]int) sim.Vec2 {
+	return sim.Vec2{X: float32(at[0]*block + block/2), Y: float32(at[1]*block + block/2)}
+}
+
+func (g *game) woodAt(at [2]int, visit func(frame int, pos sim.Vec2)) {
 	if !g.wood[at] {
 		return
 	}
+	pos := middleOf(at)
 	has := func(dx, dy int) bool {
 		p := [2]int{at[0] + dx, at[1] + dy}
 		return g.wood[p] || !g.inside(sim.Vec2{X: float32(p[0]*block + 1), Y: float32(p[1]*block + 1)})
@@ -233,11 +244,11 @@ func (g *game) drawWood(c *canvas, at [2]int, pos sim.Vec2, sprite string, tone 
 				continue
 			}
 			if !has(dx, dy) && (dx == 0 || !has(dx, 0)) && (dy == 0 || !has(0, dy)) {
-				c.sprite(sprite, (dy+1)*3+dx+1, tone, pos.Add(sim.Vec2{X: float32(dx * block), Y: float32(dy * block)}), sim.Vec2{X: 1})
+				visit((dy+1)*3+dx+1, pos.Add(sim.Vec2{X: float32(dx * block), Y: float32(dy * block)}))
 			}
 		}
 	}
-	c.sprite(sprite, 4, tone, pos, sim.Vec2{X: 1})
+	visit(4, pos)
 }
 
 func (g *game) drawWall(c *canvas, w *wall) {

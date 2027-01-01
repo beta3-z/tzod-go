@@ -47,6 +47,8 @@ type assets struct {
 	lights        lights
 	light         int
 	lightMap      lightMap
+	relief        relief
+	flat          bool
 	cover         cover
 	hints         hints
 	waves         waves
@@ -212,6 +214,7 @@ func (a *app) saveSettings() {
 func (a *app) applySettings() {
 	a.assets.lang, a.assets.names = a.set.Lang, a.set.Names
 	a.assets.light = max(plainLight, min(softLight, a.set.Light))
+	a.assets.flat = !a.set.Relief
 	a.applyTheme()
 	a.assets.sounds.volume = float32(a.set.Volume) / 100
 	a.assets.sounds.setMusicVolume(float32(a.set.Music) / 100)

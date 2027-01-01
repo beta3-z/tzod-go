@@ -34,8 +34,7 @@ var (
 type waves struct {
 	light, wet, surf, top, heights, slopes *ebiten.Image
 	shader, sloping                        *ebiten.Shader
-	vertices                               []ebiten.Vertex
-	indices                                []uint32
+	quads                                  quads
 	lamps                                  []shiner
 	origin                                 sim.Vec2
 	any                                    bool
@@ -73,8 +72,8 @@ func (g *game) prepareWaves(size image.Point, origin sim.Vec2, detail int) {
 		return &canvas{dst: img, sprites: g.assets.sprites, origin: origin, detail: detail}
 	}
 	g.effects.draw(layer(w.light), layerWater)
-	g.waterCells(layer(w.wet), "water_wet", area)
-	g.waterCells(layer(w.surf), "water_foam", area)
+	g.waterMask(layer(w.wet), "water_wet", area)
+	g.waterMask(layer(w.surf), "water_foam", area)
 	g.paintWater(w, clock, detail)
 }
 
@@ -122,35 +121,25 @@ func resized(img *ebiten.Image, size image.Point) *ebiten.Image {
 	return ebiten.NewImage(size.X, size.Y)
 }
 
-func (g *game) waterCells(c *canvas, name string, area image.Rectangle) {
-	w, s := &g.assets.waves, c.sprites.get(name)
-	w.vertices, w.indices = w.vertices[:0], w.indices[:0]
-	add := func(frame int, pos sim.Vec2) {
-		from := s.frames[min(frame, len(s.frames)-1)].Bounds()
-		at, k := pos.Sub(s.pivot).Sub(c.origin), float32(c.scale())
-		first := uint32(len(w.vertices))
-		for i := range 4 {
-			right, down := i&1, i>>1
-			w.vertices = append(w.vertices, ebiten.Vertex{
-				DstX: (at.X + float32(right)*s.width) * k, DstY: (at.Y + float32(down)*s.height) * k,
-				SrcX: float32(from.Min.X + right*from.Dx()), SrcY: float32(from.Min.Y + down*from.Dy()),
-				ColorR: 1, ColorG: 1, ColorB: 1, ColorA: 1,
-			})
-		}
-		w.indices = append(w.indices, first, first+1, first+2, first+1, first+2, first+3)
-	}
+func (g *game) waterMask(c *canvas, name string, area image.Rectangle) {
+	q, s := &g.assets.waves.quads, c.sprites.get(name)
+	q.clear()
+	g.waterCells(c, s, area, q)
+	wide := float64(s.width) * c.scale() / float64(s.frames[0].Bounds().Dx())
+	c.dst.DrawTriangles32(q.vertices, q.indices, s.sheet, &ebiten.DrawTrianglesOptions{Filter: filterFor(s, wide, false)})
+}
+
+func (g *game) waterCells(c *canvas, s *sprite, area image.Rectangle, q *quads) {
 	for y := area.Min.Y; y < area.Max.Y; y++ {
 		for x := area.Min.X; x < area.Max.X; x++ {
 			at, pos := [2]int{x, y}, sim.Vec2{X: float32(x*block + block/2), Y: float32(y*block + block/2)}
 			if g.water[at] {
-				add(deepFrame, pos)
+				q.add(c, s, deepFrame, pos, toRight, s.width, s.height)
 			} else if g.inside(pos) {
-				g.shore(at, func(frame int) { add(frame, pos) })
+				g.shore(at, func(frame int) { q.add(c, s, frame, pos, toRight, s.width, s.height) })
 			}
 		}
 	}
-	wide := float64(s.width) * c.scale() / float64(s.frames[0].Bounds().Dx())
-	c.dst.DrawTriangles32(w.vertices, w.indices, s.sheet, &ebiten.DrawTrianglesOptions{Filter: filterFor(s, wide, false)})
 }
 
 func (c *canvas) drawWaves(w *waves) {

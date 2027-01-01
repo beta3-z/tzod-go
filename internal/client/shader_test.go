@@ -7,7 +7,7 @@ import (
 )
 
 func TestWaterProgramsCompile(t *testing.T) {
-	for _, program := range [][]byte{waterProgram, slopesProgram} {
+	for _, program := range [][]byte{waterProgram, slopesProgram, aimProgram, reliefProgram, shineProgram} {
 		if _, err := ebiten.NewShader(program); err != nil {
 			t.Error(err)
 		}

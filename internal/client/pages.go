@@ -656,6 +656,10 @@ func (s *shell) screenTab(r rect) {
 		}
 	}
 	y += 44
+	yes(s.tr("Relief in the light"), set.Relief, func() {
+		set.Relief = !set.Relief
+		s.a.applySettings()
+	})
 	s.label(r.x, y+8, s.tr("Look of the game"), alignLeft, opaque)
 	const cols, visible = 3, 5
 	total := len(themes) + len(s.ownThemes)

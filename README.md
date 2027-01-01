@@ -34,11 +34,40 @@ A tank appears without a weapon: drive over one to take it.
 "Look of the game" in the settings of screen changes the pictures: Classic as in the original (only the first aid kit
 pulses, walls and tanks have softer shadows and shots light the floor) or Military. Everybody sees their own choice. In
 Military a tank wears out as it loses health, on the side where it was hit, and a repair makes it like new.
-"High detail" draws the world with twice as many lines on screens over about 880 lines, turn it off on a slow computer.
-"Light of shots" on the same page chooses whether walls stop the light of shots and explosions: simple is the fastest.
+"High detail" draws the world with twice as many lines on screens over about 880 lines. "Light of shots" chooses whether
+walls stop the light of shots and explosions. "Relief in the light" lets them light the sides of walls, crates and tanks
+in Military, it needs shadows.
 
 In the campaign a victory gives from one to three stars, depending on the difficulty. The next tier opens when all maps
 of the previous one are won.
+
+### What computer it needs
+
+| | Least | For Military with everything on |
+|---|---|---|
+| Processor | 4 cores, 64 bit | 6 cores |
+| Graphics | built-in, such as Radeon Vega 8 | GeForce GTX 1060 or similar |
+| Memory | 8 GB with built-in graphics, else 4 GB | 8 GB |
+| Disk | 100 MB | 100 MB |
+
+Only two graphics cards of one laptop (Ryzen 9 5900HX) were measured, the rest of the table is an estimate. One frame at
+1920 x 1080 with ten tanks and explosions takes:
+
+| Military, soft shadows and relief | Built-in Radeon | GeForce RTX 3070 Laptop |
+|---|---|---|
+| without high detail | 9 ms | 7 ms |
+| with high detail | 12 ms | 7 ms |
+| with high detail and a lake on a ninth of the screen | 16 ms | 9 ms |
+
+60 frames a second need less than 16.7 ms. F3 shows the frames a second. If there are too few, change one thing at a time
+in the settings, on the page of sound and screen, and look again:
+
+1. Turn off "High detail". It helps most when the graphics card is slow.
+2. Turn off "Relief in the light". Shadows stay.
+3. Set "Light of shots" to simple. Shadows cost little, so this step gives less.
+4. Set "Look of the game" to Classic. It has no waves on water and few effects, and it is the lightest.
+
+Maps with large lakes are the heaviest in Military. Fewer bots help when the processor is slow.
 
 ### Your own look
 

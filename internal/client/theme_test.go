@@ -27,6 +27,13 @@ func TestThemesFitTheClassicPictures(t *testing.T) {
 				}
 				continue
 			}
+			if base, lit := strings.CutPrefix(name, reliefFolder); lit {
+				look := own[base]
+				if look == nil || look.width != s.width || look.height != s.height || look.pivot != s.pivot {
+					t.Errorf("%s: %s does not fit its picture", theme.name, name)
+				}
+				continue
+			}
 			old := classic[name]
 			if old == nil {
 				t.Errorf("%s: %s replaces nothing", theme.name, name)

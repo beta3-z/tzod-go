@@ -1,0 +1,42 @@
+//kage:unit pixels
+
+package main
+
+const (
+	relief = 3.4
+	power  = 2.0
+	rim    = 0.55
+)
+
+func light(at vec2) vec4 {
+	from := floor(at-0.5) + 0.5
+	part := at - from
+	top := mix(imageSrc0At(from), imageSrc0At(from+vec2(1, 0)), part.x)
+	bottom := mix(imageSrc0At(from+vec2(0, 1)), imageSrc0At(from+vec2(1, 1)), part.x)
+	return mix(top, bottom, part.y)
+}
+
+func aim(at vec2) vec2 {
+	from := floor(at-0.5) + 0.5
+	part := at - from
+	top := mix(imageSrc1At(from), imageSrc1At(from+vec2(1, 0)), part.x)
+	bottom := mix(imageSrc1At(from+vec2(0, 1)), imageSrc1At(from+vec2(1, 1)), part.x)
+	v := mix(top, bottom, part.y)
+	return vec2(v.r-v.g, v.b-v.a)
+}
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4, custom vec4) vec4 {
+	lit := light(srcPos).rgb
+	most := max(max(lit.r, lit.g), lit.b)
+	if most < 0.004 {
+		return vec4(0)
+	}
+	dir := aim(srcPos) / most
+	dir /= max(length(dir), 1)
+	surface := imageSrc2At(imageSrc0Origin() + custom.xy)
+	side := dot(surface.rg*2-1, dir)
+	if custom.z > 0 {
+		return vec4(min(lit, vec3(1))*(0.09*surface.b+rim*smoothstep(0.08, 0.75, side)), 0)
+	}
+	return vec4(1-exp(-lit*clamp(surface.b+side*relief, 0.06, 3.2)*power), 0)
+}

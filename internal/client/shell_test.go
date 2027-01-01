@@ -407,7 +407,24 @@ func TestFullScreenFlagIsNotSaved(t *testing.T) {
 	a.shell.openSettings((*shell).mainPage)
 	a.shell.tab = 2
 	v.press()
-	button := a.shell.spots[len(a.shell.spots)-3-lightLevels-len(themes)]
+	button := a.shell.spots[len(a.shell.spots)-4-lightLevels-len(themes)]
 	v.click(button.x+button.w/2, button.y+button.h/2)
 	is("entered in the settings", true, true)
+}
+
+func TestReliefIsTurnedOffInSettings(t *testing.T) {
+	v := newVisitor(t)
+	a := v.a
+	a.applySettings()
+	if a.assets.flat {
+		t.Fatal("relief is off by default")
+	}
+	a.shell.openSettings((*shell).mainPage)
+	a.shell.tab = 2
+	v.press()
+	button := a.shell.spots[len(a.shell.spots)-1-len(themes)]
+	v.click(button.x+button.w/2, button.y+button.h/2)
+	if a.set.Relief || !a.assets.flat || a.set.Light != softLight {
+		t.Errorf("relief %v, flat %v, light %d", a.set.Relief, a.assets.flat, a.set.Light)
+	}
 }

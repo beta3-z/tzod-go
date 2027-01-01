@@ -44,6 +44,8 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
   `water.kage` shades it and reflects lamps by its slopes. The calm swell is made there too: no moving texture lies on the water. All `imageSrcNAt` of Kage take positions of the image 0. The combs that answer a hit (`combs.go`) lie on those of the
   picture of the shield: `dome` and `comb` in its `.lua` are the numbers that `paint.py` draws it with.
 - `barrels` in the `.lua` of a gun is where its barrels leave the body: `recoil.go` slides what is in front of it under the rest.
+- `relief/` of a theme holds the slopes of its pictures (red to the right, green down), `paint.py` writes them from the same heights.
+  `relief.go` draws the slopes of everything in sight and `shine.kage` lights the sides that look at a lamp. A new wall or body needs both.
 - Drops of water (`splash.go`) have a height over the ground: a higher one is bigger and its shadow is further away.
 - Never draw to another image between two draws to the final screen: Ebitengine then clears the screen on macOS.
 

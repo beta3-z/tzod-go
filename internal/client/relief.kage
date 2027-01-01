@@ -1,0 +1,13 @@
+//kage:unit pixels
+
+package main
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4, custom vec4) vec4 {
+	v := imageSrc0At(srcPos)
+	if v.a == 0 {
+		return vec4(0)
+	}
+	n := (v.rg/v.a*2 - 256.0/255.0) * custom.z
+	n = vec2(n.x*custom.x-n.y*custom.y, n.x*custom.y+n.y*custom.x)
+	return vec4(n*0.5+0.5, custom.w, 1) * v.a
+}

@@ -1,0 +1,11 @@
+//kage:unit pixels
+
+package main
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	half := imageSrc0Size() / 2
+	way := (imageSrc0Origin() + half - srcPos) / half.x
+	power := imageSrc0At(srcPos).r * max(max(color.r, color.g), color.b)
+	dir := way / max(sqrt(dot(way, way)+0.02), 0.001) * power
+	return vec4(max(dir.x, 0), max(-dir.x, 0), max(dir.y, 0), max(-dir.y, 0))
+}

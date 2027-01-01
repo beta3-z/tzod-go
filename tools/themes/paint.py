@@ -142,6 +142,19 @@ def write(name, color, alpha, emission=0., folder=FOLDER, dense=False):
     file.write_bytes(header + pixels[::-1].tobytes())
 
 
+def relief(name, height, alpha, small=None, **meta):
+    down, right = np.gradient(height)
+    size = np.sqrt(down * down + right * right + 1)
+    color = np.stack([.5 - right / size / 2, .5 - down / size / 2, np.ones(size.shape)], -1) * 255
+    a = alpha.astype(float)
+    if small:
+        solid = reduced(a, small)
+        color = reduced(color * a[..., None], small) / np.maximum(solid, 1e-4)[..., None]
+        a = solid
+    write("relief/" + name, color, a)
+    describe("relief/" + name, **{"xscale": 1 / DENSE, "yscale": 1 / DENSE, **meta})
+
+
 def describe(name, folder=FOLDER, **meta):
     described[folder, name] = meta
 
@@ -277,6 +290,8 @@ class Art:
 
     def save(self, name, wear=1.):
         write(name, *self.render(wear), dense=True)
+        if name.startswith(("skin/", "weap_", "turret_", "crate", "launcher")):
+            relief(name, blur(self.up, 1.4) * FINE * .42, self.a, FINE // DENSE)
 
 
 def cells(name, cols, rows, w, h, draw):
@@ -779,6 +794,8 @@ def ground(p):
     c += (np.array([108, 101, 88]) - c) * (smooth(pebbles, .15, .5) * .75)[..., None]
     c = c * (.5 + .52 * bright)[..., None] + (shine * wet * 60)[..., None]
     write("background", c, np.ones((size, size)), dense=True)
+    relief("background", (blur(height, 2, True) * .6 + height * .4) * .7, np.ones((size, size)), 2,
+           xpivot=0, ypivot=0, xscale=1, yscale=1)
 
 
 def near_edges(corner):
@@ -814,6 +831,7 @@ def concrete(p):
         c *= (.5 + .5 * smooth(near, 0, 1.1))[..., None]
         alpha = mask.astype(float)
         a = reduced(alpha)
+        relief("concrete_" + corner, blur(up, 1.6) * FINE * .62, mask, FINE // DENSE)
         write("concrete_" + corner, reduced(c * alpha[..., None]) / np.maximum(a, 1e-4)[..., None], a, dense=True)
 
 
@@ -845,11 +863,11 @@ def masonry():
     face += (np.array([52, 40, 34]) - face) * (smooth(cloudy(size, size, 32, 4), .55, .75) * .55)[..., None]
     c += (face - c) * brick[..., None]
     c = c * (.36 + .68 * bright + .06 * (grain - .5))[..., None]
-    return reduced(c)
+    return reduced(c), reduced(blur(up, 1.4)) * DENSE * .6
 
 
 def bricks(p):
-    tile = masonry()
+    tile, tall = masonry()
     for name in ("brick_wall", "brick_lt", "brick_rt", "brick_rb", "brick_lb"):
         old = classic(name)
         h, w = old.shape[:2]
@@ -873,6 +891,8 @@ def bricks(p):
                 if h > w:
                     c[part][here & ~shrink(np.pad(here, 1, mode="edge"))[1:-1, 1:-1]] *= .8
         write(name, np.clip(c, 0, 255), mask, dense=True)
+        up = np.tile(tall, (h // side, w // side)) - hollow * 2.5
+        relief(name, up, mask, xframes=w // side, yframes=h // side)
 
 
 def planks(t, code, rows, x0=-16, x1=16):
@@ -1042,13 +1062,14 @@ def leaves(p):
                 color[box][shadow & ~leaf] *= .82
                 fold = 1 - np.abs(v) / wide
                 color[box][leaf] = (tint * (.74 + .42 * fold + .2 * np.clip(-(dx + dy) / length, -1, 1))[..., None])[leaf]
-                height[box][leaf] = level * 5
+                height[box][leaf] = (level * 2 + fold * 1.1)[leaf] * k
                 alpha[box][leaf] = 1
     a = reduced(alpha, k // DENSE)
     c = reduced(color * alpha[..., None], k // DENSE) / np.maximum(a, 1e-4)[..., None]
     middle = np.s_[32 * DENSE:64 * DENSE, 32 * DENSE:64 * DENSE]
     a[middle] = np.maximum(a[middle], .9)
     write("wood", c, a, dense=True)
+    relief("wood", blur(height, 1.2), alpha, k // DENSE, xframes=3, yframes=3)
     patches = cloudy(256, 256, 64, 4)
     tone = np.where(patches[..., None] > .5, np.array([196, 190, 96.]), np.array([6, 12, 8.]))
     write("wood_light", tone, np.where(patches > .5, smooth(patches, .5, .78) * .2, smooth(1 - patches, .5, .78) * .5))
