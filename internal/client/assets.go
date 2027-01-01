@@ -24,6 +24,7 @@ type sprite struct {
 	rest          float32
 	pulse         float32
 	seated        float32
+	dome          *dome
 	smooth        bool
 	shadow        bool
 }
@@ -128,6 +129,9 @@ func cutSprite(img *ebiten.Image, meta map[string]string) *sprite {
 		leadChar: ' ', smooth: meta["magfilter"] == "true", shadow: meta["shadow"] == "true",
 		rest: max(0, min(10, number("rest", 0))), rate: number("rate", 0), pause: max(0, number("pause", 0)), pulse: max(0, min(0.5, number("pulse", 0))),
 		seated: max(0.2, min(2, number("seated", 1))),
+	}
+	if reach, size := number("dome", 0), number("comb", 0); reach >= 8 && reach <= 100 && size >= reach/10 && size <= reach {
+		s.dome = newDome(reach, size)
 	}
 	if c := meta["leadchar"]; c != "" {
 		s.leadChar = int(c[0])

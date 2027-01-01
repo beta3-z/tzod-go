@@ -137,6 +137,13 @@ func (g *game) drawAir(c *canvas) {
 
 func (g *game) fury(kind sim.Kind, pos sim.Vec2) {
 	f, big := &g.effects, kind == sim.KindExplosionBig
+	if big {
+		g.splash(pos, 12, 0.9)
+		g.burstWater(pos, 115, 200)
+	} else {
+		g.splash(pos, 7, 0.6)
+		g.burstWater(pos, 60, 70)
+	}
 	soot, embers, ring, reach, decal := 5, 14, float32(150), float32(18), "ember_smallblast"
 	if big {
 		soot, embers, ring, reach, decal = 13, 46, 330, 40, "ember_bigblast"
@@ -173,8 +180,12 @@ func (g *game) raiseDust(v *tankView, s sim.BodyState, moved float32) {
 		if rnd(2) < 1 {
 			side = side.Mul(-1)
 		}
+		from := s.Pos.Sub(s.Dir.Mul(13)).Add(side)
+		if g.inWater(from) {
+			continue
+		}
 		g.effects.add(particle{
-			pos: s.Pos.Sub(s.Dir.Mul(13)).Add(side).Add(rndVec(3)), vel: rndVec(9).Add(sim.Vec2{Y: -6}), dir: rndVec(1),
+			pos: from.Add(rndVec(3)), vel: rndVec(9).Add(sim.Vec2{Y: -6}), dir: rndVec(1),
 			sprite: "particle_dust", life: 0.5 + rnd(0.7), size: 14, grow: 18 + rnd(10), layer: layerGround,
 		})
 	}

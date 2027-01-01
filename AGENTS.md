@@ -40,6 +40,9 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
 - Waves (`waves.go`), light behind walls (`light.go`) and the own tank under leaves (`cover.go`) are drawn to their pictures before the frame starts.
   Leaves show the own tank, walls, water, crates, items and, fainter, turrets and mines: the wood must hide other tanks.
 - Draw the things of a map with `inOrder`: Go gives them in a random order, and things that overlap would flicker.
+- Ripples and foam (`ripples.go`) are grids that only the client steps: the picture of foam shows where its grid is high enough. The combs that answer a hit (`combs.go`) lie on those of the
+  picture of the shield: `dome` and `comb` in its `.lua` are the numbers that `paint.py` draws it with.
+- Drops of water (`splash.go`) have a height over the ground: a higher one is bigger and its shadow is further away.
 - Never draw to another image between two draws to the final screen: Ebitengine then clears the screen on macOS.
 
 ## How to check

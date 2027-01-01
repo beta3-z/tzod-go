@@ -78,6 +78,7 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 		}
 	}
 
+	g.effects.draw(c, layerGround)
 	right := sim.Vec2{X: 1}
 	waterFrame := [4]int{4, 9, 10, 11}[int(math.Abs(g.time)*4)%4]
 	blocks(func(at [2]int, pos sim.Vec2) {
@@ -91,7 +92,6 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 		}
 	})
 	c.drawWaves(&g.assets.waves)
-	g.effects.draw(c, layerGround)
 	g.effects.draw(c, layerRay)
 	blocks(func(at [2]int, _ sim.Vec2) { g.drawWallShadow(c, at) })
 	blocks(func(at [2]int, _ sim.Vec2) {
@@ -136,6 +136,7 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 			g.drawLabels(c, s)
 		}
 	}
+	g.drawDrops(c)
 	g.effects.draw(c, layerAir)
 	for _, e := range g.effects.glows {
 		if e.beam {
@@ -395,8 +396,8 @@ func (g *game) drawGun(c *canvas, s sim.BodyState) {
 		}
 	}
 	g.drawBoost(c, s, true)
-	if s.Flags&sim.FlagShield != 0 && (s.Flags&sim.FlagShieldEnding == 0 || math.Mod(g.clock, 0.16) > 0.08) {
-		c.sprite("shield", g.frameOf("shield", animationRate), opaque, s.Pos, s.Dir)
+	if s.Flags&sim.FlagShield != 0 {
+		g.drawShield(c, s)
 	}
 	if s.Flags&sim.FlagShock != 0 {
 		charge := "pu_shock"
@@ -493,7 +494,7 @@ func (f *effects) draw(c *canvas, l layer) {
 		if landed {
 			at = layerGround
 		}
-		if at != l || !c.visible(p.pos, 128) {
+		if at != l || p.age < 0 || !c.visible(p.pos, 128) {
 			continue
 		}
 		s := c.sprites.get(p.sprite)

@@ -15,6 +15,7 @@ type layer uint8
 
 const (
 	layerGround layer = iota
+	layerWater
 	layerRay
 	layerBlast
 	layerAir
@@ -351,6 +352,7 @@ func (g *game) animateTank(id uint32, s sim.BodyState, dt float32) {
 	}
 	speed := s.Pos.Sub(was).Len() / dt
 	g.raiseDust(v, s, s.Pos.Sub(was).Len())
+	g.stirWater(v, s, was)
 	v.last, v.lastDir = s.Pos, s.Dir
 
 	if hurt := max(0, s.Health/s.HealthMax); hurt < 0.4 {
@@ -496,12 +498,7 @@ func (g *game) event(e sim.Event) {
 		g.shards("particle_brick", e.Pos, 1, 4)
 		f.smoke(e.Pos.Add(rndVec(8)), smokeSpeed, 0.3+rnd(0.2))
 	case sim.EventShieldHit:
-		side := e.Dir.Perp()
-		for i := range 7 {
-			for _, k := range [2]float32{-2, 2} {
-				f.add(particle{pos: e.Pos.Add(e.Dir.Mul(26)).Add(side.Mul(k * float32(i))), sprite: "particle_3", life: 0.1 + rnd(0.4), layer: layerAir})
-			}
-		}
+		g.shieldHit(e)
 		sounds.play([]string{"pickup/inv_hit1", "pickup/inv_hit2"}[rand.IntN(2)], e.Pos)
 	case sim.EventShieldExpiring:
 		sounds.play("pickup/inv_end", e.Pos)

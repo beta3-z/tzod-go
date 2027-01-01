@@ -31,6 +31,8 @@ type tankView struct {
 	trackR       float32
 	smoke        float32
 	dust         float32
+	wake         float32
+	impacts      []impact
 	shotAt       float64
 	shotOffset   float32
 	shots        int
@@ -72,6 +74,8 @@ type message struct {
 type game struct {
 	assets  *assets
 	still   bool
+	pool    pool
+	drops   []drop
 	me      uint32
 	welcome *protocol.Welcome
 	players map[uint32]protocol.Player
@@ -475,6 +479,8 @@ func (g *game) step() {
 	g.animateShots()
 	g.animatePredictedShots()
 	g.effects.step(dt)
+	g.pool.step()
+	g.stepDrops(dt)
 	g.shake = max(0, g.shake-dt)
 
 	eye := g.camera

@@ -1212,12 +1212,12 @@ def fireball(size, reach, codes, ash=1., jets=0.):
 
 def explosions(p):
     for name, cols, rows, size, reach, codes, ash, jets in (
-            ("explosion_big", 6, 3, 128, 60, HEAT, 1, .12), ("explosion_o", 8, 1, 64, 30, HEAT, 1, .18),
+            ("explosion_big", 6, 3, 128, 51, HEAT, 1, .12), ("explosion_o", 8, 1, 64, 30, HEAT, 1, .18),
             ("explosion_e", 8, 1, 64, 26, SPARK, 0, .75), ("explosion_g", 2, 4, 64, 30, ACID, .2, .35),
             ("explosion_plazma", 5, 2, 48, 20, ACID, .2, .3), ("explosion_s", 2, 4, 64, 19, HEAT, .6, .6),
             ("minigun_fire", 2, 2, 64, 30, SPARK, 0, .9)):
         cells(name, cols, rows, size, size, fireball(size, reach, codes, ash, jets))
-    describe("explosion_big", xframes=6, yframes=3, xscale=1.3, yscale=1.3, magfilter=True)
+    describe("explosion_big", xframes=6, yframes=3, xscale=1.52, yscale=1.52, magfilter=True)
 
 
 def puffs(name, cols, rows, size, color, power, grown):
@@ -1240,6 +1240,39 @@ def smoke(p):
     puffs("particle_smoke", 4, 4, 32, (142, 136, 126), .4, 1)
     puffs("particle_soot", 4, 4, 64, (52, 47, 42), .62, 1)
     puffs("particle_dust", 4, 2, 32, (128, 108, 80), .34, 1)
+
+
+def splashes(p):
+    water_codes = ["1f4644", "4c8a85", "9fd2ca", "eefcf9"]
+    side = 256 * DENSE
+    bend = [(cloudy(side, side, 64, 5) - .5) * 34 for _ in range(2)]
+    y, x = np.mgrid[0:side, 0:side] + .5
+    x, y = x + bend[0], y + bend[1]
+
+    def lace(cell, thin):
+        count = side // cell
+        spots = random.uniform(.05, .95, (count, count, 2))
+        column, row = np.floor(x / cell).astype(int), np.floor(y / cell).astype(int)
+        near = np.stack([np.hypot(x - (column + i + spots[(row + j) % count, (column + i) % count, 0]) * cell,
+                                  y - (row + j + spots[(row + j) % count, (column + i) % count, 1]) * cell)
+                         for i in (-1, 0, 1) for j in (-1, 0, 1)])
+        near.sort(0)
+        return 1 - smooth((near[1] - near[0]) / cell, .02, thin)
+
+    field = lace(32, .34) * .5 + lace(16, .5) * .28 + lace(8, .7) * .12 + cloudy(side, side, 64, 6) * .55 - .12
+    write("foam_lace", np.full((side, side, 3), 255.), np.clip(field, 0, 1), 1)
+    describe("foam_lace", xscale=1 / DENSE, yscale=1 / DENSE)
+    x, y = (v / DENSE for v in grid(5 * DENSE, 5 * DENSE))
+    far = np.hypot(x, y)
+    ball = np.sqrt(np.clip(1 - (far / 2.3) ** 2, 0, 1))
+    bright = .32 + .4 * ball + np.exp(-((x + .8) ** 2 + (y + .8) ** 2) / .6) * .6
+    write("water_drop", shade(np.clip(bright, 0, 1), water_codes), smooth(2.5 - far, 0, .7) * .92, .15)
+    dense_ones.add((FOLDER, "water_drop"))
+    describe("water_drop", magfilter=True)
+    x, y = grid(16, 16)
+    field = smooth(1 - np.hypot(x, y) / 8 + (cloudy(16, 16, 8, 2) - .5) * .5, .1, .5)
+    write("wet_spot", np.broadcast_to(np.array([12, 14, 12.]), (16, 16, 3)), field * .5)
+    describe("wet_spot", magfilter=True)
 
 
 def scorch(p):
@@ -1401,7 +1434,7 @@ def fields(p):
         return color, np.clip(heat + .05 * inside, 0, 1), .65
 
     cells("shield", 4, 4, 68, 68, shield)
-    describe("shield", xframes=4, yframes=4, rate=12)
+    describe("shield", xframes=4, yframes=4, rate=12, dome=29, comb=5.2)
     x, y = grid(64, 64)
     r = np.hypot(x, y)
     rings = sum(np.exp(-((r - ring) / 1.5) ** 2) * power for ring, power in ((14, .3), (20, .34), (26, .5)))
@@ -1521,7 +1554,7 @@ def debris(p):
 
 def main():
     global random
-    for draw in (tanks, weapons, turrets, holograms, items, ground, concrete, bricks, crates, water, leaves, scenery, explosions, smoke,
+    for draw in (tanks, weapons, turrets, holograms, items, ground, concrete, bricks, crates, water, leaves, scenery, explosions, smoke, splashes,
                  scorch, lights, sparks, flashes, shots, fields, signs, wear, debris):
         random = np.random.default_rng(7)
         draw(None)

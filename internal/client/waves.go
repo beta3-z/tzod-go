@@ -12,6 +12,8 @@ import (
 const (
 	waveStep  = 16
 	deepFrame = 4
+
+	frothLight = 1.6
 )
 
 var (
@@ -39,6 +41,8 @@ var waveLayers = [3]waveLayer{
 	{frame: 1, turn: 1.1, scale: 0.72, drift: sim.Vec2{X: -1, Y: 1.2}, bend: 7, pace: -0.24},
 	{frame: 0, turn: 2.3, scale: 0.31, drift: sim.Vec2{X: 0.4, Y: -0.4}, bend: 9, pace: 0.16},
 }
+
+var lace = waveLayer{turn: 0.2, scale: 1, drift: sim.Vec2{X: 0.8, Y: 0.5}, bend: 3, pace: 0.5}
 
 var surf = waveLayer{frame: 1, turn: 0.4, scale: 1.6, drift: sim.Vec2{X: 1.6, Y: -1.2}, bend: 6, pace: 0.3}
 
@@ -91,6 +95,17 @@ func (g *game) prepareWaves(size image.Point, origin sim.Vec2, detail int) {
 	for _, l := range waveLayers[1:] {
 		w.cover(light, l, area, clock, 1, brighten)
 	}
+	g.effects.draw(light, layerWater)
+	g.pool.draw(light)
+	if g.has("foam_lace") && !g.pool.frothy.Empty() {
+		w.foam.Clear()
+		w.coverWith(foam, "foam_lace", lace, area, clock, 1, ebiten.BlendSourceOver)
+		if g.pool.drawVeil(foam) {
+			op := &ebiten.DrawImageOptions{Blend: ebiten.BlendLighter}
+			op.ColorScale.Scale(frothLight, frothLight, frothLight, 0)
+			w.light.DrawImage(w.foam, op)
+		}
+	}
 	w.foam.Clear()
 	g.waterCells(foam, "water_wet", area)
 	w.light.DrawImage(w.foam, &ebiten.DrawImageOptions{Blend: ebiten.BlendDestinationIn})
@@ -124,7 +139,11 @@ func (g *game) waterCells(c *canvas, name string, area image.Rectangle) {
 }
 
 func (w *waves) cover(c *canvas, l waveLayer, area image.Rectangle, clock, power float32, blend ebiten.Blend) {
-	s := c.sprites.get("water_light")
+	w.coverWith(c, "water_light", l, area, clock, power, blend)
+}
+
+func (w *waves) coverWith(c *canvas, name string, l waveLayer, area image.Rectangle, clock, power float32, blend ebiten.Blend) {
+	s := c.sprites.get(name)
 	img := s.frames[min(l.frame, len(s.frames)-1)]
 	bounds, k := img.Bounds(), float32(c.scale())
 	dense := float32(bounds.Dx()) / s.width
@@ -163,3 +182,57 @@ func (c *canvas) drawWaves(w *waves) {
 		c.dst.DrawImage(layer.img, op)
 	}
 }
+
+func (g *game) inWater(p sim.Vec2) bool {
+	const shoreReach = 7
+	at := blockAt(p)
+	for y := at[1] - 1; y <= at[1]+1; y++ {
+		for x := at[0] - 1; x <= at[0]+1; x++ {
+			if !g.water[[2]int{x, y}] {
+				continue
+			}
+			near := sim.Vec2{X: fit(p.X, 0, float32(x*block), float32((x+1)*block)), Y: fit(p.Y, 0, float32(y*block), float32((y+1)*block))}
+			if near.Sub(p).Len() < shoreReach {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (g *game) stirWater(v *tankView, s sim.BodyState, was sim.Vec2) {
+	const most, foamStep = 40, 9
+	if !g.has("water_wet") || len(g.water) == 0 || v.lastDir == (sim.Vec2{}) {
+		return
+	}
+	weight := trackDepth(sim.GroundLoad(g.players[s.PlayerID].Class, s.Weapon))
+	moved := min(most, s.Pos.Sub(was).Len()+s.Dir.Sub(v.lastDir).Len()*15)
+	if moved < 0.05 || !g.ready() {
+		return
+	}
+	heading := s.Pos.Sub(was)
+	if heading.Len() < 0.05 {
+		heading = s.Dir
+	}
+	heading = heading.Norm()
+	v.wake += moved
+	for _, side := range [2]float32{-15, 15} {
+		for _, along := range [2]float32{-15, 15} {
+			from := s.Pos.Add(s.Dir.Perp().Mul(side)).Add(s.Dir.Mul(along))
+			if !g.inWater(from) {
+				continue
+			}
+			wide, push := 3+3*weight, wakePower(weight)*min(1, moved/3)
+			g.pool.lift(from.Add(heading.Mul(wide)), wide, push)
+			g.pool.lift(from.Sub(heading.Mul(wide)), wide, -push)
+			if v.wake > foamStep {
+				g.pool.whip(from, 0, 2+4*weight, 0.45+0.5*weight)
+			}
+		}
+	}
+	if v.wake > foamStep {
+		v.wake = 0
+	}
+}
+
+func wakePower(weight float32) float32 { return 0.12 + 0.24*weight }
