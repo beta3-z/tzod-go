@@ -8,6 +8,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2/audio"
@@ -33,6 +34,7 @@ type soundBank struct {
 	voices []*voice
 	recent map[string]int
 	music  *audio.Player
+	held   atomic.Bool
 }
 
 func loadSounds(data fs.FS) (*soundBank, error) {
@@ -104,6 +106,10 @@ func (v *voice) Read(out []byte) (int, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	n := len(out) / 4
+	if v.bank.held.Load() && !v.done {
+		clear(out)
+		return n * 4, nil
+	}
 	for i := range n {
 		at := int(v.at)
 		if at >= len(v.samples) {
@@ -214,6 +220,8 @@ func (b *soundBank) step() {
 	clear(b.voices[len(kept):])
 	b.voices = kept
 }
+
+func (b *soundBank) hold(on bool) { b.held.Store(on) }
 
 func (b *soundBank) stopAll() {
 	for _, v := range b.voices {

@@ -210,7 +210,7 @@ func TestSounds(t *testing.T) {
 	if left >= right || right <= 0 || right > 1 {
 		t.Errorf("a sound on the right has volumes %v and %v", left, right)
 	}
-	v := &voice{samples: []int16{1000, 2000, 3000}, pitch: 0.5, left: 1, right: 0.5, loop: true}
+	v := &voice{bank: bank, samples: []int16{1000, 2000, 3000}, pitch: 0.5, left: 1, right: 0.5, loop: true}
 	buf := make([]byte, 4*8)
 	if n, err := v.Read(buf); n != len(buf) || err != nil {
 		t.Errorf("read %d, %v", n, err)

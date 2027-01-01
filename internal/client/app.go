@@ -386,6 +386,7 @@ func (a *app) Update() error {
 			ebiten.AppendInputChars(nil)
 		}
 	}
+	a.assets.sounds.hold(a.paused())
 	if a.paused() && a.ticks%sim.TickRate == 0 {
 		a.link.send(&protocol.Input{Seq: a.game.seq, Ping: a.game.ping.reported()})
 	}
