@@ -39,7 +39,7 @@ func TestThemesFitTheClassicPictures(t *testing.T) {
 				t.Errorf("%s: %s replaces nothing", theme.name, name)
 				continue
 			}
-			if len(s.frames) != len(old.frames) {
+			if !framesFit(name, len(s.frames), len(old.frames)) {
 				t.Errorf("%s: %s has %d frames, want %d", theme.name, name, len(s.frames), len(old.frames))
 			}
 		}

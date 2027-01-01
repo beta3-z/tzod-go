@@ -1345,7 +1345,7 @@ def signs_of_items():
 
 
 def holograms(p):
-    units, foot, lift = 48, 17, 5
+    units, foot, lift, depth = 48, 17, 5, 2
     t = Art(p, units, units)
     t.solid(t.disc(0, foot, 6.6, False), DARK, bevel=1.4)
     t.solid(t.disc(0, foot, 4.4, False) & ~t.disc(0, foot, 3, False), STEEL, bevel=.7)
@@ -1355,7 +1355,20 @@ def holograms(p):
         t.solid(t.poly([(x, y + foot) for x, y in (u * 5 - v, u * 8.2 - v, u * 8.2 + v, u * 5 + v)], False), STEEL, bevel=.7)
     lamp = [np.repeat(np.repeat(part, FINE // DENSE, 0), FINE // DENSE, 1) for part in t.render()]
 
-    def hologram(sign, code, count, pattern=None):
+    def reached(mask):
+        turns, steps = np.linspace(-.9, .9, 721), np.arange(3, 44, 1 / FINE)
+        column = ((units / 2 + np.sin(turns)[:, None] * steps) * FINE).astype(int)
+        row = ((units / 2 + foot - np.cos(turns)[:, None] * steps) * FINE).astype(int)
+        seen = (np.minimum(column, row) >= 0) & (np.maximum(column, row) < units * FINE)
+        size = units * FINE - 1
+        hit = seen & (mask[np.clip(row, 0, size), np.clip(column, 0, size)] > .5)
+        return turns, np.where(hit.any(1), steps[hit.argmax(1)], 0)
+
+    def breath(t, n):
+        slow, quick = (np.sin(2 * np.pi * (t * times + n * step)) for times, step in ((1, .382), (2 + n % 2, .271)))
+        return .08 + .92 * np.clip(.5 + .36 * slow + .24 * quick, 0, 1) ** 1.6
+
+    def hologram(sign, tops, code, count, pattern=None):
         body = np.roll(sign.astype(float), -lift * FINE, 0)
         edge = body * (1 - np.clip((blur(body, FINE) - .55) * 2.4, 0, 1))
 
@@ -1366,25 +1379,48 @@ def holograms(p):
             g.cover(np.zeros(3), np.clip(1 - np.hypot(x - 1, (y - foot - 1) * 1.5) / 10, 0, 1) * .45)
             g.cover(lamp[0] / 255, lamp[1])
             g.shine(np.clip(1 - far / 4, 0, 1) * 1.2, .4)
-            cone = np.clip(1 - np.abs(x) / np.maximum(2.2 + (foot - y) * .42, .1), 0, 1) * np.clip((y + 20) / 37, 0, 1)
-            above = (y < foot - 1) & (y > -20)
-            g.shine(cone * above * .42)
-            turned, away = np.arctan2(x, np.maximum(foot - y, .01)), np.hypot(x, y - foot)
-            rays = np.zeros_like(x)
-            for n, side in enumerate(np.linspace(-1, 1, 7)):
-                strong = .8 if abs(side) == 1 else .5
-                flicker = .75 + .25 * np.sin(2 * np.pi * (t * (1 + n % 2) + n * .37))
-                rays += np.exp(-((turned - side * .42) * np.maximum(away, 3) / .32) ** 2) * strong * flicker
-            g.shine(rays * above * np.clip(1.3 - away / 24, 0, 1))
-            g.shine(np.clip(1 - away / 7, 0, 1) ** 2 * (y < foot) * .6)
             shift = int(round(1.1 * np.sin(2 * np.pi * t) * FINE))
             mask, rim = np.roll(body, shift, 0), np.roll(edge, shift, 0)
+            behind = np.roll(rim, int(-depth * FINE), 0) * (1 - mask * .8)
+            wall = np.maximum.reduce([np.roll(mask, -step, 0) for step in range(0, int(depth * FINE) + 1, 2)]) * (1 - mask)
+            turned, away = np.arctan2(x, np.maximum(foot - y, .01)), np.hypot(x, y - foot)
+            turns, reach = reached(mask)
+            left, right = turns[reach > 0][[0, -1]]
+            stop = np.interp(turned, turns, reach) * (y < foot)
+            beam = blur(np.clip((stop - away) / .5, 0, 1), FINE * .3)
+            near = reach[reach > 0].min() - 5
+            pulse = np.exp(-((away - near - (48 - near) * t) / 1.8) ** 2)
+            g.shine(beam * (.2 + .22 * np.clip(1 - away / 20, 0, 1)))
+            touched = np.exp(-((away - stop) / .7) ** 2) * (stop > 0)
+            rays, inside = np.zeros_like(x), np.zeros_like(x)
+            for n, side in enumerate(np.linspace(0, 1, 7)):
+                outer = side in (0, 1)
+                turn = left + (right - left) * (side if outer else side + .07 * np.sin(2 * np.pi * (t + n * .29)))
+                end = np.interp(turn, turns, reach)
+                if not end:
+                    continue
+                flicker = breath(t, n)
+                line = np.exp(-((turned - turn) * np.maximum(away, 3) / .42) ** 2) * (y < foot)
+                inside += line * mask * np.exp(-np.maximum(away - end, 0) / 7) * flicker
+                line *= np.clip((end - away) / .5 + .5, 0, 1) * (.45 + .55 * np.clip(np.abs(away / end - .45) / .55, 0, 1))
+                spot = np.exp(-((x - end * np.sin(turn)) ** 2 + (y - foot + end * np.cos(turn)) ** 2) / 1.1)
+                rays += (line * (.5 if outer else .4) + spot * (.3 if outer else .5)) * flicker
+            for n, (left, top) in enumerate(tops):
+                top += shift / FINE - lift - depth
+                turn, end = np.arctan2(left, foot - top), np.hypot(left, foot - top)
+                flicker = breath(t, n + 7)
+                line = np.exp(-((turned - turn) * np.maximum(away, 3) / .42) ** 2) * (y < foot) * np.clip((end - away) / .5 + .5, 0, 1)
+                spot = np.exp(-((x - left) ** 2 + (y - top) ** 2) / 1.2)
+                rays += (line * (.28 + .2 * np.clip(away / end, 0, 1) ** 2) * (1 - mask * .25) + spot * .3) * flicker
+            g.shine(rays)
+            g.shine(wall * (.2 + .3 * pulse) + behind * (.26 + .4 * pulse), .2)
+            g.shine(np.clip(1 - away / 7, 0, 1) ** 2 * (y < foot) * .6)
             lines = .72 + .28 * np.sin(y * 2 * np.pi / 1.5 + 4 * np.pi * t)
             fill = mask * .42 * lines
             if pattern is not None:
                 fill = fill * .7 + np.roll(pattern, shift - lift * FINE, 0) * mask * .5
             g.shine(blur(mask, FINE * 1.7) * .55)
-            g.shine(fill + rim * .75 + mask * np.exp(-((y + 23 - 42 * t) / 1.6) ** 2) * .5, .45)
+            g.shine(fill + rim * (.6 + .6 * touched) + mask * (pulse * .6 + inside * .35), .45)
             return g.frame()
 
         return draw
@@ -1399,10 +1435,12 @@ def holograms(p):
         return smooth(np.maximum.reduce([np.abs(u - v), np.abs(u + 2 * v), np.abs(2 * u + v)]), .62, .86)
 
     wrench, shield, bolt, shells = (sign(Art(p, units, units)) for sign in signs_of_items())
+    corners = dict(pu_health=((9.6, -11.8), (13.3, -8.6), (-7.5, 2.6)), pu_inv=((-9.4, -8.9), (0, -11.4), (9.4, -8.9)),
+                   pu_shock=((-3.5, -12.4), (6.2, -12.4), (-7.4, 1.4)), pu_booster=((-8.4, -6.5), (0, -12.1), (8.4, -6.5)))
     for name, sign, code, cols, rows, pattern in (
-            ("pu_health", wrench, "green", 4, 4, None), ("pu_inv", shield, "blue", 6, 4, combs()),
-            ("pu_shock", bolt, "yellow", 8, 4, None), ("pu_booster", shells, "orange", 4, 4, None)):
-        cells(name, cols, rows, units, units, hologram(sign, code, cols * rows, pattern))
+            ("pu_health", wrench, "green", 8, 4, None), ("pu_inv", shield, "blue", 6, 4, combs()),
+            ("pu_shock", bolt, "yellow", 8, 4, None), ("pu_booster", shells, "orange", 8, 4, None)):
+        cells(name, cols, rows, units, units, hologram(sign, corners[name], code, cols * rows, pattern))
         describe(name, xframes=cols, yframes=rows, rate=cols * rows / 2.2, ypivot=units / 2 + foot)
 
     def ball(i, _):

@@ -112,7 +112,7 @@ func loadOwnPicture(user, data fs.FS, folder, name string, frames int, usual *sp
 	}
 	meta := parseMeta(string(text))
 	cols, rows := frameGrid(meta)
-	if cols > width || rows > height || cols*rows != frames {
+	if cols > width || rows > height || !framesFit(name, cols*rows, frames) {
 		return nil, fmt.Errorf("%d x %d frames, want %d in all", cols, rows, frames)
 	}
 	if err := measured(image.Pt(width, height), meta).fits(image.Pt(width/cols, height/rows), usual); err != nil {

@@ -28,6 +28,11 @@ var themeExtras = map[string]int{
 	"booster_ring": 1, "launcher": 1, "bfg_glow": bfgParts + 1, "bfg_parts": 3, "plasma_parts": plasmaParts + 1, "minigun_spin": minigunFrames + 1, "gauss_glow": gaussCoils + gaussCells, "shock_ball": 8, "track_rut": (rutDepths + 1) * rutLooks,
 }
 
+func framesFit(name string, frames, usual int) bool {
+	smoother := name == "pu_health" || name == "pu_booster"
+	return frames == usual || smoother && frames == 2*usual
+}
+
 func knownTheme(name string) bool {
 	if _, own := ownThemeFolder(name); own {
 		return true

@@ -79,7 +79,7 @@ easiest start is a copy of `data/themes/military`. A picture with twice as many 
 pivot is in pixels of the picture.
 
 - Pictures are PNG or TGA, at most 2048 pixels on a side. Tanks and weapons look to the right.
-- An animation keeps the number of its frames. A file `.lua` with the same name describes them, as in `data/sprites`:
+- An animation keeps the number of its frames, only `pu_health` and `pu_booster` may have twice as many. A file `.lua` with the same name describes them, as in `data/sprites`:
   `xframes`, `yframes`, `xpivot`, `ypivot`, and `xscale = 0.5`, `yscale = 0.5` for a picture of double size. `barrels` in
   `weap_ac.lua`, `weap_cannon.lua` and `weap_mg2.lua` is the distance from the left edge to the barrels, which go back after a shot.
 - `wear` (scratches, chips and soot, four of each) and `wear_dust` are the damage of tanks. Without them tanks stay clean.

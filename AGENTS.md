@@ -49,6 +49,8 @@ Applies to every coding agent. The game is a Go port of "Tank: Zone of Death". T
   own numbers of colours. `title.go` is the scene behind the menus of a theme with `hud_small`: a `game` without a server, with the letters of the
   name built of walls. Classic keeps `gui_splash`.
 - What moves on a gun between shots (disk, hot nozzle, ram) is in `motion.go`. `nozzle` in the `.lua` of the flamethrower is where its fire begins.
+- The rays of a hologram (`holograms` in `paint.py`) must look as what makes the sign: they start in the lamp, end exactly on its near edge
+  (`reached`) or, fainter, behind it on the corners of its back (`corners`), move with it. The wave of light runs only over the sign, never along the rays.
 - Marks of damage (`wear.go`) are only a picture, each client makes its own from events and health.
 - Waves (`waves.go`), light behind walls (`light.go`) and the own tank under leaves (`cover.go`) are drawn to their pictures before the frame starts.
   Leaves, also their edges on the cells around the wood, show the own tank, walls, water, crates, items and, fainter, turrets and mines: the wood must hide other tanks.
