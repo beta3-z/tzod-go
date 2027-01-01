@@ -13,7 +13,7 @@ import (
 const (
 	poolCell      = 2
 	rippleStretch = 0.24
-	rippleDamp    = 0.984
+	rippleDamp    = 0.976
 	rippleEnd     = 0.006
 	rippleLight   = 1.6
 	crestLight    = 4.5

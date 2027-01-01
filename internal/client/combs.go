@@ -10,10 +10,10 @@ import (
 )
 
 const (
-	impactTime  = 0.333
+	impactTime  = 0.237
 	mostImpacts = 10
 	impactDepth = 0.4
-	waveSpeed   = 12.5
+	waveSpeed   = 17.5
 )
 
 type impact struct {
@@ -97,9 +97,9 @@ func (h impact) heat(far float32, now float64) float32 {
 	bell := func(x float32) float32 { return float32(math.Exp(-float64(x * x))) }
 	fade := func(x float32) float32 { return float32(math.Exp(-float64(x))) }
 	front := bell((far-waveSpeed*age)/0.34) * fade(far*0.4) * 1.25
-	flash := bell(far/0.34) * fade(age*24) * 0.6
-	ember := bell(far/0.75) * fade(age*8) * 0.4
-	return h.power * (front + flash + ember) * min(1, (impactTime-age)*14)
+	flash := bell(far/0.34) * fade(age*34) * 0.6
+	ember := bell(far/0.75) * fade(age*11) * 0.4
+	return h.power * (front + flash + ember) * min(1, (impactTime-age)*20)
 }
 
 func (v *tankView) strikeShield(s sim.BodyState, from sim.Vec2, damage float32, now float64) {

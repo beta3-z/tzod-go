@@ -32,7 +32,7 @@ func TestShieldAnswersWhereItIsHit(t *testing.T) {
 	if h.heat(near, 5.02) < 4*h.heat(far, 5.02) {
 		t.Error("the whole shield flashes at once")
 	}
-	if early, late := h.heat(1.6, 5.02), h.heat(1.6, 5.125); late <= early {
+	if early, late := h.heat(1.6, 5.015), h.heat(1.6, 5.09); late <= early {
 		t.Errorf("the wave does not run: %v, then %v", early, late)
 	}
 	if h.heat(near, 5+impactTime+0.01) != 0 {

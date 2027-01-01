@@ -236,6 +236,7 @@ func (g *game) extend(v *shot, to sim.Vec2, speed float32) {
 	if v.kind == sim.KindGaussRay && length > 0 {
 		g.lightRay(v.pos, way, v.boost)
 	}
+	g.skim(v.pos, to, v.kind)
 	v.pos = to
 }
 
