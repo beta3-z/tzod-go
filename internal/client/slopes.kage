@@ -1,0 +1,37 @@
+//kage:unit pixels
+
+package main
+
+const steepest = 0.9
+
+func level(v vec4) float {
+	return (v.r*65280+v.g*255)/65535*4 - 2
+}
+
+func beside(at vec2, height float) float {
+	v := imageSrc0At(at)
+	if v.a == 0 {
+		return height
+	}
+	return level(v)
+}
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	middle := imageSrc0At(srcPos)
+	if middle.a == 0 {
+		return vec4(0)
+	}
+	height := level(middle)
+	nw := beside(srcPos+vec2(-1, -1), height)
+	n := beside(srcPos+vec2(0, -1), height)
+	ne := beside(srcPos+vec2(1, -1), height)
+	w := beside(srcPos+vec2(-1, 0), height)
+	e := beside(srcPos+vec2(1, 0), height)
+	sw := beside(srcPos+vec2(-1, 1), height)
+	s := beside(srcPos+vec2(0, 1), height)
+	se := beside(srcPos+vec2(1, 1), height)
+	slope := vec2(ne+se-nw-sw+2*(e-w), sw+se-nw-ne+2*(s-n)) / 4
+	stored := sign(slope) * sqrt(min(abs(slope)/steepest, 1))
+	busy := min(abs(slope.x)+abs(slope.y)+abs(height)*0.5, 1)
+	return vec4((stored*127+128)/255, busy, 1)
+}

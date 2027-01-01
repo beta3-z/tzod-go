@@ -88,7 +88,7 @@ func (g *game) drawDetailed(screen *ebiten.Image, detail int) {
 		if g.water[at] {
 			c.sprite("water", waterFrame, opaque, pos, right)
 		} else if g.inside(pos) {
-			g.shore(c, "water", at, pos)
+			g.shore(at, func(frame int) { c.sprite("water", frame, opaque, pos, right) })
 			if g.has("ground_decal") {
 				g.drawDecal(c, at, pos)
 			}
@@ -202,7 +202,7 @@ var shoreRules = [...]struct{ frame, with, without int }{
 	{20, ct | lc | rc | cb, 0},
 }
 
-func (g *game) shore(c *canvas, name string, at [2]int, pos sim.Vec2) {
+func (g *game) shore(at [2]int, visit func(frame int)) {
 	near := 0
 	for i, d := range around {
 		if g.water[[2]int{at[0] + d[0], at[1] + d[1]}] {
@@ -214,7 +214,7 @@ func (g *game) shore(c *canvas, name string, at [2]int, pos sim.Vec2) {
 	}
 	for _, r := range shoreRules {
 		if near&r.with == r.with && near&r.without == 0 {
-			c.sprite(name, r.frame, opaque, pos, sim.Vec2{X: 1})
+			visit(r.frame)
 		}
 	}
 }

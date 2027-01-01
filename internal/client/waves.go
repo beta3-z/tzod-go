@@ -24,15 +24,21 @@ var (
 	surfLight = [3]float32{0.24, 0.28, 0.25}
 )
 
-//go:embed water.kage
-var waterProgram []byte
+var (
+	//go:embed water.kage
+	waterProgram []byte
+	//go:embed slopes.kage
+	slopesProgram []byte
+)
 
 type waves struct {
-	light, wet, surf, top, slopes *ebiten.Image
-	shader                        *ebiten.Shader
-	lamps                         []shiner
-	origin                        sim.Vec2
-	any                           bool
+	light, wet, surf, top, heights, slopes *ebiten.Image
+	shader, sloping                        *ebiten.Shader
+	vertices                               []ebiten.Vertex
+	indices                                []uint32
+	lamps                                  []shiner
+	origin                                 sim.Vec2
+	any                                    bool
 }
 
 func (g *game) seenWater(size image.Point, origin sim.Vec2) (area image.Rectangle, any bool) {
@@ -74,11 +80,7 @@ func (g *game) prepareWaves(size image.Point, origin sim.Vec2, detail int) {
 
 func (g *game) paintWater(w *waves, clock float32, detail int) {
 	if w.shader == nil {
-		shader, err := ebiten.NewShader(waterProgram)
-		if err != nil {
-			panic(err)
-		}
-		w.shader = shader
+		w.shader, w.sloping = mustShader(waterProgram), mustShader(slopesProgram)
 	}
 	size := w.light.Bounds().Size()
 	grid := g.pool.paintSlopes(w, size.Div(detail))
@@ -102,6 +104,14 @@ func (g *game) paintWater(w *waves, clock float32, detail int) {
 	})
 }
 
+func mustShader(program []byte) *ebiten.Shader {
+	shader, err := ebiten.NewShader(program)
+	if err != nil {
+		panic(err)
+	}
+	return shader
+}
+
 func resized(img *ebiten.Image, size image.Point) *ebiten.Image {
 	if img != nil && img.Bounds().Size() == size {
 		return img
@@ -113,16 +123,34 @@ func resized(img *ebiten.Image, size image.Point) *ebiten.Image {
 }
 
 func (g *game) waterCells(c *canvas, name string, area image.Rectangle) {
+	w, s := &g.assets.waves, c.sprites.get(name)
+	w.vertices, w.indices = w.vertices[:0], w.indices[:0]
+	add := func(frame int, pos sim.Vec2) {
+		from := s.frames[min(frame, len(s.frames)-1)].Bounds()
+		at, k := pos.Sub(s.pivot).Sub(c.origin), float32(c.scale())
+		first := uint32(len(w.vertices))
+		for i := range 4 {
+			right, down := i&1, i>>1
+			w.vertices = append(w.vertices, ebiten.Vertex{
+				DstX: (at.X + float32(right)*s.width) * k, DstY: (at.Y + float32(down)*s.height) * k,
+				SrcX: float32(from.Min.X + right*from.Dx()), SrcY: float32(from.Min.Y + down*from.Dy()),
+				ColorR: 1, ColorG: 1, ColorB: 1, ColorA: 1,
+			})
+		}
+		w.indices = append(w.indices, first, first+1, first+2, first+1, first+2, first+3)
+	}
 	for y := area.Min.Y; y < area.Max.Y; y++ {
 		for x := area.Min.X; x < area.Max.X; x++ {
 			at, pos := [2]int{x, y}, sim.Vec2{X: float32(x*block + block/2), Y: float32(y*block + block/2)}
 			if g.water[at] {
-				c.sprite(name, deepFrame, opaque, pos, toRight)
+				add(deepFrame, pos)
 			} else if g.inside(pos) {
-				g.shore(c, name, at, pos)
+				g.shore(at, func(frame int) { add(frame, pos) })
 			}
 		}
 	}
+	wide := float64(s.width) * c.scale() / float64(s.frames[0].Bounds().Dx())
+	c.dst.DrawTriangles32(w.vertices, w.indices, s.sheet, &ebiten.DrawTrianglesOptions{Filter: filterFor(s, wide, false)})
 }
 
 func (c *canvas) drawWaves(w *waves) {

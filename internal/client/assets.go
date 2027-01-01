@@ -16,6 +16,7 @@ import (
 )
 
 type sprite struct {
+	sheet         *ebiten.Image
 	frames        []*ebiten.Image
 	width, height float32
 	pivot         sim.Vec2
@@ -125,7 +126,7 @@ func cutSprite(img *ebiten.Image, meta map[string]string) *sprite {
 	w, h := float32(size.X)/float32(cols), float32(size.Y)/float32(rows)
 	scaleX, scaleY := number("xscale", 1), number("yscale", 1)
 	s := &sprite{
-		width: w * scaleX, height: h * scaleY,
+		sheet: img, width: w * scaleX, height: h * scaleY,
 		pivot:    sim.Vec2{X: number("xpivot", w/2) * scaleX, Y: number("ypivot", h/2) * scaleY},
 		leadChar: ' ', smooth: meta["magfilter"] == "true", shadow: meta["shadow"] == "true",
 		rest: max(0, min(10, number("rest", 0))), rate: number("rate", 0), pause: max(0, number("pause", 0)), pulse: max(0, min(0.5, number("pulse", 0))),

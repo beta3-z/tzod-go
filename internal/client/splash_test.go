@@ -87,11 +87,20 @@ func (p *pool) stirred(at sim.Vec2) bool {
 	return h > 0.02 || h < -0.02
 }
 
-func TestSlopesKeepTheirSide(t *testing.T) {
-	if slopeByte(0) != 128 || slopeByte(steepest) != 255 || slopeByte(-steepest) != 1 || slopeByte(5) != 255 {
-		t.Errorf("slopes are stored as %d, %d, %d", slopeByte(0), slopeByte(steepest), slopeByte(-steepest))
+func TestHeightsSurviveStorage(t *testing.T) {
+	stored := func(height float32) float32 {
+		v := storedHeight(height)
+		if v>>24 != 255 {
+			t.Fatalf("%v is stored as dry land", height)
+		}
+		return float32(v&255<<8|v>>8&255)/65535*4 - 2
 	}
-	if slopeByte(0.002) <= slopeByte(0) || slopeByte(-0.002) >= slopeByte(0) {
-		t.Error("a gentle slope is lost")
+	for _, height := range []float32{0, 0.006, -0.006, 0.3, -0.7, 1.99, -2} {
+		if got := stored(height); abs(got-height) > 0.0001 {
+			t.Errorf("%v becomes %v", height, got)
+		}
+	}
+	if stored(50) != 2 || stored(-50) != -2 {
+		t.Errorf("huge waves become %v and %v", stored(50), stored(-50))
 	}
 }

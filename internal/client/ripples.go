@@ -1,9 +1,12 @@
 package client
 
 import (
+	"encoding/binary"
 	"image"
 	"math"
 	"slices"
+
+	"github.com/hajimehoshi/ebiten/v2"
 
 	"tzod/internal/sim"
 )
@@ -13,7 +16,6 @@ const (
 	rippleStretch = 0.4
 	rippleDamp    = 0.976
 	rippleEnd     = 0.006
-	steepest      = 0.9
 	largestPool   = 1 << 21
 	blastPace     = 9.6
 	blastPower    = 0.34
@@ -200,42 +202,37 @@ func (p *pool) paintSlopes(v *waves, size image.Point) (corner sim.Vec2) {
 	if p.awake.Empty() || seen.Empty() {
 		return corner
 	}
-	if need := view.Dx() * view.Dy() * 4; len(p.pixels) != need {
-		p.pixels = make([]byte, need)
-	}
+	p.pixels = slices.Grow(p.pixels[:0], seen.Dx()*seen.Dy()*4)[:seen.Dx()*seen.Dy()*4]
 	clear(p.pixels)
 	for y := seen.Min.Y; y < seen.Max.Y; y++ {
-		for x := seen.Min.X; x < seen.Max.X; x++ {
-			i := y*p.width + x
-			if !p.wet[i] {
-				continue
+		from := y*p.width + seen.Min.X
+		level, wet := p.level[from:][:seen.Dx()], p.wet[from:][:seen.Dx()]
+		row := p.pixels[(y-seen.Min.Y)*seen.Dx()*4:][:seen.Dx()*4]
+		for x, height := range level {
+			if wet[x] {
+				binary.LittleEndian.PutUint32(row[x*4:], storedHeight(height))
 			}
-			height := func(near int) float32 {
-				if p.wet[near] {
-					return p.level[near]
-				}
-				return p.level[i]
-			}
-			w := p.width
-			nw, ne, sw, se := height(i-w-1), height(i-w+1), height(i+w-1), height(i+w+1)
-			right := (ne + se - nw - sw + 2*(height(i+1)-height(i-1))) / 4
-			down := (sw + se - nw - ne + 2*(height(i+w)-height(i-w))) / 4
-			at := ((y+shift.Y)*view.Dx() + x + shift.X) * 4
-			p.pixels[at], p.pixels[at+1] = slopeByte(right), slopeByte(down)
-			p.pixels[at+2] = byte(255 * min(1, abs(right)+abs(down)+abs(p.level[i])*0.5))
-			p.pixels[at+3] = 255
 		}
 	}
-	v.slopes.WritePixels(p.pixels)
+	v.heights = resized(v.heights, view.Size())
+	v.heights.Clear()
+	v.heights.SubImage(seen.Add(shift)).(*ebiten.Image).WritePixels(p.pixels)
+	v.slopes.DrawRectShader(view.Dx(), view.Dy(), v.sloping, &ebiten.DrawRectShaderOptions{
+		Blend: ebiten.BlendCopy, Images: [4]*ebiten.Image{v.heights},
+	})
 	return corner
 }
 
-func slopeByte(tilt float32) byte {
-	part := float32(math.Sqrt(float64(min(1, abs(tilt)/steepest))))
-	if tilt < 0 {
-		part = -part
+func storedHeight(height float32) uint32 {
+	const highest = 2
+	h := uint32(int32((height+highest)*(65535.0/(2*highest)) + 0.5))
+	if h > 65535 {
+		h = 65535
+		if height < 0 {
+			h = 0
+		}
 	}
-	return byte(128 + 127*part)
+	return h>>8 | h&255<<8 | 255<<24
 }
 
 func (p *pool) around(at sim.Vec2, radius float32) (box image.Rectangle, x, y float32) {

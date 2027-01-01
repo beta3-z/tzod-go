@@ -6,8 +6,10 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
-func TestWaterProgramCompiles(t *testing.T) {
-	if _, err := ebiten.NewShader(waterProgram); err != nil {
-		t.Error(err)
+func TestWaterProgramsCompile(t *testing.T) {
+	for _, program := range [][]byte{waterProgram, slopesProgram} {
+		if _, err := ebiten.NewShader(program); err != nil {
+			t.Error(err)
+		}
 	}
 }
